@@ -4,6 +4,7 @@
 local M = {}
 
 local REGISTRY_MAX_BYTES = 4 * 1024 * 1024
+local CONFIG_MAX_BYTES = 32 * 1024
 local WORKSPACE_SLUG = "^[a-z0-9][a-z0-9%-]*$"
 
 local function array()
@@ -30,10 +31,41 @@ local function github_url(value: any): string?
 end
 
 
-function M.brain_root(): string
+local function normalize_root(value: any): string?
+	if not valid_text(value) or string.find(value, "..", 1, true) ~= nil then return nil end
+	local root = string.gsub(value, "\\", "/")
+	if string.sub(root, 1, 1) ~= "/" and string.match(root, "^%a:/") == nil then return nil end
+	root = string.gsub(root, "/+$", "")
+	if root == "" then return "/" end
+	return if string.match(root, "^%a:$") ~= nil then root .. "/" else root
+end
+
+local function child_path(root: string, child: string): string
+	return root .. (if string.sub(root, -1) == "/" then "" else "/") .. child
+end
+
+local function brain_root(): (string?, string?)
+	local config_path = child_path(tern.plugin.data, "config.json")
+	local exists_ok, exists = pcall(tern.fs.exists, config_path)
+	if not exists_ok then return nil, "Could not inspect WORK configuration: " .. config_path end
+	if exists then
+		local read_ok, text = pcall(tern.fs.read, config_path, CONFIG_MAX_BYTES)
+		if not read_ok then return nil, "Could not read WORK configuration: " .. config_path end
+		local decode_ok, config = pcall(tern.json.decode, text)
+		if not decode_ok or type(config) ~= "table" then
+			return nil, "WORK configuration is not a JSON object: " .. config_path
+		end
+		local root = normalize_root(config.glitch_root)
+		if root == nil then
+			return nil, "Set glitch_root to an absolute Glitch folder without '..' in " .. config_path
+		end
+		return root, nil
+	end
+
 	local plugin_dir = string.gsub(tern.plugin.dir, "\\", "/")
 	local root = string.match(plugin_dir, "^(.*)/_local/[^/]+$")
-	return if root ~= nil then root else plugin_dir
+	if root ~= nil and root ~= "" then return root, nil end
+	return nil, "Glitch folder not configured. Set glitch_root in " .. config_path .. " on this host, then Refresh."
 end
 
 local function sort_items(items: { any })
@@ -61,6 +93,7 @@ function M.decode_registry(value: any, root: string)
 	end
 
 	local catalog = M.empty()
+	catalog.root = root
 	for slug, entry in pairs(value.workspaces) do
 		if valid_slug(slug) and type(entry) == "table" and entry.status == "active"
 			and valid_slug(entry.path)
@@ -69,7 +102,7 @@ function M.decode_registry(value: any, root: string)
 				id = slug,
 				name = slug,
 				kind = if valid_text(entry.kind) then entry.kind else "workspace",
-				path = root .. "/workspaces/" .. entry.path,
+				path = child_path(root, "workspaces/" .. entry.path),
 				remote = github_url(entry.remote),
 			})
 		end
@@ -79,16 +112,17 @@ function M.decode_registry(value: any, root: string)
 end
 
 function M.load()
-	local root = M.brain_root()
-	local registry_path = root .. "/workspaces/registry.json"
+	local root, root_problem = brain_root()
+	if root == nil then return M.empty(), root_problem end
+	local registry_path = child_path(root, "workspaces/registry.json")
 	local read_ok, text = pcall(tern.fs.read, registry_path, REGISTRY_MAX_BYTES)
 	if not read_ok or type(text) ~= "string" then
-		return M.empty(), "Could not read Glitch's workspace registry."
+		return M.empty(), "Could not read Glitch's workspace registry: " .. registry_path
 	end
 
 	local decode_ok, value = pcall(tern.json.decode, text)
 	if not decode_ok then
-		return M.empty(), "Glitch's workspace registry is not valid JSON."
+		return M.empty(), "Glitch's workspace registry is not valid JSON: " .. registry_path
 	end
 
 	local catalog, problem = M.decode_registry(value, root)

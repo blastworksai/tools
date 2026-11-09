@@ -98,13 +98,18 @@ end
 
 local function view(state: State): any
 	state.actions = {}
-	state.next_action = 1
 	local rows = {
 		ui.text({ ui.span("WORK", "title") }),
 		ui.text({ ui.span("Active workspaces known to /work-on.", "muted") }),
+		ui.node("row", {
+			key = "refresh",
+			role = "omp.btn",
+			actions = { click = "refresh=" .. action(state, "refresh", nil) },
+			title = "Refresh workspaces and host configuration",
+		}, { ui.text("Refresh") }),
 	}
 
-	if #state.catalog.items == 0 then
+	if #state.catalog.items == 0 and state.notice == nil then
 		table.insert(rows, ui.text({ ui.span("No active workspaces found.", "muted") }))
 	else
 		for _, item in ipairs(state.catalog.items) do
@@ -114,7 +119,7 @@ local function view(state: State): any
 	end
 
 	if state.notice ~= nil then
-		table.insert(rows, ui.text({ ui.span(state.notice, "info") }))
+		table.insert(rows, ui.text({ ui.span(state.notice, "error") }))
 	end
 	if state.roster ~= nil and state.roster.problem ~= nil then
 		table.insert(rows, ui.text({ ui.span(state.roster.problem, "muted") }))
@@ -128,7 +133,7 @@ local function start_default(state: State, workspace_id: string, cx: any)
 		cx:toast("error", "Workspace unavailable", "It is no longer an active Glitch workspace.")
 		return
 	end
-	cx:open(projects.work_on_url(item.id, projects.brain_root()))
+	cx:open(projects.work_on_url(item.id, state.catalog.root))
 end
 
 local function start_spawn(state: State, workspace_id: string, agent_id: string, cx: any)
@@ -147,7 +152,7 @@ local function start_spawn(state: State, workspace_id: string, agent_id: string,
 		cx:toast("error", "Could not start " .. agent.label, problem)
 		return
 	end
-	cx:open(projects.work_on_url(item.id, projects.brain_root(), {
+	cx:open(projects.work_on_url(item.id, state.catalog.root, {
 		agent = agent.id, label = agent.label, delivery = delivery, command = command,
 	}))
 end
@@ -174,6 +179,12 @@ local function on_event(state: State, event: UiEvent, cx: BlockCx)
 	local entry = state.actions[event.value]
 	if entry == nil or entry.kind ~= event.act then return end
 
+	if entry.kind == "refresh" then
+		state.catalog, state.notice = projects.load()
+		state.selection = projects.selection(state.catalog, state.selection)
+		return
+	end
+
 	if entry.kind == "work-on" then
 		start_default(state, entry.payload, cx)
 		return
@@ -187,21 +198,11 @@ local function on_event(state: State, event: UiEvent, cx: BlockCx)
 
 end
 
-local function catalog_from_args(args: { string }): (any, string?)
-	if type(args[1]) ~= "string" then
-		return projects.load()
-	end
-	local ok, payload = pcall(tern.json.decode, args[1])
-	if not ok or type(payload) ~= "table" or type(payload.catalog) ~= "table" then
-		return projects.empty(), "workspace catalog passed from Tern window is invalid"
-	end
-	return payload.catalog, if type(payload.notice) == "string" then payload.notice else nil
-end
 
 local definition = {
 	font = "sans",
-	init = function(cx: BlockCx, args: { string }, _saved: any): State
-		local catalog, problem = catalog_from_args(args)
+	init = function(cx: BlockCx, _args: { string }, _saved: any): State
+		local catalog, problem = projects.load()
 		local selection = projects.load_selection(catalog)
 		return {
 			pane = cx.pane,
