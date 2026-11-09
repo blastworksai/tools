@@ -10,6 +10,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 from uuid import uuid4
@@ -355,12 +356,73 @@ class PrivateFileTests(unittest.TestCase):
         self.assertNotIn("SENTINEL", str(caught.exception))
         self.assertNotIn("private/path", str(caught.exception))
 
+    def test_windows_new_directory_is_protected_and_verified_in_one_acl_startup(self):
+        root = Path(self.temporary.name) / "windows-private"
+        with patch.object(security, "os", SimpleNamespace(name="nt")), \
+                patch.object(security, "_windows_acl") as acl:
+            private_directory(root)
+        acl.assert_called_once_with(root, protect=True)
+        check_private(root)
+
+    def test_windows_staging_skips_only_the_duplicate_acl_query(self):
+        with patch.object(security, "os", SimpleNamespace(name="nt")), \
+                patch.object(security, "_windows_acl") as acl:
+            staged = private_staging_directory(self.root, ".windows-stage-")
+        self.assertEqual(acl.call_count, 2)
+        acl.assert_any_call(self.root)
+        acl.assert_any_call(staged, protect=True)
+        check_private(staged)
+
+    def test_windows_atomic_write_skips_only_the_duplicate_acl_query(self):
+        windows_os = SimpleNamespace(name="nt", path=os.path, fdopen=os.fdopen, fsync=os.fsync,
+                                     replace=os.replace, close=os.close)
+        target = self.root / "windows-capability"
+        with patch.object(security, "os", windows_os), patch.object(security, "_windows_acl") as acl:
+            write_private(target, b"private")
+        self.assertEqual(acl.call_count, 2)
+        acl.assert_any_call(self.root)
+        protected = acl.call_args_list[1].args[0]
+        self.assertEqual(protected.parent, self.root)
+        self.assertTrue(acl.call_args_list[1].kwargs["protect"])
+        self.assertEqual(target.read_bytes(), b"private")
+        check_private(target)
+
+    def test_windows_acl_policy_negative_controls_are_unchanged(self):
+        fragments = [
+            "[IO.FileAttributes]::ReparsePoint",
+            "$acl.SetAccessRuleProtection($true, $false)",
+            "$acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])",
+            "$rule.IdentityReference.Value -ne $sid.Value",
+            "$rule.AccessControlType -ne [Security.AccessControl.AccessControlType]::Allow",
+            "$rule.FileSystemRights -ne [Security.AccessControl.FileSystemRights]::FullControl",
+            "[Security.AccessControl.PropagationFlags]::InheritOnly",
+            "if ($rules.Count -eq 0) { throw 'unsafe' }",
+            "if (-not $effective) { throw 'unsafe' }",
+        ]
+        for fragment in fragments:
+            with self.subTest(fragment=fragment):
+                self.assertIn(fragment, security._WINDOWS_ACL)
+        self.assertGreaterEqual(security._WINDOWS_ACL.count(".GetOwner("), 2)
+        self.assertGreaterEqual(security._WINDOWS_ACL.count("[IO.FileAttributes]::ReparsePoint"), 2)
+
     @unittest.skipUnless(os.name == "nt", "Windows SID DACL enforcement")
     def test_windows_acl_rejects_added_everyone_access(self):
         target = private_staging_directory(self.root, ".stage-") / "capability"
         write_private(target, b"private")
         executable = Path(os.environ["SystemRoot"]) / "System32/icacls.exe"
         subprocess.run([str(executable), str(target), "/grant", "*S-1-1-0:(R)"],
+                       capture_output=True, check=True, creationflags=subprocess.CREATE_NO_WINDOW)
+        with self.assertRaises(ServiceError):
+            check_private(target)
+        with self.assertRaises(ServiceError):
+            write_private(target, b"must not leak")
+
+    @unittest.skipUnless(os.name == "nt", "Windows SID DACL enforcement")
+    def test_windows_acl_rejects_added_deny_access(self):
+        target = private_staging_directory(self.root, ".stage-") / "capability"
+        write_private(target, b"private")
+        executable = Path(os.environ["SystemRoot"]) / "System32/icacls.exe"
+        subprocess.run([str(executable), str(target), "/deny", "*S-1-1-0:(R)"],
                        capture_output=True, check=True, creationflags=subprocess.CREATE_NO_WINDOW)
         with self.assertRaises(ServiceError):
             check_private(target)

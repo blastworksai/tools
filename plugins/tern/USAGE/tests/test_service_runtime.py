@@ -181,12 +181,45 @@ class RuntimeBoundaryTests(unittest.TestCase):
             self.assertTrue(options["start_new_session"])
             self.assertNotIn("creationflags", options)
 
-    def test_environment_name_keeps_the_pre_2_0_key_format(self):
-        stamp = {"lock_digest": "a" * 64}
-        interpreter = {"implementation": sys.implementation.name, "version": list(sys.version_info[:3]),
-                       "platform": sys.platform, "cache_tag": sys.implementation.cache_tag}
-        self.assertEqual(runtime._environment_name(stamp),
-                         "a" * 64 + "-" + hashlib.sha256(encode(interpreter)).hexdigest()[:16])
+    def stage_environment(self, stamp, platform):
+        def create_interpreter(argv, *_args, **_kwargs):
+            if "venv" in argv:
+                python = runtime._python(Path(argv[-1]))
+                private_directory(python.parent)
+                write_private(python, b"")
+
+        with patch.object(runtime.sysconfig, "get_platform", return_value=platform), \
+                patch.object(runtime, "_run_setup", side_effect=create_interpreter) as setup:
+            name = runtime._stage_environment(self.root, self.root, stamp, True)
+            self.assertEqual(setup.call_count, 3)
+            self.assertEqual(runtime._environment(self.root, name, stamp).name, name)
+        return name
+
+    def assert_architecture_environments_are_distinct(self, first_platform, second_platform):
+        private_directory(self.root)
+        stamp = runtime.source_stamp()
+        first = self.stage_environment(stamp, first_platform)
+        first_marker = self.root / "environments" / first / "environment.json"
+        original = first_marker.read_bytes()
+        second = self.stage_environment(stamp, second_platform)
+
+        self.assertNotEqual(first, second)
+        self.assertEqual(first_marker.read_bytes(), original)
+        self.assertEqual({path.name for path in (self.root / "environments").iterdir()}, {first, second})
+        first_identity = decode(original)["interpreter"]
+        second_identity = decode((self.root / "environments" / second / "environment.json").read_bytes())["interpreter"]
+        self.assertEqual(first_identity["version"], second_identity["version"])
+        self.assertNotEqual(first_identity["sysconfig_platform"], second_identity["sysconfig_platform"])
+        with patch.object(runtime.sysconfig, "get_platform", return_value=second_platform):
+            with self.assertRaises(runtime.RuntimeFailure) as caught:
+                runtime._environment(self.root, first, stamp)
+        self.assertEqual(caught.exception.state, "environment_invalid")
+
+    def test_same_version_mac_arm64_and_x64_use_fresh_environments(self):
+        self.assert_architecture_environments_are_distinct("macosx-14.0-arm64", "macosx-14.0-x86_64")
+
+    def test_same_version_windows_32_and_64_bit_use_fresh_environments(self):
+        self.assert_architecture_environments_are_distinct("win32", "win-amd64")
 
     def test_loopback_endpoint_rejects_dns_redirect_targets_and_port_aliases(self):
         for endpoint in ("http://localhost:42", "http://127.0.0.1:0042", "http://127.0.0.1:42/",

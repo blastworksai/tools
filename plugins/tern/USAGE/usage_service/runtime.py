@@ -20,6 +20,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import sysconfig
 import tempfile
 import time
 from urllib.parse import quote
@@ -244,9 +245,9 @@ def _python(environment: Path) -> Path:
 
 
 def _interpreter() -> dict:
-    # Format shared with pre-2.0 builds so their installed environments keep matching.
     return {"implementation": sys.implementation.name, "version": list(sys.version_info[:3]),
-            "platform": sys.platform, "cache_tag": sys.implementation.cache_tag}
+            "platform": sys.platform, "sysconfig_platform": sysconfig.get_platform(),
+            "cache_tag": sys.implementation.cache_tag}
 
 
 def _environment_name(stamp: dict) -> str:
@@ -260,8 +261,9 @@ def _environment(root: Path, name: str, stamp: dict) -> Path:
     check_private(directory.parent)
     check_private(directory)
     marker = _json_file(directory / "environment.json")
-    if (marker.get("lock_digest") != stamp["lock_digest"] or not isinstance(marker.get("interpreter"), dict)
-            or name != stamp["lock_digest"] + "-" + hashlib.sha256(encode(marker["interpreter"])).hexdigest()[:16]
+    interpreter = _interpreter()
+    if (marker.get("lock_digest") != stamp["lock_digest"] or marker.get("interpreter") != interpreter
+            or name != stamp["lock_digest"] + "-" + hashlib.sha256(encode(interpreter)).hexdigest()[:16]
             or not _python(directory).is_file()):
         raise RuntimeFailure("setup_required", "environment_invalid")
     _stamp(marker.get("installed_with"))

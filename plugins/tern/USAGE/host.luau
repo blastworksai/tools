@@ -67,6 +67,31 @@ local REASONS: { [string]: string } = {
 	web_login_forbidden = "provider refused usage access; sign in again with the provider's CLI",
 }
 
+local function platform_hold_node(): Node?
+	local os = tern.runtime.os
+	if os == "linux" then return nil end
+	local children: { Node } = {}
+	if os == "macos" or os == "windows" then
+		local name = if os == "macos" then "macOS" else "Windows"
+		table.insert(children, ui.text(ui.span("USAGE platform hold · " .. name .. " is not qualified", "error")))
+		table.insert(children, ui.text(ui.span("Readings are withheld rather than presented as current or healthy. Catalog ready is catalog-only, not support evidence; real runtime and provider acceptance is still required.", "warning")))
+		if os == "macos" then
+			table.insert(children, ui.text("Claude: open Claude Code once as this OS user with the SPAWN-selected config directory. Unlock or sign in through macOS Keychain yourself; USAGE never unlocks it or changes its ACL."))
+			table.insert(children, ui.text("Provider CLI: install and sign in as this OS user. GUI lookup includes /opt/homebrew/bin and /usr/local/bin; an absolute executable path in SPAWN avoids PATH ambiguity."))
+			table.insert(children, ui.text("CA certificates: if python.org Python reports a TLS certificate failure, run Install Certificates.command in /Applications/Python 3.x, then retry. Never disable TLS verification."))
+		else
+			table.insert(children, ui.text("Provider CLI: install and sign in as this OS user. Prefer a native .exe or an absolute SPAWN executable path; GUI lookup also checks the resolved per-user npm directory before .cmd/.bat adapters."))
+			table.insert(children, ui.text("Private-data ACL: the current OS user must own plugin-data/usage, with only that user's FullControl allow rules, no deny/other-user access and no reparse points. Repair ownership/ACLs without granting broad access, then retry Setup."))
+			table.insert(children, ui.text("ACL/performance: repeated Setup or Display timeouts remain a hold. Real Windows ACL latency against the 30-second request deadline is still unqualified; do not weaken permission checks to make it pass."))
+		end
+	else
+		table.insert(children, ui.text(ui.span("USAGE unsupported route · " .. tostring(os), "error")))
+		table.insert(children, ui.text(ui.span("The USAGE companion is not supported here, and no reading is presented as healthy. Use a qualified Linux desktop source; iOS and Tern's web client cannot run the companion.", "warning")))
+	end
+	table.insert(children, ui.text(ui.span("Open USAGE Setup or USAGE Diagnostics from the command palette for setup guidance.", "muted")))
+	return ui.node("col", { role = "usage-platform-hold", gap = "sm" }, children)
+end
+
 -- collector.state() codes: why the latest source publication did not land.
 local COLLECTOR: { [string]: string } = {
 	companion_unavailable = "local companion unavailable",
@@ -416,6 +441,8 @@ local function config_view(state: BlockState): Node
 		ui.text(ui.span(refresh:text(), "muted")),
 		ui.button("Refresh now", { busy = refresh.requesting, actions = { click = "refresh" } }),
 	}
+	local hold = platform_hold_node()
+	if hold ~= nil then table.insert(children, 2, hold) end
 	if refresh.progress ~= nil then
 		for _, failure in refresh.progress.failures or {} do
 			table.insert(children, ui.text(ui.span((failure.account or "Source") .. ": " .. reason_text(failure.code), "muted")))
@@ -429,6 +456,8 @@ local function config_view(state: BlockState): Node
 end
 
 local function main_view(state: BlockState): Node
+	local hold = platform_hold_node()
+	if hold ~= nil then return hold end
 	if state.mode == "narrow" or state.mode == "bottom" then return compact_view(state.mode) end
 	return details_view(state.account)
 end

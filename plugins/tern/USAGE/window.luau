@@ -23,17 +23,20 @@ local diagnostics_generation = 0
 
 local function render()
 	local model = aggregate:project(math.floor(os.time() * 1000))
+	local hold = setup_module.platform_hold()
 	-- Until the companion has answered, an empty model says nothing about SPAWN.
-	status_segments = if #model.accounts > 0 or phase == "ready" then presentation.segments(model) else {}
-	if phase ~= "ready" then
+	status_segments = if hold ~= nil then {
+		{ text = "USAGE hold · " .. hold, icon = "gauge", tone = "warning", command = DIAGNOSTICS },
+	} elseif #model.accounts > 0 or phase == "ready" then presentation.segments(model) else {}
+	if hold == nil and phase ~= "ready" then
 		table.insert(status_segments, { text = if phase == "loading" then "USAGE loading" elseif phase == "setup_required" then "USAGE setup required" else "USAGE unavailable · last known",
 			icon = "gauge", tone = "muted", command = DIAGNOSTICS })
 	end
-	if phase == "ready" and aggregate.diagnostics ~= nil and (aggregate.diagnostics.stale_sources or 0) > 0 then
+	if hold == nil and phase == "ready" and aggregate.diagnostics ~= nil and (aggregate.diagnostics.stale_sources or 0) > 0 then
 		table.insert(status_segments, { text = "USAGE partial · " .. tostring(aggregate.diagnostics.stale_sources) .. " sources not current",
 			icon = "gauge", tone = "muted", command = DIAGNOSTICS })
 	end
-	if refresh ~= nil and (refresh.requesting or refresh.problem ~= nil or (refresh.progress and refresh.progress.state == "running")) then
+	if hold == nil and refresh ~= nil and (refresh.requesting or refresh.problem ~= nil or (refresh.progress and refresh.progress.state == "running")) then
 		table.insert(status_segments, { text = refresh:text(), icon = "gauge", tone = "muted", command = DETAILS })
 	end
 	tern.chrome.refresh()
@@ -98,12 +101,19 @@ local function diagnostics(cx: any?)
 	local function show(fresh: any, remote: any?, err: any?)
 		if fresh == nil or request_generation ~= diagnostics_generation then return end
 		local hidden = fresh.settings:get("status_bar") ~= true
-		local items = {
-			{ label = "Companion: " .. phase, detail = if problem ~= nil then problem.message else "Original observation times retained; missing quotas are not zero." },
-			{ label = refresh:text(), detail = "The companion runs headless usage reads. No owner-pane input or synthetic turns." },
-			{ label = if hidden then "Summary hidden (status bar off)" else "Summary enabled", detail = "Show Summary turns on Tern's status bar; USAGE never changes it on its own.", action = "summary" },
-			{ label = "Open USAGE Setup", detail = "Runtime, pairing, export and headless-read permission. Accounts come from SPAWN.", action = "setup" },
-		}
+		local items = {}
+		for _, item in setup_module.diagnostic_items() do table.insert(items, item) end
+		table.insert(items, { label = "Companion: " .. phase, detail = if problem ~= nil then problem.message elseif setup_module.platform_hold() ~= nil then "Companion process state only; this is not platform qualification or healthy usage evidence." else "Original observation times retained; missing quotas are not zero." })
+		table.insert(items, { label = refresh:text(), detail = "The companion runs headless usage reads. No owner-pane input or synthetic turns." })
+		table.insert(items, { label = if hidden then "Summary hidden (status bar off)" else "Summary enabled", detail = "Show Summary turns on Tern's status bar; USAGE never changes it on its own.", action = "summary" })
+		table.insert(items, { label = "Open USAGE Setup", detail = "Runtime, pairing, export and headless-read permission. Accounts come from SPAWN.", action = "setup" })
+		if refresh.progress ~= nil then
+			for _, failure in refresh.progress.failures or {} do
+				if type(failure.code) == "string" then
+					for _, item in setup_module.failure_diagnostics(failure.account, failure.code) do table.insert(items, item) end
+				end
+			end
+		end
 		if err ~= nil then table.insert(items, { label = "Local diagnostics unavailable", detail = err.message }) end
 		if remote ~= nil then
 			table.insert(items, { label = "Sync: " .. tostring(remote.sync.state), detail = tostring(remote.sync.error or "No sync error") })
