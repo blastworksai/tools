@@ -1,7 +1,7 @@
 -- Pure window fixtures: genuine ORCH relay boundaries are injected, not runtime evidence.
 local root,section=...
 assert(type(root)=='string','pass package directory')
-assert(section==nil or section=='wake' or section=='retirement' or section=='window' or section=='failed_startup','unknown window dispatch section')
+assert(section==nil or section=='wake' or section=='retirement' or section=='window' or section=='failed_startup' or section=='delivery' or section=='delivery_signals' or section=='delivery_errors' or section=='delivery_terminal','unknown window dispatch section')
 local runtime,environment=tern,getfenv()
 local checks=0
 local function check(v,m)assert(v,m);checks+=1 end
@@ -60,7 +60,7 @@ local function fixture()
   get=function()if f.unrecognized then error('not a native agent')end return {pane=55}end,
   list=function()
    f.idle_reads+=1
-   return if f.unknown then {} else {{pane=55,state=if f.idle_reads==f.busy_on_list then 'working' else f.agent_state,delivery_error=f.delivery_error}}
+   return if f.unknown then {} else {{pane=55,state=if f.idle_reads==f.busy_on_list then 'working' else f.agent_state,delivery_error=f.delivery_error,last_message=f.set_last_message}}
   end,
   ask=function(_,pane,prompt)
    f.asks+=1;f.asked_pane=pane;f.asked_prompt=prompt
@@ -79,6 +79,7 @@ local function fixture()
    if not f.start_keeps_focus then f.focus=created end
    return created
   end,
+  transcript=function()return f.transcript_rows or {} end,
   stop=function()close_target(true)end,
  }}
  cx.hosts.list=function()return {host}end
@@ -343,6 +344,52 @@ local function control_handoffs(make_fixture,prefix,effect)
  f.state.action.phase='complete';f.clock=3000;f.tick()
  check(#f.events==5 and f[effect]==1,'completed peer action ends retries without clearing effect exclusion')
 end
+local function launch_fixture(presentation)
+ local f=fixture()
+ local r={schema=1,origin='orchplus',op='launch',request_id='launch',action_id='action-launch',controller_pane='44',controller_generation=1,origin_binding=copy(f.request.origin_binding),record_id='worker',record_revision=0,work_id='work',prompt='Complete the assigned work',cwd='/work',placement='tab',fresh=true,mailbox_handle='mailbox',enrolment={worker_id='worker',worker_generation=1,enrolment_token='aaaaaaaaaaaaaaaa',assignment_sha256=f.c.sha256('Complete the assigned work')}}
+ r.presentation=presentation
+ f.request=r;f.current=copy(r);f.state.action.action_id=r.action_id
+ f.projection={schema=1,kind='launch',request=copy(r),phase='resolved',orch_claim=copy(f.claim),launch={backend='native-agent',command='omp',prompt=r.prompt,cwd=r.cwd,placement=r.placement}}
+ return issued(f)
+end
+if section==nil or section=='delivery' then
+ -- SKILLS-203: agents:start retains its prompt for the host to submit; a host that leaves it
+ -- unsent must not strand a coordinator. The brief is submitted once by ask, never twice.
+ local unsent=launch_fixture();begin_effect(unsent);unsent.clock=1000;unsent.tick()
+ check(unsent.starts==1 and unsent.start_options.prompt=='Complete the assigned work' and unsent.asks==0,'native start still hands the brief to the host and does not ask at once')
+ unsent.clock=1000+7999;unsent.tick()
+ check(unsent.asks==0,'an idle agent is given the host settle time before the brief is resubmitted')
+ unsent.clock=1000+8000;unsent.tick()
+ check(unsent.asks==1 and unsent.asked_pane==55 and unsent.asked_prompt=='Complete the assigned work','a started agent still idle with no turn after the settle time gets the brief submitted by ask')
+ unsent.clock=1000+30000;unsent.tick();unsent.tick()
+ check(unsent.asks==1 and unsent.starts==1,'the unsent brief is submitted exactly once')
+end
+if section==nil or section=='delivery_signals' then
+ for _,submitted in ipairs({'working','waiting_input'}) do
+  local host_sent=launch_fixture();begin_effect(host_sent);host_sent.clock=1000;host_sent.tick();host_sent.agent_state=submitted
+  host_sent.clock=1000+9000;host_sent.tick();host_sent.agent_state='idle';host_sent.clock=1000+20000;host_sent.tick()
+  check(host_sent.asks==0,'a brief the host submitted ('..submitted..') is never asked a second time')
+ end
+ local chatted=launch_fixture();begin_effect(chatted);chatted.clock=1000;chatted.tick()
+ chatted.transcript_rows={{role='user',text='Complete the assigned work',tools={}}};chatted.clock=1000+9000;chatted.tick()
+ check(chatted.asks==0,'a user message already in the transcript proves delivery, so no second submit')
+ local answered=launch_fixture();begin_effect(answered);answered.clock=1000;answered.tick()
+ answered.set_last_message='ACCEPTED';answered.clock=1000+9000;answered.tick()
+ check(answered.asks==0,'a finished turn with a last message proves delivery, so no second submit')
+end
+if section==nil or section=='delivery_errors' then
+ local erring=launch_fixture();begin_effect(erring);erring.clock=1000;erring.tick();erring.ask_error=true
+ erring.clock=1000+9000;erring.tick();erring.clock=1000+20000;erring.tick();erring.tick()
+ check(erring.asks==1,'a throwing resubmit is marked and never repeated')
+ local errored=launch_fixture();begin_effect(errored);errored.clock=1000;errored.tick();errored.delivery_error='update omp'
+ errored.clock=1000+9000;errored.tick()
+ check(errored.asks==0,'an agent that reports a delivery error is not asked')
+end
+if section==nil or section=='delivery_terminal' then
+ local terminal_only=launch_fixture();terminal_only.projection.launch.backend='local-terminal';terminal_only.pane_kind='terminal'
+ begin_effect(terminal_only);terminal_only.clock=1000;terminal_only.tick();terminal_only.clock=1000+30000;terminal_only.tick()
+ check(terminal_only.terminals==1 and terminal_only.starts==0 and terminal_only.asks==0 and terminal_only.terminal_options.command==terminal_only.projection.launch.command,'a terminal coordinator keeps its argv delivery and is never asked')
+end
 if section==nil then
  local function terminal_reattach(kind)
   local f=fixture()
@@ -367,14 +414,6 @@ if section==nil then
  check(#exited.events==0,'exited agent-tagged terminal cannot authorize continuation')
  local absent=terminal_reattach('agent');absent.absent=true;absent.tick()
  check(#absent.events==0,'missing agent-tagged terminal cannot authorize continuation')
- local function launch_fixture(presentation)
-  local f=fixture()
-  local r={schema=1,origin='orchplus',op='launch',request_id='launch',action_id='action-launch',controller_pane='44',controller_generation=1,origin_binding=copy(f.request.origin_binding),record_id='worker',record_revision=0,work_id='work',prompt='Complete the assigned work',cwd='/work',placement='tab',fresh=true,mailbox_handle='mailbox',enrolment={worker_id='worker',worker_generation=1,enrolment_token='aaaaaaaaaaaaaaaa',assignment_sha256=f.c.sha256('Complete the assigned work')}}
-  r.presentation=presentation
-  f.request=r;f.current=copy(r);f.state.action.action_id=r.action_id
-  f.projection={schema=1,kind='launch',request=copy(r),phase='resolved',orch_claim=copy(f.claim),launch={backend='native-agent',command='omp',prompt=r.prompt,cwd=r.cwd,placement=r.placement}}
-  return issued(f)
- end
  local unavailable=launch_fixture();unavailable.selected_session=4;unavailable.focus=66
  unavailable.tick();unavailable.tick()
  check(unavailable.starts==0 and #unavailable.events==0 and unavailable.focus==66 and not unavailable.focus_calls,

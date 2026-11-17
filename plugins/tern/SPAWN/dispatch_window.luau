@@ -57,6 +57,51 @@ local function check_focus(cx)
   end
  end
 end
+-- Native launch delivery check. agents:start retains its prompt until the host decides the
+-- composer is sendable, and nothing guaranteed submission: a coordinator could sit with its
+-- assignment unsent until the operator pressed Enter. After a native start, watch the pane. It
+-- counts as delivered the moment the agent shows any sign of a turn (working or waiting, a last
+-- message, or a user message in its transcript). If it is still idle with none of those after
+-- SETTLE_MS, the brief is submitted once with agents:ask. The marker is set BEFORE the ask, so a
+-- throw is never retried, and a still-pending host prompt makes ask refuse, not double-send.
+-- The brief is never changed; terminal backends never enter this path (argv delivery).
+local SETTLE_MS,WATCH_MS,WATCH_CAP=8000,60000,16
+local delivery_watch,watch_order={},{}
+local function unwatch(created)
+ delivery_watch[created]=nil
+ for i,id in ipairs(watch_order) do if id==created then table.remove(watch_order,i);break end end
+end
+local function watch_delivery(created,request,key,prompt)
+ unwatch(created)
+ local now=tern.now()
+ delivery_watch[created]={request=request,key=key,prompt=prompt,settle=now+SETTLE_MS,deadline=now+WATCH_MS}
+ table.insert(watch_order,created)
+ while #watch_order>WATCH_CAP do delivery_watch[table.remove(watch_order,1)]=nil end
+end
+local function check_delivery(cx)
+ if #watch_order==0 then return end
+ local now=tern.now()
+ for _,created in ipairs(table.clone(watch_order)) do
+  local watch=delivery_watch[created]
+  if not watch then continue end
+  if now>watch.deadline or sent[watch.key] then unwatch(created);continue end
+  local row
+  for _,agent in ipairs(cx.agents:list()) do if agent.pane==created then row=agent;break end end
+  if not row or row.state=='exited' then unwatch(created);continue end
+  local last=row.last_message
+  if row.state~='idle' or (type(last)=='string' and last~='') then unwatch(created);continue end
+  local delivered=false
+  local ok,chat=pcall(cx.agents.transcript,cx.agents,created,{last=5})
+  if ok and type(chat)=='table' then for _,message in ipairs(chat) do if message.role=='user' then delivered=true;break end end end
+  if delivered then unwatch(created);continue end
+  if now<watch.settle then continue end
+  local ready=row.delivery_error==nil or row.delivery_error==tern.json.null
+  if not ready then continue end
+  mark(watch.request,watch.key)
+  unwatch(created)
+  pcall(cx.agents.ask,cx.agents,created,watch.prompt)
+ end
+end
 local function read_node(cx,pane,block,key,role,limit)
  local info=cx.session:pane(pane);if not info or info.block~=block then return nil end
  local tree=cx.session:surface(pane,{as='table',root='main.'..key,nodes=4,depth=2,max_chars=limit})
@@ -745,6 +790,7 @@ local function execute(cx,pane,projection)
  if foreground and ok and type(created)=='number' then
   pcall(function() if cx.session:focused()~=created then cx.layout:focus(created) end end)
  end
+ if ok and type(created)=='number' and launch.backend=='native-agent' then pcall(watch_delivery,created,r,k..'/redeliver',launch.prompt) end
  if ok and type(created)=='number' and focused~=nil and focused~=created then
   -- Focus is presentation only; a failure here must never change the launch result.
   -- The guard stays after a successful immediate restore: late focus can still arrive.
@@ -908,6 +954,7 @@ local function tick(cx)
  if not cx then return end
  -- Guards expire on their own deadline whatever the host state; a throw never blocks dispatch.
  pcall(check_focus,cx)
+ pcall(check_delivery,cx)
  local visited,panels=0,0
  for _,pane in ipairs(cx.session:panes()) do
   if pane.block~='orchplus.orchestrator' then continue end
