@@ -30,9 +30,9 @@ With sync On, TODO keeps one managed board per stable plan (`<plugin data>/board
 
 TODO is adapted from [Felipe Carneiro's session-list](https://github.com/felipevdc1/tern-session-list), MIT.
 
-![TODO’s native checklist beside an interactive agent session](assets/screenshots/todo-blurred.png)
+![Tern TODO’s native checklist beside a fictional Glitch execution](assets/screenshots/fictional-plan-execution.png)
 
-*The TODO checklist stays readable; surrounding panes and connection details are blurred for privacy.*
+*Fictional example of a library catalog plan in progress.*
 
 ## Plan schema
 
