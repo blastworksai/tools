@@ -308,15 +308,15 @@ function M.consent_migration(cx,link,hooks)
    or type(recipient)~='table' or not P.text(recipient.namespace,128,false) or not P.text(recipient.window_key,256,true)
    or not P.integer(recipient.conn,0) or not P.integer(recipient.since,0) or recipient.window_key~=fresh:window_key() or tern.now()>request.deadline then
    migration_consents[source]=nil
-   if fresh then fresh:toast('error','SPAWN',err or 'The clicked window changed; no migration was started.') end
+   if fresh then fresh:toast('error','SPAWN','Could not verify the clicked window. Migration did not start.') end
    return
   end
   request.binding={namespace=recipient.namespace,window_key=recipient.window_key,conn=recipient.conn,since=recipient.since}
-  local sent,why=pcall(function()
+  local sent=pcall(function()
    fresh.session:event(source,{ev='action',id='main',act='managed-migration-consent',value=tern.json.encode({nonce=nonce,operation=operation,window=recipient.window_key,native_namespace=recipient.namespace,native_conn=recipient.conn,native_since=recipient.since,window_consent=request.token})})
   end)
   if not sent then
-   migration_consents[source]=nil;fresh:toast('error','SPAWN','Migration consent could not be delivered: '..tostring(why));return
+   migration_consents[source]=nil;fresh:toast('error','SPAWN','Could not confirm delivery of the migration consent. Check Setup.');return
   end
   M.observe_migration(fresh,source,hooks)
  end)

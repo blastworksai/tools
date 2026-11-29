@@ -2596,6 +2596,13 @@ sections.setup_default_recovery=function()
 	check(recovered.ok and recovered.result.imported==1 and assert(retained.a.setup_pending(retained.b,retained.job.id)).consumed,
 		"explicit manual reference imports and consumes same-session retained bytes after source closure")
 	check(not retained.send("import_records",reference,"manual-review").ok,"consumed manual reference cannot be imported twice")
+	local live=default_fixture();live.bind();live.accept({record("live-reference")})
+	local live_reference=live.import_data();live_reference.manual=true
+	local live_import=live.send("import_records",live_reference,"manual-review")
+	local live_view=snapshot(live.a,live.b)
+	check(live_import.ok and live_import.result.imported==1 and live_view.jobs[1].setup_consumed
+		and live_view.attempts[1].phase=="Running" and live_view.attempts[1].unresolved and live_view.jobs[1].stage=="submitted",
+		"manual import preserves the running attempt while its native pane is still present")
 	local strict=default_fixture();strict.bind();strict.accept({record("strict")})
 	local saved=strict.db.image()
 	for index,mutate in ipairs({

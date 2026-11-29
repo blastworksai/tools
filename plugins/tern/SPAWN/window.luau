@@ -37,11 +37,11 @@ local artwork_css = ""
 for program, icon in pairs(ICONS) do
 	-- POSIX launch lines start with SPAWN_PROVIDER=<p>, which Tern reports as the command name.
 	for _, name in ipairs({ program, "SPAWN_PROVIDER=" .. program }) do
-		local ok, err = pcall(function()
+		local ok = pcall(function()
 			tern.chrome.program_icon(name, icon)
 			return nil
 		end)
-		if not ok then table.insert(icon_errors, name .. ": " .. tostring(err)) end
+		if not ok then table.insert(icon_errors, true) end
 	end
 end
 
@@ -71,7 +71,7 @@ local function nonempty(value: any): string?
 end
 local function effective_default(cx: any): (string?, string?)
 	local ok, command = pcall(function() return cx.settings:get("agent_command") end)
-	if not ok then return nil, "Could not read Tern's effective default agent: " .. tostring(command) end
+	if not ok then return nil, "Could not read Tern's effective default agent" end
 	if command == nil or command == tern.json.null or (type(command) == "string" and not command:find("%S")) then
 		return nil, "Set a default agent in Tern settings, then try setup again."
 	end
@@ -115,8 +115,33 @@ end
 local function fail(cx: any, message: any)
 	cx:toast("error", "SPAWN", tostring(message))
 end
+local function safe_label(value: any, record: any): string?
+	if type(value) ~= "string" or #value > 48 or not value:match("^[%a%d][%a%d _%-]*$") or value:find(" %-") then return nil end
+	for _, field in ipairs({ "command", "host", "user", "cwd", "key_path", "prompt", "initial_prompt", "model", "effort", "ticket", "token", "session_key", "fresh_executable", "profile", "variant_id", "capacity_binding" }) do
+		if value == record[field] then return nil end
+	end
+	for _, field in ipairs({ "arguments", "fresh_arguments" }) do
+		if type(record[field]) == "table" then
+			for _, arg in ipairs(record[field]) do if value == arg then return nil end end
+		end
+	end
+	return value
+end
 local function label(record: any): string
-	return record.provider .. " — " .. record.account_label
+	local provider = if ICONS[string.lower(record.provider)] then record.provider else safe_label(record.provider, record) or "Custom"
+	local account = safe_label(record.account_label, record)
+	return if account and account ~= provider then provider .. " — " .. account else provider
+end
+local function retained_label(job: any): string
+	if job.backend == "setup-default" then return "Guided setup" end
+	return if ICONS[string.lower(job.provider)] then job.provider else "Saved agent"
+end
+local function launch_feedback(cx: any, target: string, outcome: string, reason: string?)
+	if outcome == "started" then cx:toast("success", "Started " .. target)
+	elseif outcome == "submitted" then cx:toast("info", "Launch submitted for " .. target, "Check Running agents for its state.")
+	elseif outcome == "unknown" then cx:toast("info", "Launch outcome unknown for " .. target, "Check Running agents. SPAWN will not repeat this launch.")
+	else cx:toast("error", "Couldn’t start " .. target, reason or "Check Config and Running agents.")
+	end
 end
 local function host_key(host: any): string
 	for _, key in ipairs({ "name", "address", "id", "kind" }) do
@@ -133,7 +158,7 @@ end
 local function capture(cx: any): (any?, string?)
 	local ok, host, session = pcall(function() return cx.hosts:current(), cx.sessions:current() end)
 	if not ok or type(host) ~= "table" or type(session) ~= "table" then return nil, "The active host/session is unavailable" end
-	if host.state ~= "connected" then return nil, "The active Tern host is " .. tostring(host.state) .. "; no launch or reconnect was attempted" end
+	if host.state ~= "connected" then return nil, "The active Tern host is disconnected or unavailable" end
 	if session.host ~= host.id or not contains(host.sessions, session.id) then return nil, "The active session's host membership is unknown" end
 	return { host = host.id, session = session.id, host_key = host_key(host), host_info = { id = host.id, name = host.name, kind = host.kind, address = host.address } }, nil
 end
@@ -143,7 +168,7 @@ local function context_error(cx: any, origin: any, require_current: boolean?): s
 	local found_host, found_session = false, false
 	for _, host in hosts do
 		if host.id == origin.host then
-			if host.state ~= "connected" then return "The captured Tern host is " .. tostring(host.state) end
+			if host.state ~= "connected" then return "The original Tern host is disconnected or unavailable" end
 			if host_key(host) ~= origin.host_key or not contains(host.sessions, origin.session) then return "The captured host identity or session membership changed" end
 			found_host = true
 		end
@@ -208,7 +233,8 @@ local function native_detail(cx: any, pane: number, agent: any): string?
 	if not ok or type(tree) ~= "table" or type(tree.surface) ~= "table" or tree.surface.role ~= "omp.session" then return nil end
 	if agent.state == "working" then return "Native OMP UI: working" end
 	if agent.state == "waiting_input" or agent.state == "idle" then return "Native OMP UI: waiting for input (not a sign-in diagnosis)" end
-	return "Native OMP UI: " .. tostring(agent.state or "observed")
+	if agent.state == "exited" then return "Native OMP UI: exited" end
+	return "Native OMP UI: observed"
 end
 local function refresh_artwork(cx: any)
 	local rules = {}
@@ -244,8 +270,8 @@ local function save_observer(cx: any): boolean
 	if observer == nil or observer_store == nil then fail(cx, "The window observer identity is unavailable"); return false end
 	observer.tracked = tracked
 	observer.setup = setup
-	local ok, err = pcall(WindowJournal.save, observer_store, observer)
-	if not ok then fail(cx, "Could not persist this window's launch journal: " .. tostring(err)) end
+	local ok = pcall(WindowJournal.save, observer_store, observer)
+	if not ok then fail(cx, "Could not save this window’s launch journal") end
 	return ok
 end
 
@@ -497,8 +523,8 @@ local function poll_native_accounts(cx: any, pane: number, origin: any)
 	if context_error(cx,origin,true)~=nil or not PageNavigation.visible(cx,pane,BLOCK,origin,navigation_hooks,true) then return end
 	local payload=tern.json.encode({nonce=request.nonce,window=cx:window_key(),choices=choices,error=if #choices==0 then why or "No configured default or native agent route was observed" else nil})
 	if #payload>100000 then payload=tern.json.encode({nonce=request.nonce,window=cx:window_key(),choices={},error="Native account discovery exceeds its bound; choose an existing account explicitly"}) end
-	local sent,problem=pcall(function()cx.session:event(pane,{ev="action",id="main",act="spawn.native-accounts",value=payload})end)
-	if not sent then fail(cx,"Could not report native account discovery: "..tostring(problem)) end
+	local sent=pcall(function()cx.session:event(pane,{ev="action",id="main",act="spawn.native-accounts",value=payload})end)
+	if not sent then fail(cx,"Could not report native account discovery") end
 end
 local function poll_page_context(cx: any, pane: number, origin: any)
 	if not PageNavigation.visible(cx,pane,BLOCK,origin,navigation_hooks,true) then return end
@@ -515,10 +541,10 @@ local function poll_page_context(cx: any, pane: number, origin: any)
 	page_context_attempts[pane]=request.nonce
 	local handed,why=PageNavigation.handoff(cx,pane,request,block_args,navigation_hooks)
 	if not handed then
-		fail(cx,tostring(why)..". Refresh the SPAWN page to retry; nothing was provisioned.")
+		fail(cx,"Could not verify this SPAWN page. Refresh the page to try again.")
 		if context_error(cx,origin,true)==nil and PageNavigation.visible(cx,pane,BLOCK,origin,navigation_hooks,true) then
-			local reported,report_error=pcall(function() cx.session:event(pane,{ev="action",id="main",act="spawn.page-context",value=tern.json.encode({nonce=request.nonce,error=tostring(why):sub(1,1024)})}) end)
-			if not reported then fail(cx,"Could not report the refused owner context: "..tostring(report_error)) end
+			local reported=pcall(function() cx.session:event(pane,{ev="action",id="main",act="spawn.page-context",value=tern.json.encode({nonce=request.nonce,error=tostring(why):sub(1,1024)})}) end)
+			if not reported then fail(cx,"Could not report that SPAWN page verification failed") end
 		end
 	end
 end
@@ -638,8 +664,8 @@ local function dismiss_opened(cx: any, origin: any): boolean
 	if not opened_for_batch[pane] or in_use(pane, origin.authority_id) or unrun_intent(cx, pane) then return false end
 	local info = cx.session:pane(pane)
 	if info == nil or info.focused then return false end
-	local closed, err = pcall(function() cx.layout:close(pane) end)
-	if not closed then fail(cx, "Spawning finished, but SPAWN Config could not be closed: " .. tostring(err)); return false end
+	local closed = pcall(function() cx.layout:close(pane) end)
+	if not closed then fail(cx, "Could not close the temporary SPAWN Config"); return false end
 	forget_pane(origin, pane)
 	return true
 end
@@ -660,18 +686,19 @@ local function close_parked(cx: any, origin: any)
 	end
 end
 -- target: run against this exact Config pane (a launch clicked in it) instead of finding one.
-local function with_authority(cx: any, callback: any, readonly: boolean?, target: number?)
+local function with_authority(cx: any, callback: any, readonly: boolean?, target: number?, on_failure: any?)
+	local report = on_failure or fail
 	local origin, capture_error = capture(cx)
-	if origin == nil then fail(cx, capture_error); return end
+	if origin == nil then report(cx, capture_error); return end
 	starting += 1
 	local live = true
 	local function settle()
 		if live then live = false; starting -= 1 end
 	end
 	ensure_observer(cx, function(fresh, identity_error)
-		if identity_error ~= nil then settle(); fail(fresh, identity_error); return end
+		if identity_error ~= nil then settle(); report(fresh, "Could not verify the SPAWN window. Reopen Config and try again."); return end
 		local changed = context_error(fresh, origin, true)
-		if changed ~= nil then settle(); fail(fresh, changed); return end
+		if changed ~= nil then settle(); report(fresh, changed); return end
 		local opened, pane = pcall(function()
 			if target ~= nil then return target end
 			local found = find_authority(fresh, origin)
@@ -681,15 +708,15 @@ local function with_authority(cx: any, callback: any, readonly: boolean?, target
 			if created ~= nil then opened_for_batch[created] = true end
 			return created
 		end)
-		if not opened or pane == nil then settle(); fail(fresh, "Could not open host Config: " .. tostring(pane)); return end
+		if not opened or pane == nil then settle(); report(fresh, "Could not open SPAWN Config"); return end
 		origin.pane = pane
 		authority_panes[tostring(origin.host) .. "/" .. tostring(origin.session)] = pane
 		local polls = 0
 		local function read_ready(next_cx: any)
 			if next_cx == nil then settle(); return end
 			local changed_now = context_error(next_cx, origin, true)
-			if changed_now ~= nil then settle(); fail(next_cx, changed_now); return end
-			local value, err = snapshot(next_cx, origin, readonly)
+			if changed_now ~= nil then settle(); report(next_cx, changed_now); return end
+			local value = snapshot(next_cx, origin, readonly)
 			if value ~= nil then
 				origin.authority_id, origin.session_key = value.authority_id, value.session_key
 				origin.config_revision = value.config_revision
@@ -698,7 +725,7 @@ local function with_authority(cx: any, callback: any, readonly: boolean?, target
 				return
 			end
 			polls += 1
-			if polls >= 240 then settle(); fail(next_cx, tostring(err) .. ". Review the visible Config block; no command was launched."); return end
+			if polls >= 240 then settle(); report(next_cx, "SPAWN Config is unavailable. Review Config and try again."); return end
 			tern.timer(POLL_MS, read_ready)
 		end
 		read_ready(fresh)
@@ -719,7 +746,7 @@ local function open_config(cx: any, page: string?)
 		if page then local context=tern.json.decode(args[1]);context.page=page;args[1]=tern.json.encode(context) end
 		return cx:new_block(BLOCK, args, "beside", { focus = true, dir = "right" })
 	end)
-	if not ok or pane == nil then fail(cx, "Could not open Config: " .. tostring(pane))
+	if not ok or pane == nil then fail(cx, "Could not open SPAWN Config")
 	else
 		-- The user asked for this Config; it is theirs now and stays open.
 		opened_for_batch[pane] = nil
@@ -745,7 +772,7 @@ pump = function(cx: any, queue: any)
 	local item = table.remove(queue.items, 1)
 	queue.busy = true
 	local origin = item.origin
-	local finished = false
+	local finished, delivery_attempted = false, false
 	local function finish(fresh: any, reply: any, err: any)
 		if finished then return end
 		finished = true
@@ -753,8 +780,8 @@ pump = function(cx: any, queue: any)
 		tern.timer(1, function(next_cx)
 			if next_cx == nil then return end
 			queue.busy = false
-			local handled, callback_error = pcall(item.callback, next_cx, reply, err)
-			if not handled then fail(next_cx, "Authority action callback failed; no action was replayed. Inspect Config and retained panes: " .. tostring(callback_error)) end
+			local handled = pcall(item.callback, next_cx, reply, err, delivery_attempted and reply == nil)
+			if not handled then fail(next_cx, "Could not confirm the SPAWN action. Check Config and retained panes before trying again.") end
 			pump(next_cx, queue)
 		end)
 	end
@@ -780,7 +807,7 @@ pump = function(cx: any, queue: any)
 			state.pending, state.acknowledgments = pending, prior_acknowledgments
 			finish(cx, nil, "An earlier " .. tostring(pending.op) .. " request has an unreviewed outcome. Open SPAWN: Running agents → Transport review → acknowledge it, then try again."); return nil
 		end
-		cx:toast("info", "Cleared an earlier refused SPAWN request", "The host refused " .. tostring(pending.op) .. " (" .. tostring(refused.error) .. "); nothing ran. Continuing with your new request.")
+		cx:toast("info", "Cleared an earlier refused SPAWN request")
 	end
 	if item.preflight ~= nil then
 		local why = item.preflight(cx, value)
@@ -796,6 +823,7 @@ pump = function(cx: any, queue: any)
 	local sent, send_error = pcall(function()
 		local encoded = tern.json.encode(payload)
 		if #encoded > 120000 then error("Request exceeds the authority byte limit") end
+		delivery_attempted = true
 		cx.session:event(origin.pane, { ev = "action", id = "main", act = "spawn.request", value = encoded })
 	end)
 	if not sent then finish(cx, nil, "Request delivery is uncertain: " .. tostring(send_error) .. "; inspect Config before another launch"); return nil end
@@ -834,15 +862,25 @@ end
 
 local function batch_summary(cx: any, batch: any)
 	local counts = { Starting = 0, Running = 0, ["Waiting for input"] = 0, Exited = 0, Failed = batch.failed, Unknown = 0 }
+	local outcome, reason = batch.outcome, batch.reason
 	for _, attempt_id in batch.attempts do
 		local track = tracked[attempt_id .. "@" .. batch.origin.authority_id]
 		if track ~= nil then
 			local phase = track.attempt.phase
 			if active(track.attempt) and (track.authority_error ~= nil or track.allocation_error ~= nil or context_error(cx, track.origin, false) ~= nil) then phase = "Unknown" end
 			counts[phase] += 1
+			if batch.outcome == "failed" then continue end
+			if phase == "Failed" then outcome = "failed"
+			elseif track.job.stage == "completed" and phase == "Exited" and track.attempt.exit_status == 0 then outcome = "started"
+			elseif track.job.stage == "running" and (phase == "Running" or phase == "Waiting for input") then outcome = "started"
+			elseif phase == "Unknown" or track.job.stage == "resolved" then outcome = "unknown"
+			elseif track.job.stage == "submitted" then outcome = "submitted" end
 		end
 	end
-	cx:toast(if counts.Failed > 0 then "error" else "info", "SPAWN batch observations", string.format("%d starting · %d running · %d waiting · %d exited · %d failed · %d unknown · %d skipped", counts.Starting, counts.Running, counts["Waiting for input"], counts.Exited, counts.Failed, counts.Unknown, batch.skipped))
+	if (batch.completed or batch.stopped) and outcome and outcome ~= batch.notice and batch.notice ~= "started" and batch.notice ~= "failed" then
+		batch.notice = outcome
+		launch_feedback(cx, batch.target, outcome, reason)
+	end
 	if not batch.completed or batch.dismissed or counts.Starting > 0 or counts.Failed > 0 or counts.Unknown > 0 then return end
 	local origin = batch.origin
 	if not opened_for_batch[origin.pane] or context_error(cx, origin, true) ~= nil then return end
@@ -934,8 +972,8 @@ local function await_submission(cx: any, track: any, complete: any)
 		finished = true
 		tern.timer(1, function(next_cx)
 			if next_cx == nil then return end
-			local ok, err = pcall(complete, next_cx, problem)
-			if not ok then fail(next_cx, "Execution continuation failed; no ticket or command was replayed: " .. tostring(err)) end
+			local ok = pcall(complete, next_cx, problem)
+			if not ok then fail(next_cx, "Could not report the launch outcome. Check Running agents before trying again.") end
 		end)
 	end
 	local function poll(fresh: any)
@@ -973,13 +1011,13 @@ local function allocate_ticket(cx: any, origin: any, job: any, attempt: any, rep
 	local changed = context_error(cx, origin, true)
 	if changed ~= nil then
 		track.allocation_error = changed .. "; the admitted ticket was not allocated"
-		save_observer(cx); complete(cx, track.allocation_error); return
+		save_observer(cx); complete(cx, track.allocation_error, true); return
 	end
 	local value, read_error = snapshot(cx, origin, true)
-	if value == nil then track.allocation_error = read_error; save_observer(cx); complete(cx, read_error); return end
+	if value == nil then track.allocation_error = read_error; save_observer(cx); complete(cx, read_error, true); return end
 	sync_snapshot(cx, origin, value)
 	track = tracked[key]
-	if track == nil or track.job.ticket ~= job.ticket then complete(cx, "The admitted ticket no longer has its exact host job; nothing was allocated"); return end
+	if track == nil or track.job.ticket ~= job.ticket then complete(cx, "The admitted ticket no longer has its exact host job; nothing was allocated", true); return end
 	if replayed or track.allocation_intent or track.job.stage ~= "admitted" then
 		-- A retained reply or lost allocation acknowledgment is observation-only.
 		await_submission(cx, track, complete)
@@ -987,10 +1025,10 @@ local function allocate_ticket(cx: any, origin: any, job: any, attempt: any, rep
 	end
 	if value.config_revision ~= job.config_revision or not value.ready or value.error ~= nil then
 		track.allocation_error = value.error or "Saved configuration changed before allocation; inspect the unresolved admitted job"
-		save_observer(cx); complete(cx, track.allocation_error); return
+		save_observer(cx); complete(cx, track.allocation_error, true); return
 	end
 	track.allocation_intent = true
-	if not save_observer(cx) then complete(cx, "Allocation intent could not be saved; no layout call was made"); return end
+	if not save_observer(cx) then complete(cx, "Allocation intent could not be saved; no layout call was made", true); return end
 	local ok, allocation_error = pcall(function()
 		local launch = { command = job.ticket }
 		local target = cx.session:focused()
@@ -1019,22 +1057,21 @@ local function allocate_ticket(cx: any, origin: any, job: any, attempt: any, rep
 			if cx.session:tab_of(pane) ~= replacement_tab or cx.session:tab_of(replacement) ~= replacement_tab or not pane_member(cx, origin, replacement) or old == nil or old.kind ~= "terminal" or not old.at_prompt or old.busy or old.running ~= nil or old.exited ~= nil then
 				fail(cx, "The checked idle pane changed; both panes were retained instead of closing another program")
 			else
-				local closed, close_error = pcall(function() cx.layout:close(replacement) end)
-				if not closed then fail(cx, "The ticket was allocated, but the checked idle pane was retained: " .. tostring(close_error)) end
+				local closed = pcall(function() cx.layout:close(replacement) end)
+				if not closed then fail(cx, "Could not close the idle pane. Both panes remain open.") end
 			end
 		end
-		local styled, style_error = pcall(function()
+		local styled = pcall(function()
 			local tab = cx.session:tab_of(pane)
 			if tab == nil then error("Returned pane tab is unavailable") end
-			cx.layout:name_tab(tab, job.provider .. job.account_label)
+			cx.layout:name_tab(tab, if batch then batch.target else label(job))
 			local color = COLORS[string.lower(job.provider)]
 			if color ~= nil then cx.layout:color_tab(tab, color) end
 		end)
-		if not styled then fail(cx, "The ticket was allocated, but tab styling failed: " .. tostring(style_error)) end
+		if not styled then fail(cx, "Could not update the new tab’s name or color") end
 	end)
 	if not ok then
 		track.allocation_error = "Ticket allocation is uncertain and will not be repeated: " .. tostring(allocation_error)
-		fail(cx, track.allocation_error)
 		if not save_observer(cx) then complete(cx, "The allocation journal could not be saved; later records were not admitted"); return end
 		-- Continue only after the host reports a submission/failure boundary,
 		-- including expiry of an unclaimed ticket. Never allocate it again.
@@ -1045,34 +1082,48 @@ local function allocate_ticket(cx: any, origin: any, job: any, attempt: any, rep
 end
 local function launch_one(cx: any, origin: any, record: any)
 	next_local_id += 1
-	local batch = { id = tostring(next_local_id), origin = origin, config_revision = origin.config_revision, attempts = {}, failed = 0, skipped = 0, record_ids = { [record.id] = true } }
+	local batch = { id = tostring(next_local_id), origin = origin, config_revision = origin.config_revision, attempts = {}, failed = 0, record_ids = { [record.id] = true }, target = label(record) }
 	batches[batch.id] = batch
 	local changed = context_error(cx, origin, true)
-	if changed then batch.stopped = true; fail(cx, changed); batch_summary(cx, batch); return end
-	request(cx, origin, "launch_record", { record_id = record.id }, function(admitted_cx, reply, err)
+	if changed then batch.stopped = true; batch.outcome = "failed"; batch.reason = changed; batch_summary(cx, batch); return end
+	request(cx, origin, "launch_record", { record_id = record.id }, function(admitted_cx, reply, err, uncertain)
 		if err ~= nil then
-			if err == "skip" or err == "disabled" then batch.skipped += 1 else batch.failed += 1 end
-			fail(admitted_cx, label(record) .. ": " .. tostring(err) .. ". Inspect Current agents for unresolved work.")
+			batch.outcome = if uncertain then "unknown" else "failed"
+			if err == "skip" or err == "disabled" then batch.reason = "Enable this agent in Agent settings."
+			elseif err == "missing-record" then batch.reason = "This agent is no longer saved. Choose another agent."
+			elseif err == "review" or err == "review: approve this account's startup prompt in Config" then batch.reason = "Review this agent in Agent settings."
+			elseif err == "This agent is being prepared; wait for its owned diagnostic cleanup before starting work" then batch.reason = "Wait for preparation to finish before starting this agent."
+			else batch.failed += 1 end
 			batch.completed = true; batch_summary(admitted_cx, batch); return
 		end
-		local job, attempt, admission_error = admission_result(reply, origin, record.id, "launch", nil)
-		if job == nil then batch.failed += 1; batch.stopped = true; fail(admitted_cx, admission_error); batch_summary(admitted_cx, batch); return end
-		allocate_ticket(admitted_cx, origin, job, attempt, reply.result.replayed, batch, function(done_cx: any, problem: string?)
-			if problem then batch.stopped = true; fail(done_cx, problem) else batch.completed = true end
+		local job, attempt = admission_result(reply, origin, record.id, "launch", nil)
+		if job == nil then batch.stopped = true; batch.outcome = "unknown"; batch_summary(admitted_cx, batch); return end
+		allocate_ticket(admitted_cx, origin, job, attempt, reply.result.replayed, batch, function(done_cx: any, problem: string?, refused: boolean?)
+			if refused or problem then
+				batch.stopped = true
+				batch.outcome = if refused then "failed" else "unknown"
+			else
+				batch.completed = true
+			end
 			batch_summary(done_cx, batch)
 		end)
 	end)
 end
 -- Launch only the exact saved-agent row clicked in its real SPAWN pane.
-local function start_saved_agent(cx: any, target: number, record_id: string)
+local function start_saved_agent(cx: any, target: number, record_id: string, revision: number)
 	with_authority(cx, function(fresh, origin, value)
+		if value.config_revision ~= revision then
+			launch_feedback(fresh, "saved agent", "failed", "Settings changed. Select the agent again.")
+			return
+		end
 		for _,record in value.records do
 			if record.id~=record_id then continue end
 			if record.enabled and not record.review_required and (record.backend~="native-agent" or nonempty(record.prompt)) then launch_one(fresh,origin,record);return end
-			break
+			launch_feedback(fresh, label(record), "failed", if record.enabled then "Review this agent in Agent settings." else "Enable this agent in Agent settings.")
+			return
 		end
-		fresh:toast("info","SPAWN","This saved agent is disabled, needs review or no longer exists; review Agent settings")
-	end,nil,target)
+		launch_feedback(fresh, "saved agent", "failed", "This agent is no longer saved. Choose another agent.")
+	end,nil,target,function(fresh, reason) launch_feedback(fresh, "saved agent", "failed", reason) end)
 end
 
 local function startup_delivered(cx: any, pane: number, prompt: string): boolean
@@ -1140,7 +1191,7 @@ reconcile = function(cx: any)
 					track.authority_error, track.native_detail = problem, nil
 				end
 			end
-			if notify and not closed then fail(cx, "Host observations unavailable: " .. tostring(problem) .. ". Retained outcomes were not replaced and nothing was launched.") end
+			if notify and not closed then fail(cx, "Could not refresh Running agents. Showing the last known results.") end
 		end
 	end
 	refresh_artwork(cx)
@@ -1166,17 +1217,17 @@ open_running = function(cx: any, advanced: boolean?)
 	local current, active_error = capture(cx)
 	if current == nil then
 		ensure_observer(cx, function(fresh, err)
-			if err ~= nil then fail(fresh, err); return end
+			if err ~= nil then fail(fresh, "Could not load Running agents"); return end
 			local items = {}
 			for _, track in tracked do
 				local terminal = track.attempt.phase == "Failed" or track.attempt.phase == "Exited"
 				if terminal and not advanced then continue end
-				table.insert(items, { group = if terminal then "Failed/exited history" else "Current agents", label = label(track.job) .. " · " .. (if terminal then track.attempt.phase else "Unknown"), icon = ICONS[string.lower(track.job.provider)] or "sparkle", detail = "Host unavailable; last-known observation only" .. (if advanced then " · "..track.origin.host_key.." · "..track.origin.session_key else "") })
+				table.insert(items, { group = if terminal then "Failed/exited history" else "Current agents", label = retained_label(track.job) .. " · " .. (if terminal then track.attempt.phase else "Unknown"), icon = ICONS[string.lower(track.job.provider)] or "sparkle", detail = "Host unavailable. Showing the last known result." })
 			end
 			table.insert(items, { group = "Other Tern sessions", label = "Observation unavailable", detail = active_error })
 			if not advanced then table.insert(items,{kind="advanced",label="Advanced",detail="Retained history; nothing is cleared"}) end
 			fresh:pick({ items = items, placeholder = "Current agents — host unavailable" }):next(function(item, pick_error, next_cx)
-				if next_cx ~= nil and pick_error ~= nil then fail(next_cx, pick_error)
+				if next_cx ~= nil and pick_error ~= nil then fail(next_cx, "Could not show Running agents")
 				elseif next_cx ~= nil and item and item.kind=="advanced" then open_running(next_cx,true) end
 			end)
 		end)
@@ -1187,6 +1238,8 @@ open_running = function(cx: any, advanced: boolean?)
 		sync_snapshot(fresh, origin, value)
 		local items: { RunningItem } = {}
 		local owned, groups = {}, {}
+		local records = {}
+		for _, record in value.records do records[record.id] = record end
 		local state = transport(origin)
 		for _, track in tracked do
 			if not track.closed and track.association_error == nil and track.pane ~= nil and job_association(fresh, track.origin, track.job) == track.pane then owned[track.pane] = true end
@@ -1195,23 +1248,20 @@ open_running = function(cx: any, advanced: boolean?)
 			local history = attempt.phase == "Failed" or attempt.phase == "Exited"
 			if history and not advanced then continue end
 			local track = tracked[attempt.id .. "@" .. origin.authority_id]
+			local record = records[attempt.record_id]
 			if track==nil then
-				local display
-				for _,job in value.jobs do if job.attempt_id==attempt.id then display=job;break end end
-				if not display then for _,record in value.records do if record.id==attempt.record_id then display=record;break end end end
-				table.insert(items,{kind="info",group="Current agents",label=(if display then label(display) else "Saved agent").." · "..attempt.phase,icon=if display then ICONS[string.lower(display.provider)] or "sparkle" else "sparkle",detail="No local window association; inspect the original conversation."..(if advanced then " · "..attempt.record_id else "")})
+				table.insert(items,{kind="info",group="Current agents",label=(if record then label(record) else "Saved agent").." · "..attempt.phase,icon=if record then ICONS[string.lower(record.provider)] or "sparkle" else "sparkle",detail="The original conversation is unavailable in this window."})
 				groups["Current agents"]=true
 				continue
 			end
 			local verified = track ~= nil and not track.closed and track.association_error == nil and track.pane ~= nil and track.origin.host == origin.host and track.origin.session == origin.session and pane_member(fresh, origin, track.pane)
 			local group = if history then "Failed/exited history" else "Current agents"
-			local detail = if advanced then attempt.mode.." · "..attempt.id.." · host stage "..track.job.stage.." · "..value.host_key.." · "..value.session_key else "This Tern session"
-			if attempt.diagnostic then detail..=" · "..attempt.diagnostic end
-			if track.allocation_error ~= nil then detail ..= " · Window allocation: " .. track.allocation_error end
-			if track.association_error ~= nil then detail ..= " · Window association: " .. track.association_error end
+			local detail = if advanced then attempt.mode.." · host stage "..track.job.stage else "This Tern session"
+			if track.allocation_error ~= nil then detail ..= " · Pane creation could not be confirmed" end
+			if track.association_error ~= nil then detail ..= " · Original pane unavailable" end
 			if active(attempt) and verified and track.native_detail ~= nil then detail ..= " · " .. track.native_detail end
 			groups[group] = true
-			table.insert(items, { kind = "attempt", group = group, label = label(track.job) .. " · " .. attempt.phase, icon = ICONS[string.lower(track.job.provider)] or "sparkle", detail = detail, attempt = attempt, job = track.job, verified = verified })
+			table.insert(items, { kind = "attempt", group = group, label = (if record then label(record) else retained_label(track.job)) .. " · " .. attempt.phase, icon = ICONS[string.lower(track.job.provider)] or "sparkle", detail = detail, attempt = attempt, job = track.job, verified = verified })
 		end
 		-- Informational: the host already ended the attempts its restart lost.
 		if value.host_restart_notice ~= nil then
@@ -1225,25 +1275,26 @@ open_running = function(cx: any, advanced: boolean?)
 		for _, pane in fresh.session:panes() do
 			if not owned[pane.pane] and (pane.kind == "terminal" or pane.kind == "agent") then
 				local host = pane_hosts[pane.pane]
-				local scope = if host ~= nil then tostring(host.name or host.id) .. " · session " .. tostring(tab_sessions[pane.tab]) else "Unknown host membership"
+				local scope = if host == nil then "Unknown session" elseif tab_sessions[pane.tab] == origin.session and host.id == origin.host then "This Tern session" else "Another Tern session"
 				local phase = if host == nil or host.state ~= "connected" then "Unknown" else "Window-observed pane"
 				groups["Other Tern sessions"] = true
-				table.insert(items, { kind = "info", group = "Other Tern sessions", label = tostring(pane.title or pane.pane) .. " · " .. phase, detail = "Read-only client observation, not a SPAWN provider outcome · " .. scope .. " · pane " .. tostring(pane.pane) })
+				table.insert(items, { kind = "info", group = "Other Tern sessions", label = (if pane.kind == "agent" then "Agent pane" else "Terminal pane") .. " · " .. phase, detail = scope })
 			end
 		end
 		for _, group in ipairs(if advanced then { "Current agents", "Failed/exited history", "Other Tern sessions" } else { "Current agents", "Other Tern sessions" }) do
 			if not groups[group] then table.insert(items, { kind = "info", group = group, label = "None observed" }) end
 		end
-		if value.error ~= nil then table.insert(items, { kind = "info", group = "Host configuration", label = value.error, detail = "Review Config; existing host history remains read-only" }) end
+		if value.error ~= nil then table.insert(items, { kind = "info", group = "Host configuration", label = "Host configuration needs attention", detail = "Open Config to review its state." }) end
 		if advanced and state.pending ~= nil then
 			local reply = value.replies[state.pending.request_id]
 			local busy = queues[origin.authority_id] ~= nil and queues[origin.authority_id].busy
-			table.insert(items, { kind = "transport", group = "Transport review", label = (if busy then "Awaiting " else "Review interrupted ") .. state.pending.op, detail = if reply ~= nil then tern.json.encode(reply) else "No retained reply is visible. Inspect Config before clearing the local wait; any admitted job remains unresolved.", busy = busy, pending_id = state.pending.request_id, reply = reply })
+			local detail = if reply == nil then "Outcome unknown. Check Config and Running agents before acknowledging." elseif reply.ok then "The host accepted the request. Check Config and Running agents for its result." else "The host refused the request."
+			table.insert(items, { kind = "transport", group = "Transport review", label = if busy then "Awaiting host reply" else "Review interrupted request", detail = detail, busy = busy, pending_id = state.pending.request_id, reply = reply })
 		end
 		if not advanced then table.insert(items,{kind="advanced",group="Options",label="Advanced",detail=if state.pending then "An unfinished request needs attention; inspect its retained outcome without repeating it." else "History and request recovery"}) end
 		fresh:pick({ items = items, placeholder = if advanced then "Advanced — history and recovery" else "Current agents", icon = "sparkle" }):next(function(item: RunningItem?, err: string?, next_cx)
 			if next_cx == nil then return end
-			if err ~= nil then fail(next_cx, err); return end
+			if err ~= nil then fail(next_cx, "Could not show Running agents"); return end
 			if item and item.kind=="advanced" then open_running(next_cx,true);return end
 			if item == nil or item.kind == "info" then dismiss_opened(next_cx, origin); return end
 			if item.kind == "transport" then
@@ -1253,7 +1304,7 @@ open_running = function(cx: any, advanced: boolean?)
 					{ label = "I reviewed the outcome; acknowledge without launching", detail = item.detail, action = "acknowledge" },
 				}, placeholder = "Review interrupted request — never replay its launch" }):next(function(choice, review_error, review_cx)
 					if review_cx == nil then return end
-					if review_error ~= nil then fail(review_cx, review_error); return end
+					if review_error ~= nil then fail(review_cx, "Could not review the interrupted request"); return end
 					if choice == nil or choice.action ~= "acknowledge" then return end
 					if context_error(review_cx, origin, true) ~= nil then fail(review_cx, "Return to the captured host/session before reviewing its result"); return end
 					if state.pending == nil or state.pending.request_id ~= item.pending_id then fail(review_cx, "The pending request changed; reopen Running agents"); return end
@@ -1262,7 +1313,7 @@ open_running = function(cx: any, advanced: boolean?)
 					state.pending = nil
 					if not save_observer(review_cx) then return end
 					request(review_cx, origin, "refresh", {}, function(done_cx, _, refresh_error)
-						if refresh_error ~= nil then fail(done_cx, refresh_error) else done_cx:toast("info", "SPAWN", "Reviewed result acknowledged; no launch was replayed. Reopen Running agents to refresh observations.") end
+						if refresh_error ~= nil then fail(done_cx, "Could not refresh Running agents") else done_cx:toast("info", "SPAWN", "Reviewed result acknowledged; no launch was replayed. Reopen Running agents to refresh observations.") end
 					end)
 				end)
 				return
@@ -1271,9 +1322,9 @@ open_running = function(cx: any, advanced: boolean?)
 			local choices = { { label = "Back", action = "keep" } }
 			if item.verified then table.insert(choices, { label = "Inspect retained pane", action = "inspect" }) end
 			if item.verified and setup ~= nil and setup.job_id == item.job.id and setup.origin.authority_id == origin.authority_id then table.insert(choices, { label = "Review this setup result", action = "setup" }) end
-			next_cx:pick({ items = choices, placeholder = attempt.record_id .. " · " .. attempt.phase }):next(function(choice, choice_error, decision_cx)
+			next_cx:pick({ items = choices, placeholder = item.label }):next(function(choice, choice_error, decision_cx)
 				if decision_cx == nil then return end
-				if choice_error ~= nil then fail(decision_cx, choice_error); return end
+				if choice_error ~= nil then fail(decision_cx, "Could not show the agent’s actions"); return end
 				if choice == nil then return end
 				if choice.action == "inspect" or choice.action == "setup" then
 					local track = tracked[attempt.id .. "@" .. origin.authority_id]
@@ -1299,9 +1350,8 @@ local function setup_source(cx: any, run: any, supplied: any?): (any?, any?, str
 	if changed ~= nil then return nil, nil, changed end
 	local command, default_error = effective_default(cx)
 	if command == nil or helper_command(command, run.cwd) ~= run.command then return nil, nil, default_error or "The effective default agent changed; review cannot be reused" end
-	local value, err = supplied, nil
-	if value == nil then value, err = snapshot(cx, run.origin) end
-	if value == nil then return nil, nil, err end
+	local value = supplied or snapshot(cx, run.origin)
+	if value == nil then return nil, nil, "Could not read the setup state. Reopen the original Config pane." end
 	if value.config_revision ~= run.config_revision then return nil, nil, "Configuration changed; start a new review" end
 	local state = transport(run.origin)
 	if state.pending ~= nil or state.sequence ~= run.sequence or value.request_sequences[observer.id] ~= run.sequence then return nil, nil, "The setup observer sequence changed; start a new review" end
@@ -1345,6 +1395,15 @@ local function setup_source(cx: any, run: any, supplied: any?): (any?, any?, str
 	return job, attempt, nil
 end
 local PENDING_RESULT_UNAVAILABLE = "The complete pending result is unavailable; no truncated result can be reviewed"
+local function helper_refusal(text: string): string
+	-- Show the reason by validation category. The original refusal remains in the host's result.
+	if text:match("^Record %d+: Record contains an unsupported field: startup_prompt$") then
+		return "SPAWN refused the helper's result. The field startup_prompt is unsupported."
+	elseif text:find("unsupported field", 1, true) then
+		return "SPAWN refused the helper's result because it contains an unsupported field."
+	end
+	return "SPAWN refused the helper's result. Ask the helper to check the proposed settings."
+end
 local function pending_setup(cx: any, run: any, value: any?, reviewed: any?): (any?, string?)
 	local job, attempt, err = setup_source(cx, run, value)
 	if job == nil then return nil, err end
@@ -1354,7 +1413,7 @@ local function pending_setup(cx: any, run: any, value: any?, reviewed: any?): (a
 		local latest = if value ~= nil then value else snapshot(cx, run.origin)
 		if run.pane ~= nil and job.stage == "submitted" and type(latest) == "table" and type(latest.setup_refusals) == "table" then
 			for _, entry in ipairs(latest.setup_refusals) do
-				if entry.authority_id == latest.authority_id and entry.setup_run_id == run.id and entry.binding == job.setup.binding then return nil, "SPAWN refused the helper's result: " .. entry.text end
+				if entry.authority_id == latest.authority_id and entry.setup_run_id == run.id and entry.binding == job.setup.binding then return nil, helper_refusal(entry.text) end
 			end
 		end
 		return nil, "No complete explicit submission is available for this bound run"
@@ -1369,11 +1428,11 @@ local function pending_setup(cx: any, run: any, value: any?, reviewed: any?): (a
 		return reviewed, nil
 	end
 	if Codec.sha256(bytes) ~= job.pending_digest then return nil, "The pending bytes do not match the retained submission" end
-	local result, decode_error = Config.decode_setup_json(bytes)
-	if result == nil then return nil, decode_error end
+	local result = Config.decode_setup_json(bytes)
+	if result == nil then return nil, "Could not read the submitted settings. Ask the helper to check its result." end
 	local Review = require("./setup_review")
-	local review, review_error = Review.prepare(result, run.id)
-	if review == nil then return nil, review_error end
+	local review = Review.prepare(result, run.id)
+	if review == nil then return nil, "Could not verify the submitted settings. Ask the helper to check its result." end
 	return { bytes = bytes, digest = job.pending_digest, sequence = run.sequence, attempt_sequence = attempt.sequence, review = review }, nil
 end
 local discard_setup_result
@@ -1386,23 +1445,21 @@ local function commit_setup(cx: any, run: any, pending: any, action: string, pla
 	ManagedRoute = ManagedRoute or require("./managed_route_window")
 	local captured
 	if action == "prepare" then
-		local latest, why = snapshot(cx, run.origin)
+		local latest = snapshot(cx, run.origin)
 		local exact, source_error
-		if latest then exact, source_error = pending_setup(cx, run, latest, pending) else source_error = why end
+		if latest then exact, source_error = pending_setup(cx, run, latest, pending) end
 		if not exact then run.reviewing = false; fail(cx, source_error or "The exact approved setup changed; save and preparation were not accepted."); return end
 		-- Preparation is automatic, but never at the price of losing the approved roster:
 		-- if it cannot be captured, the exact result is still saved and the cause is named.
-		local skip_preparation: string? = nil
-		if type(latest.setup) ~= "table" then skip_preparation = "The preparation state is unavailable" end
+		local skip_preparation = type(latest.setup) ~= "table"
 		local added = false
 		for _, record in ipairs(pending.review.records) do
 			local found = false
 			for _, saved in ipairs(latest.records) do if saved.id == record.id then found = true; break end end
 			if not found then added = true end
 		end
-		if skip_preparation == nil then
+		if not skip_preparation then
 			local begin_required = latest.setup.state == "not_started" or latest.setup.state == "dismissed"
-			local capture_error
 			-- Only the plan's records: a native account the helper did not disclose a paid
 			-- model check for is saved but never checked here.
 			local selected_records = {}
@@ -1411,33 +1468,32 @@ local function commit_setup(cx: any, run: any, pending: any, action: string, pla
 			for _, record in ipairs(pending.review.records) do
 				if record.enabled and chosen[record.id] then table.insert(selected_records, record) end
 			end
-			captured, capture_error = ManagedRoute.capture_reviewed(cx, run.origin.pane, run.bootstrap.host_config_pane, selected_records, latest.config_revision + (if added then 1 else 0), begin_required, route_hooks)
-			if not captured then skip_preparation = tostring(capture_error) end
+			captured = ManagedRoute.capture_reviewed(cx, run.origin.pane, run.bootstrap.host_config_pane, selected_records, latest.config_revision + (if added then 1 else 0), begin_required, route_hooks)
+			skip_preparation = captured == nil
 		end
-		if skip_preparation ~= nil then
-			plan = { action = "save_only", enabled = plan.enabled, native = plan.native, withheld = plan.withheld, prepare_ids = {}, reason = "Preparation could not start: " .. skip_preparation }
-			cx:toast("error", "SPAWN", "Preparation did not start (" .. skip_preparation .. "). Saving your approved agents anyway; use Prepare agents for ORCH+ afterwards.")
+		if skip_preparation then
+			cx:toast("error", "Couldn’t start preparation", "SPAWN will save the approved agents. Open Prepare agents for ORCH+ to continue.")
 		end
 	end
 	local import_data = { setup_run_id = run.id, attempt_id = run.job_id, pending_digest = pending.digest, confirmed = true, preparation = if captured then ManagedRoute.reviewed_payload(captured) else nil }
-	request(cx, run.origin, "import_records", import_data, function(import_cx, reply, import_error)
+	request(cx, run.origin, "import_records", import_data, function(import_cx, reply, import_error, uncertain)
 		if import_error ~= nil then
 			ManagedRoute.cancel_reviewed(captured)
 			run.reviewing = false
-			fail(import_cx, "SPAWN setup save was not confirmed: " .. tostring(import_error) .. ". Inspect the saved roster in the right-hand SPAWN pane first. Resolve conflicting saved IDs in Agent settings, or explicitly Discard this setup result in Advanced to approve a fresh run. Do not claim success, resubmit or repeat blindly.")
+			import_cx:toast(if uncertain then "info" else "error", if uncertain then "Setup save outcome unknown" else "Couldn’t save approved agents", "Check Setup and Agent settings. SPAWN will not repeat the save.")
 			return
 		end
 		if type(reply.result) ~= "table" or not integer(reply.result.imported) then ManagedRoute.cancel_reviewed(captured); run.reviewing = false; fail(import_cx, "Import acknowledgment is invalid; inspect Config before repeating it"); return end
 		run.imported = true
 		run.reviewing = false
 		save_observer(import_cx)
-		import_cx:toast(if captured then "info" else "success", "SPAWN", if captured then "Agents saved. Required preparation is starting; progress shows in SPAWN." else "Agents saved — " .. tostring(reply.result.imported) .. " approved agents. " .. tostring(plan.reason or "") .. ". Prepare them for ORCH+ in SPAWN to finish setup.")
-		local navigated, navigation_error = pcall(function() import_cx.session:event(run.origin.pane, { ev = "action", id = "main", act = "page", value = "managed" }) end)
-		if not navigated then fail(import_cx, "Agents are saved. Open SPAWN Setup to prepare them for ORCH+: " .. tostring(navigation_error)) end
+		import_cx:toast("success", "Saved approved agents", if captured then "Follow preparation in SPAWN Setup." else "Open Prepare agents for ORCH+ to finish setup.")
+		local navigated = pcall(function() import_cx.session:event(run.origin.pane, { ev = "action", id = "main", act = "page", value = "managed" }) end)
+		if not navigated then fail(import_cx, "Open SPAWN Setup to prepare the saved agents for ORCH+") end
 		if captured then
 			if reply.config_revision ~= captured.manifest.revision then ManagedRoute.cancel_reviewed(captured); fail(import_cx, "Agents were saved, but their revision differs from the approved preparation. No model check was started."); return end
-			local started, why = ManagedRoute.start_reviewed(import_cx, captured, { setup_run_id = run.id, attempt_id = run.job_id, pending_digest = pending.digest, import_request_id = reply.request_id }, route_hooks)
-			if not started then fail(import_cx, why) end
+			local started = ManagedRoute.start_reviewed(import_cx, captured, { setup_run_id = run.id, attempt_id = run.job_id, pending_digest = pending.digest, import_request_id = reply.request_id }, route_hooks)
+			if not started then fail(import_cx, "Could not confirm preparation. Check SPAWN Setup for the result.") end
 			return
 		end
 	end, function(check_cx, value)
@@ -1451,21 +1507,28 @@ local function review_setup(cx: any, run: any, pending: any)
 	local Review = require("./setup_review")
 	run.reviewing = true
 	local plan = Review.automatic_plan(pending.review.records, pending.review.paid_checks)
+	local withheld = {}
+	for _, record in ipairs(pending.review.records) do
+		if record.enabled and record.backend == "native-agent" and not (pending.review.paid_checks or {})[record.id] then
+			table.insert(withheld, label(record))
+		end
+	end
+	local withheld_note = if #withheld > 0 then " Not checked (no paid check was disclosed): " .. table.concat(withheld, ", ")
+		.. ". Open Prepare agents for ORCH+ to review the cost before running a check." else ""
 	if plan.action == "prepare" then
 		local scope = ""
-		if #plan.native > 0 then scope = " The helper's approval disclosed one harmless model message each for: " .. table.concat(plan.native, ", ") .. ". May cost credits; not a sandbox." end
-		if #plan.withheld > 0 then scope ..= " Not checked (no paid check was disclosed): " .. table.concat(plan.withheld, ", ") .. ". Use Prepare agents for ORCH+ to review its cost and run it." end
-		cx:toast("info", "SPAWN", "Saving " .. tostring(plan.enabled) .. " approved agents, then preparing and verifying them. No further click is needed." .. scope)
+		if #plan.native > 0 then scope = " The helper's approval disclosed one model message per native agent. This may cost credits. These checks use the saved permissions." end
+		cx:toast("info", "SPAWN", "Saving " .. tostring(plan.enabled) .. " approved agents, then preparing and verifying them. No further click is needed." .. scope .. withheld_note)
 	else
-		cx:toast("info", "SPAWN", "Saving your approved agents without preparation: " .. tostring(plan.reason) .. "." .. (if #plan.withheld > 0 then " Not checked: " .. table.concat(plan.withheld, ", ") .. "; Prepare agents for ORCH+ shows its cost first." else ""))
+		cx:toast("info", "Saving approved agents", plan.reason .. withheld_note)
 	end
 	commit_setup(cx, run, pending, plan.action, plan)
 end
 collect_setup = function(cx: any)
 	local run = setup
 	if run == nil or run.imported or run.reviewing then return end
-	local value, read_error = snapshot(cx, run.origin)
-	if value == nil then fail(cx, read_error); return end
+	local value = snapshot(cx, run.origin)
+	if value == nil then fail(cx, "Could not read the setup state. Reopen the original Config pane."); return end
 	local state = transport(run.origin)
 	if state.pending ~= nil or value.request_sequences[observer.id] ~= state.sequence then fail(cx, "An authority request is unsettled; acknowledge its outcome before reviewing"); return end
 	-- A new explicit review may follow an acknowledged refresh, but the picker
@@ -1475,10 +1538,10 @@ collect_setup = function(cx: any)
 	local job, _, why = setup_source(cx, run, value)
 	if job == nil then run.sequence = previous; fail(cx, why); return end
 	if previous ~= run.sequence and not save_observer(cx) then return end
-	local ok, err = pcall(function()
+	local ok = pcall(function()
 		cx.session:event(run.origin.pane, { ev = "action", id = "main", act = "spawn.setup-result-select", value = tern.json.encode({ attempt_id = run.job_id }) })
 	end)
-	if not ok then fail(cx, "Could not select the submitted result: " .. tostring(err)); return end
+	if not ok then fail(cx, "Could not select the submitted setup result"); return end
 	run.reviewing = true
 	local polls = 0
 	local function read_result(fresh: any)
@@ -1514,8 +1577,11 @@ local function launch_setup(cx: any, target: number?)
 		observer.next_run += 1
 		opened_for_batch[origin.pane] = nil
 		if not save_observer(fresh) then return end
-		request(fresh, origin, "start_setup", { setup_run_id = run_id, command = helper, cwd = cwd, window = window, config_pane = origin.pane }, function(admitted_cx, reply, admission_error)
-			if admission_error ~= nil then fail(admitted_cx, "Setup admission failed: " .. tostring(admission_error)); return end
+		request(fresh, origin, "start_setup", { setup_run_id = run_id, command = helper, cwd = cwd, window = window, config_pane = origin.pane }, function(admitted_cx, reply, admission_error, uncertain)
+			if admission_error ~= nil then
+				admitted_cx:toast(if uncertain then "info" else "error", if uncertain then "Guided setup outcome unknown" else "Couldn’t start Guided setup", "Check Setup and Running agents. SPAWN will not repeat this request.")
+				return
+			end
 			local job, attempt, result_error = admission_result(reply, origin, "setup-default", "setup", run_id)
 			if job == nil or type(job.setup) ~= "table" then fail(admitted_cx, result_error or "Setup bootstrap is missing; nothing started"); return end
 			local run = { id = run_id, job_id = job.id, token = job.token, executor = attempt.observer_id, bootstrap = table.clone(job.setup), initial_prompt = job.initial_prompt, origin = table.clone(origin),
@@ -1525,7 +1591,7 @@ local function launch_setup(cx: any, target: number?)
 			if reply.result.replayed then fail(admitted_cx, "Retained setup admission is observation-only; native start was not repeated"); return end
 			local function phase(phase_cx: any, op: string, expected: string, callback: any)
 				request(phase_cx, run.origin, op, { attempt_id = run.job_id, setup_run_id = run.id }, function(next_cx, response, err)
-					if err ~= nil then fail(next_cx, "Setup stopped: " .. tostring(err) .. "; nothing was retried"); return end
+					if err ~= nil then fail(next_cx, "Guided setup stopped before starting the helper. Check Setup before trying again."); return end
 					run.sequence = response.request_sequence
 					if not save_observer(next_cx) then return end
 					callback(next_cx, response)
@@ -1546,19 +1612,19 @@ local function launch_setup(cx: any, target: number?)
 						return effect_cx.agents:start({ command = helper, cwd = cwd, prompt = run.initial_prompt, how = current_job.placement })
 					end)
 					if not started or not integer(created) then
-						request(effect_cx, run.origin, "setup_uncertain", { attempt_id = run.job_id, setup_run_id = run.id }, function(done_cx, _, uncertain_error)
-							fail(done_cx, "Native setup start is uncertain and will not be repeated: " .. tostring(created) .. (if uncertain_error then "; " .. uncertain_error else ""))
+						request(effect_cx, run.origin, "setup_uncertain", { attempt_id = run.job_id, setup_run_id = run.id }, function(done_cx)
+							done_cx:toast("info", "Guided setup outcome unknown", "Check the original Tern window. SPAWN will not start the helper again.")
 						end)
 						return
 					end
 					run.pane = created
-					local arranged, arrangement_error = pcall(function()
+					local arranged = pcall(function()
 						if not effect_cx.layout:move(created, origin.pane, "left", { focus = true }) then error("Native layout refused the setup split") end
 					end)
-					if not arranged then fail(effect_cx, "Setup started once, but its left-hand split could not be arranged: "..tostring(arrangement_error)) end
+					if not arranged then fail(effect_cx, "Guided setup started. Could not move its pane beside Config.") end
 					if not save_observer(effect_cx) then return end
 					request(effect_cx, run.origin, "setup_bind", { attempt_id = run.job_id, setup_run_id = run.id, pane = created }, function(bound_cx, bound_reply, bind_error)
-						if bind_error ~= nil then fail(bound_cx, "Native setup started but binding failed; it will not be repeated: " .. tostring(bind_error)); return end
+						if bind_error ~= nil then fail(bound_cx, "The Guided setup pane opened. SPAWN could not verify its connection to Config."); return end
 						local bound = if type(bound_reply.result) == "table" then bound_reply.result.job else nil
 						if Launch.validate_execution_projection(bound) == nil or bound.backend ~= "setup-default" or bound.id ~= run.job_id or bound.token ~= run.token or bound.setup.agent_pane ~= created or not integer(bound.native_pane) then fail(bound_cx, "Native setup binding acknowledgment is invalid; no start was repeated"); return end
 						run.native_pane = bound.native_pane
@@ -1599,20 +1665,26 @@ local function start_setup(cx: any,target: number?)
 	else
 		selected,why=SetupDiscovery.primary(topology.observation,topology.selected,topology.mode)
 	end
-	if not selected then fail(cx,why);return end
+	if not selected then
+		local reason = if why and why:match("^Connect ") then "Connect the selected execution machine in Tern."
+			elseif why and why:match("^Open a Tern session on ") then "Open a Tern session on the selected execution machine."
+			else "Check the device connection and choose an execution machine again."
+		fail(cx, reason)
+		return
+	end
 	local listed,hosts,current=pcall(function()return cx.hosts:list(),cx.hosts:current()end)
-	local discovered,discovery_error
-	if listed then discovered,discovery_error=SetupDiscovery.devices(hosts,current) end
-	local actual,selection_error=SetupDiscovery.primary(discovered,selected.id,topology.mode)
-	if not actual or actual.name~=selected.name or actual.address~=selected.address or actual.kind~=selected.kind then fail(cx,selection_error or discovery_error or "The chosen device changed; find execution machines again.");return end
+	local discovered
+	if listed then discovered=SetupDiscovery.devices(hosts,current) end
+	local actual=SetupDiscovery.primary(discovered,selected.id,topology.mode)
+	if not actual or actual.name~=selected.name or actual.address~=selected.address or actual.kind~=selected.kind then fail(cx,"The selected execution machine changed or became unavailable. Find execution machines again.");return end
 	if selected.id==origin.host then launch_setup(cx,target);return end
 	setup_navigating=true
 	-- Let the original exact-recipient intent ACK finish before switching host.
 	tern.timer(1,function(fresh)
 		if fresh==nil then setup_navigating=false;return end
 		if context_error(fresh,origin,true)~=nil then setup_navigating=false;fail(fresh,"The setup session changed before device selection was applied. Nothing started.");return end
-		local switched,switch_error=pcall(function()fresh.hosts:switch(selected.id)end)
-		if not switched then setup_navigating=false;fail(fresh,"Could not show "..selected.name..": "..tostring(switch_error));return end
+		local switched=pcall(function()fresh.hosts:switch(selected.id)end)
+		if not switched then setup_navigating=false;fail(fresh,"Could not switch to the selected execution machine.");return end
 		local polls=0
 		local function selected_ready(nextcx: any)
 			if nextcx==nil then setup_navigating=false;return end
@@ -1623,7 +1695,7 @@ local function start_setup(cx: any,target: number?)
 				launch_setup(nextcx,nil);return
 			end
 			polls+=1
-			if polls>=40 then setup_navigating=false;fail(nextcx,"Tern did not show a session on "..selected.name..". Open its session in Tern, then choose Guided setup there. No helper or transport terminal was started.");return end
+			if polls>=40 then setup_navigating=false;fail(nextcx,"Open a Tern session on the selected execution machine, then choose Guided setup there.");return end
 			tern.timer(POLL_MS,selected_ready)
 		end
 		selected_ready(fresh)
@@ -1634,10 +1706,10 @@ tern.on("agent_state", function(_event, cx) reconcile(cx) end)
 
 local function menu(cx: any)
 	if observer == nil then
-		ensure_observer(cx, function(fresh, why) if why then fail(fresh, why) else menu(fresh) end end)
+		ensure_observer(cx, function(fresh, why) if why then fail(fresh, "Could not load the SPAWN launcher") else menu(fresh) end end)
 		return
 	end
-	for _, message in icon_errors do fail(cx, "Provider icon registration failed: " .. message) end
+	if #icon_errors > 0 then fail(cx, "Could not load some provider icons") end
 	open_config(cx, "start")
 end
 -- "This window has no setup run" for a Review setup result click in Config.
@@ -1669,14 +1741,17 @@ discard_setup_result=function(cx: any,pane: number,attempt_id: string)
 		if selected==nil or selected.setup==nil or selected.setup_consumed~=false or not integer(selected.pending_bytes) or selected.pending_bytes<1 or type(selected.pending_digest)~="string" then fail(ready,"No matching unconsumed setup submission remains; nothing was discarded");return end
 		local data={attempt_id=attempt_id,setup_run_id=selected.setup_run_id,pending_digest=selected.pending_digest,confirmed=true}
 		ready:pick({items={
-			{action="discard",label="Discard this setup result",detail="Run "..selected.setup_run_id.." · "..tostring(selected.pending_bytes).." bytes · SHA-256 "..selected.pending_digest.."\nSaved records, other submissions, helper conversations and history remain unchanged."},
+			{action="discard",label="Discard this setup result",detail="Discard the pending settings from this Guided setup."},
 			{action="cancel",label="Keep this setup result"},
 		},placeholder="Discard only this exact pending submission?"}):next(function(item,problem,fresh)
 			if fresh==nil then return end
-			if problem then fail(fresh,problem);return end
+			if problem then fail(fresh,"Could not show the discard confirmation");return end
 			if not item or item.action~="discard" then return end
-			request(fresh,origin,"discard_setup_result",data,function(done,reply,err)
-				if err then fail(done,"Setup result was not discarded: "..tostring(err));return end
+			request(fresh,origin,"discard_setup_result",data,function(done,reply,err,uncertain)
+				if err then
+					done:toast(if uncertain then "info" else "error", if uncertain then "Discard outcome unknown" else "Couldn’t discard the setup result", "Check Setup. SPAWN will not repeat the request.")
+					return
+				end
 				if not reply.result or reply.result.discarded~=true then fail(done,"Discard acknowledgment is invalid; refresh before choosing another action");return end
 				if setup and setup.job_id==attempt_id and setup.origin.authority_id==origin.authority_id then setup=nil;save_observer(done) end
 				done:toast("success","SPAWN","Setup result discarded without importing. Saved records and history are unchanged; Guided setup can start a fresh run.")
@@ -1685,15 +1760,15 @@ discard_setup_result=function(cx: any,pane: number,attempt_id: string)
 	end,true,pane)
 end
 local function run_intent(cx: any, intent: any, pane: number)
-	if intent.kind == "record" then start_saved_agent(cx, pane, intent.record_id)
+	if intent.kind == "record" then start_saved_agent(cx, pane, intent.record_id, intent.config_revision)
 	elseif intent.kind == "setup" then start_setup(cx, pane)
 	elseif intent.kind=="discard" then discard_setup_result(cx,pane,intent.record_id)
 	elseif intent.kind == "readiness" then
-		local opened,why=PageNavigation.readiness(cx,pane,navigation_hooks)
-		if not opened then fail(cx,tostring(why)..". Required SPAWN setup remains saved.") end
+		local opened=PageNavigation.readiness(cx,pane,navigation_hooks)
+		if not opened then fail(cx,"Could not open ORCH+ readiness. Try from SPAWN Setup.") end
 	else
 		ensure_observer(cx, function(ready, problem)
-			if problem then fail(ready, problem)
+			if problem then fail(ready, "Could not load the Guided setup result")
 			elseif setup == nil then ready:toast("info", "SPAWN", SETUP_ELSEWHERE)
 			elseif setup.origin.pane ~= pane then fail(ready, "Review must use the original setup Config; no result was retargeted")
 			else collect_setup(ready) end
@@ -1707,7 +1782,7 @@ local function poll_intents(cx: any)
 	local origin = capture(cx)
 	if origin == nil then return end
 	if observer == nil then
-		ensure_observer(cx, function(fresh, why) if why then fail(fresh, why) end end)
+	ensure_observer(cx, function(fresh, why) if why then fail(fresh, "Could not verify queued SPAWN actions") end end)
 		return
 	end
 	local live={}
@@ -1758,13 +1833,17 @@ local function poll_intents(cx: any)
 				-- Persist before effect; HOST already excluded every other incarnation.
 				WindowJournal.save_cache(observer_store, INTENT_JOURNAL, journal)
 				if stale then
-					cx:toast("info", "SPAWN", "Config changed; press again")
+					if intent.kind == "record" then launch_feedback(cx, "saved agent", "failed", "Config changed; press again")
+					else cx:toast("info", "SPAWN", "Config changed; press again") end
 				else
-					local ran, run_error = pcall(function()
+					local ran = pcall(function()
 						run_intent(cx, intent, pane.pane)
 						return nil
 					end)
-					if not ran then fail(cx, "The Config launch could not start: " .. tostring(run_error)) end
+					if not ran then
+						if intent.kind == "record" then launch_feedback(cx, "saved agent", "unknown")
+						else fail(cx, "SPAWN could not confirm the action. Check Config before trying again.") end
+					end
 				end
 			end
 			pcall(function() cx.session:event(pane.pane, { ev = "action", id = "main", act = "spawn.launch-intent-ack", value = tern.json.encode(envelope) }) end)
@@ -1811,9 +1890,9 @@ tern.chrome.status(function(_pane) return { { icon = "sparkle", text = "SPAWN", 
 tern.timer(250, function(cx)
 	if cx ~= nil then
 		status_prompt.ensure(cx, "spawn")
-		for _, message in icon_errors do fail(cx, "Provider icon registration failed: " .. message) end
+		if #icon_errors > 0 then fail(cx, "Could not load some provider icons") end
 		ensure_observer(cx, function(fresh, err)
-			if err ~= nil then fail(fresh, err); return end
+			if err ~= nil then fail(fresh, "Could not load this window’s SPAWN state"); return end
 			for _, track in tracked do
 				track.batch, track.native_detail = nil, nil
 				track.authority_error = "Host observations have not refreshed since this window reloaded"
@@ -1823,11 +1902,11 @@ tern.timer(250, function(cx)
 			-- One-time cleanup of Config blocks older versions parked and forgot.
 			local origin = capture(fresh)
 			if origin ~= nil then
-				local cleaned, clean_error = pcall(function()
+				local cleaned = pcall(function()
 					close_parked(fresh, origin)
 					return nil
 				end)
-				if not cleaned then fail(fresh, "Could not close leftover SPAWN Config blocks: " .. tostring(clean_error)) end
+				if not cleaned then fail(fresh, "Could not close old temporary SPAWN Config panes") end
 			end
 		end)
 	end
@@ -1835,13 +1914,13 @@ end)
 local function tick(cx: any)
 	tern.timer(1000, tick)
 	if cx ~= nil then
-		local ok, err = pcall(reconcile, cx)
-		if not ok then fail(cx, "Read-only host observation failed; no execution was repeated: " .. tostring(err)) end
-		local polled, poll_error = pcall(function()
+		local ok = pcall(reconcile, cx)
+		if not ok then fail(cx, "Could not refresh Running agents") end
+		local polled = pcall(function()
 			poll_intents(cx)
 			return nil
 		end)
-		if not polled then fail(cx, "Config launch check failed; nothing was launched: " .. tostring(poll_error)) end
+		if not polled then fail(cx, "Could not check the queued SPAWN actions. Open Running agents before trying again.") end
 	end
 end
 tern.timer(1000, tick)
