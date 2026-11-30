@@ -391,6 +391,36 @@ class TerminalFinderTests(unittest.TestCase):
         self.proc.joinpath("1", "fd", "0").unlink()
         self.assertIsNone(self.find(5))
 
+    def test_an_agents_private_terminal_gives_way_to_its_panes(self):
+        # Antigravity, measured 30 Nov 2026: each command runs on a terminal of the agent's own (pts/17); the agent
+        # itself sits on its pane's terminal (pts/26, the seat's sudo pty), above that einh's own (pts/3, not ours),
+        # then Tern. A title written to pts/17 reaches the agent, never Tern, so the outermost terminal under Tern wins.
+        self.process(500, 400, name="python3", fds={0: "/dev/null", 1: "pipe:[3]", 2: "/dev/pts/17"})
+        self.process(400, 300, name="bash", fds={0: "/dev/pts/17", 1: "/dev/pts/17", 2: "/dev/pts/17"})
+        self.process(300, 200, name="agy", fds={0: "/dev/pts/26", 1: "/dev/pts/26", 2: "/dev/pts/26"})
+        self.process(200, 100, name="sudo", fds={0: "/dev/pts/3"})
+        self.process(100, 50, name="bash", fds={0: "/dev/pts/3"})
+        self.process(50, 40, name="tern", fds={0: "/dev/pts/5"})
+        self.process(40, 1, name="bash", fds={0: "/dev/pts/5"})
+        self.process(1, 0)
+        ok = ("/dev/pts/17", "/dev/pts/26")
+        self.assertEqual(self.find(500, ok=ok), "/dev/pts/26")
+        # An agent that runs commands on its pane's own terminal finds that same terminal, as before.
+        self.assertEqual(self.find(300, ok=ok), "/dev/pts/26")
+        # Tern started from a terminal of this same account (pts/5): the walk stops at Tern and never picks it.
+        self.assertEqual(self.find(500, ok=ok + ("/dev/pts/5",)), "/dev/pts/26")
+        # Under Tern with only the private terminal ours, that one is still found: never None while one was seen.
+        self.assertEqual(self.find(500, ok=("/dev/pts/17",)), "/dev/pts/17")
+        # Nothing of ours below Tern: None, even with Tern's own launching terminal writable.
+        self.assertIsNone(self.find(200, ok=("/dev/pts/5",)))
+
+    def test_without_tern_above_the_first_terminal_is_kept(self):
+        # No process named tern on the way up: the rule is the old one, the first writable terminal.
+        self.process(500, 400, name="python3", fds={2: "/dev/pts/17"})
+        self.process(400, 1, name="agy", fds={0: "/dev/pts/26"})
+        self.process(1, 0)
+        self.assertEqual(self.find(500, ok=("/dev/pts/17", "/dev/pts/26")), "/dev/pts/17")
+
     def test_ancestor_named(self):
         self.process(300, 200, "bash"); self.process(200, 100, "tern"); self.process(100, 1, "init"); self.process(1, 0, "init")
         self.assertTrue(tern.ancestor_named("tern", 300, proc=str(self.proc)))
