@@ -177,10 +177,20 @@ local function safeRelativePath(path: string, sourcePath: string?): string?
     return relative
 end
 
+local function safeReason(reason: string, sourcePath: string?): string
+    -- Keep prose around ordinary file references without exposing the file names from free text.
+    local redacted = reason:gsub("%S+", function(token)
+        local before, path, after = token:match("^([%(\"']*)([%w_./%-]*/[%w_./%-]*%.[%w_%-]+)([%)\"',:!?;%.]*)$")
+        if path and safeRelativePath(path, sourcePath) then return before .. "[file path withheld]" .. after end
+        return token
+    end)
+    return safeText(redacted, "Blocked reason withheld", sourcePath)
+end
+
 local PREFIX = { "", "  ▸ ", "      · " }
 local function row(plan: any, e: any, label: string, sourcePath: string?): any
     if e.depth == 3 then label = KINDS[e.kind] .. " · " .. label end
-    local note = if e.reason then safeText(e.reason, "Blocked reason withheld", sourcePath) else nil
+    local note = if e.reason then safeReason(e.reason, sourcePath) else nil
     local path = if e.path then safeRelativePath(e.path, sourcePath) else nil
     if path then note = if note then note .. " · " .. path else path end
     return { id = e.id, text = (if plan.current == e.id then "Current · " else "") .. PREFIX[e.depth] .. label, status = e.state, note = note }
@@ -232,7 +242,7 @@ local function checkpointDetail(ui, plan, labels, selected, sourcePath, wide)
     end
     local details = { ui.node("kv", { key = "checkpoint-facts", items = facts }) }
     if checkpoint.reason then
-        table.insert(details, ui.text(safeText(checkpoint.reason, "Blocked reason withheld", sourcePath)))
+        table.insert(details, ui.text(safeReason(checkpoint.reason, sourcePath)))
     end
     if #buttons > 0 then
         table.insert(details, ui.node("row", { key = "checkpoint-picker", gap = "xs", wrap = true }, buttons))

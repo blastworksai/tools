@@ -142,6 +142,15 @@ return {
         local first=view.draw(ui,plan,"Local",nil,nil)
         assert(first.main.children[4].head=="Model")
     end},
+    {"an ordinary file reference does not hide the rest of a blocker",function()
+        local plan=detailed(function(p)
+            p.checkpoints[3].state="blocked"
+            p.checkpoints[3].reason="Waiting for a fix in (src/checks/validate.py). Retry afterward."
+        end)
+        local drawn=view.draw(ui,plan,"Local: /private/plan.md",nil,nil,nil,"ship",false)
+        local expected="Waiting for a fix in ([file path withheld]). Retry afterward."
+        assert(rows(drawn).ship.note==expected and drawn.main.children[4].children[2].text==expected)
+    end},
     {"rename and reorder update rows in place: same ids, no stale or duplicate rows",function()
         local _,before=rows(view.draw(ui,detailed(),"L",nil,"t"))
         local renamed=detailed(function(p) p.checkpoints[2].tasks[1].text="Implement v2" end)

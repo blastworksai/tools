@@ -65,7 +65,7 @@ function settings.needsLocal(s: any): boolean
     return settings.mode(s) == "native-board"
 end
 
--- candidates: { pane, label, detail?, remote, live } built by the window from current panes.
+-- candidates: { pane, title?, remote, live } built by the window from current panes.
 -- Stale, closed and ineligible panes never come back; remote panes are left out only for the native board.
 function settings.eligible(s: any, candidates: { any }): { any }
     local out, needsLocal = {}, settings.needsLocal(s)
@@ -206,6 +206,10 @@ function settings.draw(ui: any, s: any, eligible: { any }, status: string?, extr
             local picked = s.attach == c.pane
             local pane = string.format("%.0f", c.pane)
             local label = (if c.remote then "Remote session " else "Local session ") .. pane
+            local title = if type(c.title) == "string" then c.title:match("^ *(.-) *$") else nil
+            if title and #title <= 80 and title:match("^[%a%d][%a%d _'%(%)!?,%-]*$") and not title:find(" -", 1, true) then
+                label = title .. " · " .. label
+            end
             table.insert(nodes, ui.el("button", {
                 text = (if picked then "● " else "○ ") .. label,
                 actions = { click = "attach=" .. pane },
