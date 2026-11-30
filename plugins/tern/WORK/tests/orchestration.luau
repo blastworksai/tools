@@ -23,7 +23,10 @@ local persisted_projects = projects_chunk()
 local catalog: any = { root = "/host/glitch", items = { { id = "project", name = "project", path = "/host/glitch/workspaces/project" } } }
 local projects = {
 	load = function(context) assert(context == true); return catalog, nil end,
-	load_plans = function() return { items = { { path = "/host/glitch/plans/work.md", title = "Work", workspace_id = "project" } }, rejected = {} } end,
+	load_plans = function()
+		return { items = { { path = "/host/glitch/plans/work.md", name = "work.md", title = "Work", workspace_id = "project" } },
+			rejected = { "Could not read /host/glitch/plans/private.md" } }
+	end,
 	find = function(current, id) for _, item in ipairs(current.items) do if item.id == id then return item end end; return nil end,
 	empty = function() return { items = {} } end,
 	root_snapshot = persisted_projects.root_snapshot,
@@ -62,9 +65,25 @@ selection.event(state, { ev = "undo", id = "main.orch-search" }, cx)
 assert(state.query == "A😀雪Z", "native undo restores the Unicode draft")
 state.query = ""
 act("orch-plan", "/host/glitch/plans/work.md")
+local chooser = tern.json.encode(selection.view(state))
+assert(not chooser:find("/host/glitch", 1, true) and chooser:find("work.md", 1, true), "chooser shows safe plan identity without saved locators")
+act("orch-root-open")
+assert(not tern.json.encode(selection.view(state)):find("/host/glitch", 1, true), "root form does not echo the saved root")
+state.root_setup = false
 act("orch-submit")
 assert(state.result.phase == "selected" and state.result.selection_revision == 1)
-assert(state.result.source_locator == "/host/glitch/plans/work.md" and state.result.workspace_id == "project")
+local function selection_receipt()
+	for _, node in ipairs(selection.view(state).c) do
+		if node.p and node.p.key == "orch-selection" then return node end
+	end
+	error("hidden selection receipt missing")
+end
+local receipt = selection_receipt()
+local span = receipt.p.spans[1]
+local returned = tern.json.decode(if type(span) == "table" then span.t else span)
+assert(receipt.p.hidden == true and returned.source_locator == "/host/glitch/plans/work.md" and returned.workspace_id == "project"
+	and returned.workspace_path == "/host/glitch/workspaces/project" and returned.glitch_root == "/host/glitch",
+	"hidden receipt preserves the exact original selection locators")
 selection.event(state, { ev = "action", act = "orch-selection-ack", value = tern.json.encode({ form_nonce = "wrong", request_id = "request-1", selection_revision = 1, outcome = "success" }) }, cx)
 assert(state.result.phase == "selected", "foreign ACK must not settle selection")
 selection.event(state, { ev = "action", act = "orch-selection-ack", value = tern.json.encode({ form_nonce = "nonce-1", request_id = "request-1", selection_revision = 1, outcome = "success" }) }, cx)
@@ -93,6 +112,11 @@ for _, entry in pairs(state.actions) do if entry.kind == "orch-root-save" then s
 assert(save_action, "clean installed WORK exposes usable in-pane root setup")
 selection.event(state, { ev = "edit", id = "main.orch-root", from = 0, to = 0, text = "/host/雪", cursor = 7, len = 0 }, cx)
 local retained_setup = { orchestration = selection.save(state) }
+local legacy_setup = table.clone(retained_setup.orchestration)
+legacy_setup.root, legacy_setup.root_draft = "/fixture-legacy-root", nil
+local legacy = assert(selection.new({ bytes }, { orchestration = legacy_setup }))
+assert(legacy.root == "" and not tern.json.encode(selection.view(legacy)):find("/fixture-legacy-root", 1, true),
+	"an old unclassified root is withheld even when no configuration existed")
 local external_config = tern.json.encode({ glitch_root = "/external/glitch", agent = { kind = "acp", argv = { "actual-agent" } } })
 files[config_path] = external_config
 state = assert(selection.new({ bytes }, retained_setup))
@@ -113,6 +137,7 @@ assert(standalone_action, "settled cancellation leaves usable WORK navigation")
 assert(selection.new({ bytes }, { mode = "standalone" }) == nil, "returning to standalone persists across reload despite original orchestration launch args")
 state = assert(selection.new({ bytes }, nil))
 state.result = { phase = "selected", selection_revision = 1 }
-selection.event(state, { ev = "action", act = "orch-selection-ack", value = tern.json.encode({ form_nonce = "nonce-1", request_id = "request-1", selection_revision = 1, outcome = "refused", message = "Plan import was refused." }) }, cx)
-assert(state.result.phase == "accepted" and state.outcome == "refused", "failed import settles without asserting success")
+selection.event(state, { ev = "action", act = "orch-selection-ack", value = tern.json.encode({ form_nonce = "nonce-1", request_id = "request-1", selection_revision = 1, outcome = "refused", message = "Plan import was refused at /host/glitch." }) }, cx)
+assert(state.result.phase == "accepted" and state.outcome == "refused"
+	and not tern.json.encode(selection.view(state)):find("/host/glitch", 1, true), "failed import settles without echoing its raw diagnostic")
 return true

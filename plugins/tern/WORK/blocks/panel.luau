@@ -3,18 +3,32 @@ local ui = tern.ui
 local Config = require("../config")
 local Launch = require("../launch")
 local projects = require("../projects")
-local spawn = require("../spawn")
 local orchestration = require("../orchestration")
 local text_edit = require("../text_edit")
 
 local CONFIG_MAX_BYTES = 32 * 1024
+local WIDE_COLUMNS = 112
+local WORKSPACES_PER_PAGE = 12
+local CONTROL_MIN = { h = "2lines" }
+local WORKSPACE_TABLE = "main.workspace-table"
+local WIDE_WORKSPACE_TABLE = "main.workspace-picker.workspace-table"
+local REQUEST_KEY = "work-on-request"
+local REQUEST_ROLE = "work.launch.request"
+local CLAIM_EXPIRY_MS = 3000
+local WORKSPACE_KINDS = {
+	coding = "Coding",
+	content = "Content",
+	operations = "Operations",
+	backup = "Backup",
+}
 
-type Arg = { id: number, text: string, cursor: number }
+type Arg = { id: number, text: string, cursor: number, masked: boolean? }
 type Setup = {
 	kind: string,
 	root: string,
 	root_cursor: number,
 	root_readonly: boolean,
+	root_masked: boolean,
 	args: { Arg },
 	next_arg: number,
 	focus: any,
@@ -26,8 +40,15 @@ type State = {
 	pane: number,
 	catalog: any,
 	selection: any,
+	workspace_page: number?,
 	notice: string?,
-	roster: any?,
+	route_notice: boolean?,
+	detail: boolean,
+	request: any?,
+	request_epoch: string,
+	request_sequence: number,
+	launch_outcome: string?,
+	loading: boolean?,
 	setup: Setup?,
 	actions: { [string]: any },
 	next_action: number,
@@ -42,11 +63,11 @@ end
 local function read_snapshot(): any
 	local path = config_path()
 	local exists_ok, exists = pcall(tern.fs.exists, path)
-	if not exists_ok then return { error = "Could not inspect WORK configuration: " .. tostring(exists) } end
+	if not exists_ok then return { error = "Could not inspect WORK configuration." } end
 	if exists ~= true then return { exists = false } end
 	local read_ok, text = pcall(tern.fs.read, path, CONFIG_MAX_BYTES)
 	if not read_ok or type(text) ~= "string" then
-		return { exists = true, error = "Could not read WORK configuration: " .. tostring(text) }
+		return { exists = true, error = "Could not read WORK configuration." }
 	end
 	return { exists = true, text = text }
 end
@@ -60,9 +81,11 @@ local function linked_root(): string?
 	return if plugin_dir ~= nil then string.match(plugin_dir, "^(.*)/_local/[^/]+$") else nil
 end
 
-local function argument_rows(source: { string }): { Arg }
+local function argument_rows(source: { string }, masked: boolean?): { Arg }
 	local args = {}
-	for index, argument in ipairs(source) do table.insert(args, { id = index, text = argument, cursor = #argument }) end
+	for index, argument in ipairs(source) do
+		table.insert(args, { id = index, text = argument, cursor = #argument, masked = masked })
+	end
 	return args
 end
 
@@ -78,12 +101,13 @@ local function new_setup(catalog: any): Setup
 	local source = if agent ~= nil and type(agent.argv) == "table" and #agent.argv > 0 then agent.argv else default_argv(kind)
 	local existing_root = if existing ~= nil and type(existing.glitch_root) == "string" and existing.glitch_root ~= "" then existing.glitch_root else nil
 	local root = existing_root or catalog.root or linked_root() or ""
-	local args = argument_rows(source)
+	local args = argument_rows(source, agent ~= nil)
 	return {
 		kind = kind,
 		root = root,
 		root_cursor = #root,
 		root_readonly = existing_root ~= nil,
+		root_masked = root ~= "",
 		args = args,
 		next_arg = #args + 1,
 		focus = nil,
@@ -122,15 +146,6 @@ local function action(state: State, kind: string, payload: any): string
 	return token
 end
 
-local function workspace_meta(item: any): any
-	local spans = { ui.span(item.kind, "muted") }
-	if item.remote ~= nil then
-		table.insert(spans, ui.span(" · ", "muted"))
-		table.insert(spans, ui.link("GitHub", item.remote, "link"))
-	end
-	return ui.text(spans)
-end
-
 local function host_agent(state: State): any?
 	if type(state.catalog.agent) ~= "table" then return nil end
 	local payload = {
@@ -142,43 +157,123 @@ local function host_agent(state: State): any?
 	return valid
 end
 
-local function launch_link(key: string, label: string, url: string, title: string): any
-	return ui.node("row", {
-		key = key,
-		role = "omp.btn",
-		class = "glitch-plan-work",
-		title = title,
-		tone = "warning",
-	}, {
-		ui.text({ ui.link(label, url, "link") }),
+local function request_node(request: any): any
+	local node = ui.text(tern.json.encode(request))
+	node.p.key, node.p.role, node.p.hidden = REQUEST_KEY, REQUEST_ROLE, true
+	return node
+end
+
+local function selected_request(state: State, item: any, agent: any): any
+	local request = state.request
+	if request ~= nil then return request end
+	state.request_sequence += 1
+	request = {
+		v = 1,
+		token = "work-" .. state.request_epoch .. "-" .. tostring(state.request_sequence),
+		workspace = item.id,
+		cwd = state.catalog.root,
+		agent = agent,
+	}
+	state.request = request
+	return request
+end
+
+local function button(state: State, label: string, kind: string, variant: string?, disabled: boolean?): any
+	return ui.button(label, {
+		key = kind, variant = variant, min = CONTROL_MIN, disabled = disabled,
+		actions = if disabled then nil else { click = kind .. "=" .. action(state, kind, nil) },
 	})
 end
 
-local function default_link(state: State, item: any, agent: any): any
-	local url = projects.work_on_url(item.id, state.catalog.root, {
-		agent = ":host",
-		label = "WORK host agent",
-		delivery = "host",
-		command = tern.json.encode(agent),
-	})
-	return launch_link("agent:configured", "Work On", url, "Start the configured " .. string.upper(agent.kind) .. " agent on this WORK host")
+local function page_for(catalog: any, id: string?): number?
+	for index, item in ipairs(catalog.items) do
+		if item.id == id then return math.ceil(index / WORKSPACES_PER_PAGE) end
+	end
+	return nil
 end
 
-local function plan_row(state: State, item: any, agent: any): any
-	local selected = state.selection.workspace_id == item.id
-	local select_token = action(state, "select", item.id)
-	local launchers = { default_link(state, item, agent) }
-	return ui.el("div", {
-		key = "workspace:" .. item.id,
-		class = if selected then "glitch-plan-row glitch-plan-row-selected" else "glitch-plan-row",
-		actions = { click = "select=" .. select_token },
-	}, {
-		ui.el("div", { class = "glitch-plan-info" }, {
-			ui.text({ ui.span(item.name, "strong") }),
-			workspace_meta(item),
+local function page_count(catalog: any): number
+	return math.max(1, math.ceil(#catalog.items / WORKSPACES_PER_PAGE))
+end
+
+local function current_page(state: State): number
+	local page = state.workspace_page or page_for(state.catalog, state.selection.workspace_id) or 1
+	return math.clamp(page, 1, page_count(state.catalog))
+end
+
+local function change_page(state: State, step: number)
+	state.workspace_page = math.clamp(current_page(state) + step, 1, page_count(state.catalog))
+end
+
+local function workspace_detail(state: State, item: any, agent: any, wide: boolean): any
+	local details = {
+		ui.node("kv", { items = {
+			{ k = "Kind", v = WORKSPACE_KINDS[item.kind] or "Workspace" },
+			{ k = "Agent", v = if agent.kind == "acp" then "Configured ACP agent" else "Configured CLI agent" },
+			{ k = "Execution", v = "WORK host" },
+		} }),
+	}
+	if type(item.remote) == "string" then
+		local owner, repo = item.remote:match("^https://github%.com/([%w][%w%-]*)/([%w_.%-]+)$")
+		if owner ~= nil and repo ~= "." and repo ~= ".." then
+			table.insert(details, ui.text({ ui.link("GitHub", "https://github.com/" .. owner .. "/" .. repo, "link") }))
+		end
+	end
+	if state.request ~= nil and state.request.owner ~= nil then
+		table.insert(details, ui.text("Opening workspace…"))
+	elseif state.launch_outcome ~= nil then
+		if state.launch_outcome == "unknown" then
+			table.insert(details, ui.text("Check the agent pane before trying again."))
+		end
+		local label = if state.launch_outcome == "refused" then "Retry" else "Prepare another launch"
+		table.insert(details, button(state, label, "prepare-launch", "quiet"))
+	else
+		local request = selected_request(state, item, agent)
+		table.insert(details, ui.node("row", { key = "work-on", role = "omp.btn", min = CONTROL_MIN }, {
+			ui.text({ ui.link("Work On", "tern://work?request=" .. request.token, "link") }),
+		}))
+	end
+	return ui.card(item.id, details, { key = "workspace-detail", basis = if wide then 0.36 else 1, grow = 1 })
+end
+
+local function workspace_picker(state: State, cols: number, agent: any): any
+	local item = if state.detail and state.selection.workspace_id ~= nil then projects.find(state.catalog, state.selection.workspace_id) else nil
+	local compact = cols < WIDE_COLUMNS
+	local wide = not compact and item ~= nil
+	local pages = page_count(state.catalog)
+	local page = if compact then current_page(state) else 1
+	local first = (page - 1) * WORKSPACES_PER_PAGE + 1
+	local last = if compact then math.min(page * WORKSPACES_PER_PAGE, #state.catalog.items) else #state.catalog.items
+	local rows = {}
+	for index = first, last do
+		local workspace = state.catalog.items[index]
+		table.insert(rows, { id = workspace.id, cells = { workspace = { text = workspace.id } } })
+	end
+	local content = {
+		ui.node("table", {
+			key = "workspace-table",
+			basis = if wide then 0.6 else 1,
+			grow = 1,
+			cols = { { id = "workspace", head = "Workspace", grow = 1 } },
+			rows = rows,
+			selectable = true,
+			selected = state.selection.workspace_id,
 		}),
-		ui.el("div", { class = "glitch-plan-launchers" }, launchers),
-	})
+	}
+	if compact and pages > 1 then
+		table.insert(content, ui.node("row", { key = "workspace-pages", gap = "sm", align = "center", wrap = true }, {
+			button(state, "Previous", "workspace-previous", "quiet", page == 1),
+			ui.text("Page " .. page .. " of " .. pages),
+			button(state, "Next", "workspace-next", "quiet", page == pages),
+		}))
+	end
+	if item ~= nil then
+		table.insert(content, workspace_detail(state, item, agent, wide))
+	else
+		table.insert(content, ui.text({ ui.span("Select a workspace to open its details.", "muted") }))
+	end
+	if wide then return { ui.node("row", { key = "workspace-picker", gap = "sm", align = "start" }, content) } end
+	return content
 end
 
 local function utf16_length(value: string): number
@@ -196,21 +291,32 @@ local function at_defaults(setup: Setup): boolean
 	return true
 end
 
+local function setup_control(state: State, label: string, kind: string, payload: any): any
+	return ui.button(label, {
+		variant = "quiet",
+		min = CONTROL_MIN,
+		actions = { click = kind .. "=" .. action(state, kind, payload) },
+	})
+end
+
 local function setup_view(state: State, setup: Setup): any
+	local root_control = if setup.root_masked then ui.text("Folder configured")
+		else ui.node("input", {
+			key = "setup-root",
+			text = setup.root,
+			cursor = utf16_length(setup.root:sub(1, setup.root_cursor)),
+			placeholder = "Absolute path to your Glitch folder",
+			aria = "Glitch root on the execution host",
+			mono = true,
+		})
+	local root_row = { ui.node("field", { label = if setup.root_readonly then "Glitch root (preserved)" else "Glitch root", grow = 1 }, { root_control }) }
+	if setup.root_masked and not setup.root_readonly then
+		table.insert(root_row, setup_control(state, "Replace folder", "setup-replace-root", nil))
+	end
 	local rows = {
 		ui.text({ ui.span("WORK Setup", "title") }),
 		ui.text({ ui.span("Choose which agent opens when you click Work On.", "muted") }),
-		ui.node("field", { label = if setup.root_readonly then "Glitch root (preserved)" else "Glitch root" }, {
-			ui.node("input", {
-				key = "setup-root",
-				text = setup.root,
-				cursor = utf16_length(string.sub(setup.root, 1, setup.root_cursor)),
-				placeholder = "Your Glitch folder, e.g. /opt/glitch or C:\\Users\\you\\Glitch",
-				aria = "Glitch root on the execution host",
-				readonly = setup.root_readonly,
-				mono = true,
-			}),
-		}),
+		ui.node("row", { key = "setup-root-row", gap = "sm", wrap = true }, root_row),
 		ui.node("field", { label = "Agent kind" }, {
 			ui.node("select", {
 				key = "setup-kind",
@@ -223,83 +329,107 @@ local function setup_view(state: State, setup: Setup): any
 		}),
 	}
 	for position, argument in ipairs(setup.args) do
-		local remove_token = action(state, "setup-remove", argument.id)
-		table.insert(rows, ui.node("row", { key = "setup-arg-row:" .. argument.id }, {
-			ui.node("field", { label = if position == 1 then "Command" else "Option " .. (position - 1), grow = 1 }, {
-				ui.node("input", {
-					key = "setup-arg-" .. argument.id,
-					text = argument.text,
-					cursor = utf16_length(string.sub(argument.text, 1, argument.cursor)),
-					placeholder = if position == 1 then "Executable on the WORK host" else "Argument",
-					aria = "Agent argument " .. argument.id,
-					grow = 1,
-				}),
-			}),
-			ui.button("Remove", {
-				key = "setup-remove-" .. argument.id,
-				size = "sm",
-				disabled = if #setup.args == 1 then "At least the executable is required" else false,
-				actions = { click = "setup-remove=" .. remove_token },
-			}),
-		}))
+		local label = if position == 1 then "Command" else "Option " .. (position - 1)
+		local control = if argument.masked then ui.text("Saved value") else ui.node("input", {
+			key = "setup-arg-" .. argument.id,
+			text = argument.text,
+			cursor = utf16_length(argument.text:sub(1, argument.cursor)),
+			placeholder = if position == 1 then "Executable on the WORK host" else "Argument",
+			aria = label,
+			grow = 1,
+		})
+		local controls = { ui.node("field", { label = label, grow = 1 }, { control }) }
+		if argument.masked then
+			table.insert(controls, setup_control(state, "Replace " .. label:lower(), "setup-replace-arg", argument.id))
+		end
+		if #setup.args > 1 then
+			table.insert(controls, setup_control(state, "Remove", "setup-remove", argument.id))
+		end
+		table.insert(rows, ui.node("row", { key = "setup-arg-row:" .. argument.id, gap = "sm", wrap = true }, controls))
 	end
 	if at_defaults(setup) then
 		table.insert(rows, ui.text({ ui.span(if setup.kind == "acp" then "Starts Tern's own agent pane." else "Starts Claude Code in a terminal.", "muted") }))
 	end
 	table.insert(rows, ui.row({
-		ui.button("Add option", { actions = { click = "setup-add=" .. action(state, "setup-add", nil) } }),
-		ui.button("Save Setup", { variant = "primary", actions = { click = "setup-save=" .. action(state, "setup-save", nil) } }),
-		ui.button("Cancel", { actions = { click = "setup-cancel=" .. action(state, "setup-cancel", nil) } }),
+		ui.button("Add option", { variant = "quiet", min = CONTROL_MIN, actions = { click = "setup-add=" .. action(state, "setup-add", nil) } }),
+		ui.button("Save Setup", { variant = "primary", min = CONTROL_MIN, actions = { click = "setup-save=" .. action(state, "setup-save", nil) } }),
+		ui.button("Cancel", { variant = "quiet", min = CONTROL_MIN, actions = { click = "setup-cancel=" .. action(state, "setup-cancel", nil) } }),
 	}))
 	if setup.hold ~= nil then table.insert(rows, ui.text({ ui.span(setup.hold, "error") })) end
-	return ui.col(rows)
+	return ui.node("col", { key = "work-setup", gap = "sm" }, rows)
 end
 
-local function view(state: State): any
+local function view(state: State, cols: number): any
 	if state.orchestration ~= nil then return orchestration.view(state.orchestration) end
 	state.actions = {}
-	local rows = {
-		orchestration.context_node(nil),
-		ui.text({ ui.span("WORK", "title") }),
-		ui.text({ ui.span("Active workspaces known to /work-on.", "muted") }),
-		ui.row({
-			ui.button("Refresh", {
-				key = "refresh",
-				actions = { click = "refresh=" .. action(state, "refresh", nil) },
-				title = "Refresh workspaces and host configuration",
-			}),
-			ui.button("Setup", { key = "setup", actions = { click = "setup-open=" .. action(state, "setup-open", nil) } }),
-		}),
-	}
+	local rows = { orchestration.context_node(nil) }
+	if state.route_notice then table.insert(rows, ui.text("WORK ON uses its own context picker.")) end
 	if state.setup ~= nil then
+		if state.notice ~= nil and not state.attempted and string.match(state.notice, "^setup_required") ~= nil then
+			table.insert(rows, ui.text("Choose a Glitch folder and an agent below, then select Save Setup."))
+		elseif config_problem(state.notice) then
+			table.insert(rows, ui.card("WORK configuration needs attention", {}, { tone = "error" }))
+		end
+		table.insert(rows, button(state, "Refresh", "refresh", "quiet"))
 		table.insert(rows, setup_view(state, state.setup))
 	else
 		local agent = host_agent(state)
-		if agent == nil and state.notice == nil then state.notice = "WORK host agent configuration is invalid; open Setup." end
-		if #state.catalog.items == 0 and state.notice == nil then
-			table.insert(rows, ui.text({ ui.span("No active workspaces found.", "muted") }))
-		elseif agent ~= nil then
-			for _, item in ipairs(state.catalog.items) do table.insert(rows, plan_row(state, item, agent)) end
+		if not state.loading then
+			local controls = { button(state, "Setup", "setup-open", "quiet") }
+			if state.notice == nil then table.insert(controls, 1, button(state, "Refresh", "refresh", "quiet")) end
+			table.insert(rows, ui.node("row", { key = "work-controls", gap = "sm", wrap = true }, controls))
 		end
-	end
-	if state.notice ~= nil then
-		if state.setup ~= nil and not state.attempted and string.match(state.notice, "^setup_required") ~= nil then
-			table.insert(rows, ui.text({ ui.span("Choose a Glitch folder and an agent below, then select Save Setup.", "muted") }))
+		if state.loading then
+			table.insert(rows, ui.node("shimmer", { text = "Loading workspaces…" }))
+			table.insert(rows, ui.node("skeleton", { key = "workspace-state", shape = "rows", rows = 4 }))
+		elseif state.notice ~= nil then
+			table.insert(rows, ui.card("Couldn’t load workspaces", { button(state, "Retry", "refresh", nil) }, { key = "workspace-state", tone = "error" }))
+		elseif agent == nil then
+			table.insert(rows, ui.card("WORK agent unavailable", { ui.text("Check the configured agent in Setup.") }, { key = "workspace-state", tone = "error" }))
+		elseif #state.catalog.items == 0 then
+			table.insert(rows, ui.node("empty", { key = "workspace-state", title = "No workspaces found" }))
 		else
-			table.insert(rows, ui.text({ ui.span(state.notice, "error") }))
+			for _, node in ipairs(workspace_picker(state, cols, agent)) do table.insert(rows, node) end
 		end
+		if state.request ~= nil then table.insert(rows, request_node(state.request)) end
 	end
-	if state.roster ~= nil and state.roster.problem ~= nil then
-		table.insert(rows, ui.text({ ui.span(state.roster.problem, "muted") }))
-	end
-	return ui.col(rows)
+	return ui.node("col", { gap = "sm" }, rows)
 end
 
 local function refresh(state: State, keep_setup: boolean)
+	state.request = nil
+	state.launch_outcome = nil
+	state.route_notice = nil
+	local selected = state.selection.workspace_id
+	local page = current_page(state)
+	local anchor = state.catalog.items[(page - 1) * WORKSPACES_PER_PAGE + 1]
+	local anchor_id = if page_for(state.catalog, selected) == page then selected elseif anchor then anchor.id else nil
 	state.catalog, state.notice = projects.load()
-	state.selection = projects.selection(state.catalog, state.selection)
-	state.roster = spawn.load()
+	if state.notice == nil then
+		state.selection = projects.selection(state.catalog, state.selection)
+		state.workspace_page = page_for(state.catalog, anchor_id) or math.min(page, page_count(state.catalog))
+		if state.selection.workspace_id ~= selected then state.detail = false end
+	end
 	if keep_setup or needs_setup(state.catalog, state.notice) then
+		state.setup = new_setup(state.catalog)
+	else
+		state.setup = nil
+	end
+end
+
+local function select_workspace(state: State, id: any)
+	if type(id) ~= "string" or projects.find(state.catalog, id) == nil then return end
+	if not state.detail or state.selection.workspace_id ~= id then
+		state.request, state.launch_outcome = nil, nil
+	end
+	state.selection = { workspace_id = id }
+	state.workspace_page = page_for(state.catalog, id)
+	state.detail = true
+	save_selection(state)
+end
+
+local function close_setup(state: State)
+	if needs_setup(state.catalog, state.notice) then
 		state.setup = new_setup(state.catalog)
 	else
 		state.setup = nil
@@ -374,11 +504,11 @@ local function save_setup(state: State)
 		hold(setup, "WORK configuration exceeds the 32 KiB read limit. Shorten the arguments; no file was written.")
 		return
 	end
-	local write_ok, write_problem = pcall(function()
+	local write_ok = pcall(function()
 		tern.fs.write(config_path(), encoded)
 		return true
 	end)
-	if not write_ok then hold(setup, "Could not write WORK configuration: " .. tostring(write_problem)); return end
+	if not write_ok then hold(setup, "Could not write WORK configuration."); return end
 	local saved = read_snapshot()
 	local readback = if saved.error == nil then decoded_snapshot(saved) else nil
 	local valid_readback = if readback ~= nil then Config.validate(readback, tern.runtime.os) else nil
@@ -390,15 +520,41 @@ local function save_setup(state: State)
 	state.selection = projects.selection(state.catalog, state.selection)
 	if needs_setup(state.catalog, state.notice) then
 		setup.expected = saved
-		hold(setup, "WORK saved configuration but the host still holds Setup: " .. tostring(state.notice))
+		hold(setup, "WORK saved configuration. Refresh to check the host settings.")
 		return
 	end
 	state.setup = nil
 end
 
+local function claim_request(state: State, event: any, cx: any)
+	local request = state.request
+	if request == nil or event.id ~= "main." .. REQUEST_KEY or event.value ~= request.token then return end
+	if event.act == "work-claim" then
+		local owner = event.owner
+		if request.owner == nil and type(owner) == "string" and #owner <= 96 and owner:match("^work%-click%-[%w%-]+$") then
+			request.owner = owner
+			tern.timer(CLAIM_EXPIRY_MS, function()
+				if state.request ~= request then return end
+				state.request, state.launch_outcome = nil, "unknown"
+				cx:render()
+			end)
+		end
+	elseif event.act == "work-result" and request.owner ~= nil and event.owner == request.owner then
+		state.request = nil
+		state.launch_outcome = if event.outcome == "refused" then "refused" else "finished"
+	end
+end
+
 local function on_event(state: State, event: any, cx: any)
+	if event.ev == "action" and type(event.act) == "string" then
+		local act, token = event.act:match("^([%w%-]+)=(%d+)$")
+		if act ~= nil then
+			event = table.clone(event)
+			event.act, event.value = act, token
+		end
+	end
 	if event.ev == "action" and event.act == "orch-open" and state.orchestration == nil then
-		state.notice = "This WORK pane is standalone. WORK ON uses its own selection-mode WORK pane."
+		state.route_notice = true
 		return
 	end
 	if state.orchestration ~= nil then
@@ -411,14 +567,22 @@ local function on_event(state: State, event: any, cx: any)
 		orchestration.event(context, event, cx)
 		return
 	end
-	state.roster = spawn.load()
+	if event.ev == "action" and (event.act == "work-claim" or event.act == "work-result") then
+		claim_request(state, event, cx)
+		return
+	end
 	local setup = state.setup
+	if setup == nil and not state.loading and state.notice == nil
+		and (event.id == WORKSPACE_TABLE or event.id == WIDE_WORKSPACE_TABLE) and (event.ev == "select" or event.ev == "activate") then
+		select_workspace(state, event.item)
+		return
+	end
 	if setup ~= nil and (event.ev == "edit" or event.ev == "undo") and type(event.id) == "string" then
 		local root = event.id:match("setup%-root$") ~= nil
 		local selected = nil
 		local id = tonumber(event.id:match("setup%-arg%-(%d+)$") or "")
 		for _, argument in ipairs(setup.args) do if argument.id == id then selected = argument; break end end
-		if (root and setup.root_readonly) or (not root and selected == nil) then return end
+		if (root and (setup.root_readonly or setup.root_masked)) or (not root and (selected == nil or selected.masked)) then return end
 		local field = if root then "root" else tostring(id)
 		local value = if root then setup.root else selected.text
 		local cursor = if root then setup.root_cursor else selected.cursor
@@ -442,7 +606,7 @@ local function on_event(state: State, event: any, cx: any)
 		return
 	end
 	if setup ~= nil and event.ev == "focus" and type(event.id) == "string" then
-		if string.match(event.id, "setup%-root$") ~= nil and not setup.root_readonly then
+		if string.match(event.id, "setup%-root$") ~= nil and not setup.root_readonly and not setup.root_masked then
 			setup.focus = "root"
 			setup.root_cursor = #setup.root
 			cx:frame({ { "focus", event.id } })
@@ -450,7 +614,7 @@ local function on_event(state: State, event: any, cx: any)
 		end
 		local id = tonumber(string.match(event.id, "setup%-arg%-(%d+)$") or "")
 		for _, argument in ipairs(setup.args) do
-			if argument.id == id then
+			if argument.id == id and not argument.masked then
 				setup.focus = id
 				argument.cursor = #argument.text
 				cx:frame({ { "focus", event.id } })
@@ -458,15 +622,52 @@ local function on_event(state: State, event: any, cx: any)
 			end
 		end
 	end
-	if event.ev ~= "action" or event.act == nil or type(event.value) ~= "string" then return end
+	if event.ev ~= "action" or type(event.value) ~= "string" then return end
 	local entry = state.actions[event.value]
 	if entry == nil or entry.kind ~= event.act then return end
-	if entry.kind == "refresh" then state.attempted = true; refresh(state, state.setup ~= nil); return end
-	if entry.kind == "setup-open" then state.setup = new_setup(state.catalog); return end
-	if entry.kind == "setup-cancel" then state.setup = if needs_setup(state.catalog, state.notice) then state.setup else nil; return end
+	if entry.kind == "refresh" then
+		state.attempted = true
+		if state.loading then return end
+		state.request = nil
+		if setup ~= nil then
+			refresh(state, true)
+		else
+			state.loading = true
+			tern.timer(1, function()
+				refresh(state, false)
+				state.loading = false
+				cx:render()
+			end)
+		end
+		return
+	end
+	if entry.kind == "workspace-previous" then change_page(state, -1); return end
+	if entry.kind == "workspace-next" then change_page(state, 1); return end
+	if entry.kind == "setup-open" then
+		state.request = nil
+		state.setup = new_setup(state.catalog)
+		return
+	end
+	if entry.kind == "setup-cancel" then close_setup(state); return end
+	if entry.kind == "prepare-launch" and setup == nil then state.launch_outcome = nil; return end
 	if entry.kind == "setup-add" and setup ~= nil then
 		table.insert(setup.args, { id = setup.next_arg, text = "", cursor = 0 })
 		setup.next_arg += 1
+		return
+	end
+	if entry.kind == "setup-replace-root" and setup ~= nil and setup.root_masked and not setup.root_readonly then
+		setup.root, setup.root_cursor, setup.root_masked = "", 0, false
+		setup.focus = nil
+		return
+	end
+	if entry.kind == "setup-replace-arg" and setup ~= nil then
+		for _, argument in ipairs(setup.args) do
+			if argument.id == entry.payload and argument.masked then
+				argument.text, argument.cursor, argument.masked = "", 0, false
+				setup.focus = nil
+				break
+			end
+		end
 		return
 	end
 	if entry.kind == "setup-remove" and setup ~= nil then
@@ -476,11 +677,6 @@ local function on_event(state: State, event: any, cx: any)
 		return
 	end
 	if entry.kind == "setup-save" then save_setup(state); return end
-	if entry.kind == "select" then
-		state.selection = projects.selection(state.catalog, { workspace_id = entry.payload })
-		save_selection(state)
-		return
-	end
 end
 
 local function previous_offset(value: string, cursor: number): number?
@@ -517,13 +713,39 @@ local function edit_value(value: string, cursor: number, key: any): (string, num
 	return value, cursor, false
 end
 
-local function on_key(state: State, key: any): boolean
+local function on_key(state: State, key: any, cols: number): boolean
 	if state.orchestration ~= nil then return orchestration.key(state.orchestration, key, edit_value) end
 	local setup = state.setup
-	if setup == nil or setup.focus == nil then return false end
-	if key.name == "escape" then setup.focus = nil; return true end
+	if setup == nil then
+		if state.detail and key.name == "escape" then
+			state.detail, state.request, state.launch_outcome = false, nil, nil
+			return true
+		end
+		if state.loading or state.notice ~= nil then return false end
+		local compact = cols < WIDE_COLUMNS
+		if compact and page_count(state.catalog) > 1 and (key.name == "pageup" or key.name == "pagedown") then
+			change_page(state, if key.name == "pageup" then -1 else 1)
+			return true
+		end
+		if not state.detail and key.name == "enter" then
+			local selected = state.selection.workspace_id
+			local page = current_page(state)
+			if compact and page_for(state.catalog, selected) ~= page then
+				local first = state.catalog.items[(page - 1) * WORKSPACES_PER_PAGE + 1]
+				selected = if first then first.id else nil
+			end
+			select_workspace(state, selected)
+			return state.detail
+		end
+		return false
+	end
+	if key.name == "escape" then
+		if setup.focus ~= nil then setup.focus = nil else close_setup(state) end
+		return true
+	end
+	if setup.focus == nil then return false end
 	if setup.focus == "root" then
-		if setup.root_readonly then return false end
+		if setup.root_readonly or setup.root_masked then return false end
 		local value, cursor, handled = edit_value(setup.root, setup.root_cursor, key)
 		if value ~= setup.root then
 			local history = setup.undo.root or {}; setup.undo.root = history
@@ -536,7 +758,7 @@ local function on_key(state: State, key: any): boolean
 	for _, argument in ipairs(setup.args) do
 		if argument.id == setup.focus then selected = argument; break end
 	end
-	if selected == nil then return false end
+	if selected == nil or selected.masked then return false end
 	local value, cursor, handled = edit_value(selected.text, selected.cursor, key)
 	if value ~= selected.text then
 		local field = tostring(selected.id)
@@ -555,13 +777,16 @@ local definition: BlockDef<State> = {
 		local catalog, problem
 		if context ~= nil then catalog, problem = context.catalog, context.notice
 		else catalog, problem = projects.load() end
-		local selection = if context ~= nil then {} else projects.load_selection(catalog)
+		local selection = if context ~= nil then {} elseif type(saved) == "table" and type(saved.selection) == "table" then projects.selection(catalog, saved.selection) else projects.load_selection(catalog)
 		return {
 			pane = cx.pane,
 			catalog = catalog,
 			selection = selection,
 			notice = problem,
-			roster = if context == nil then spawn.load() else nil,
+			detail = context == nil and type(saved) == "table" and saved.detail == true
+				and type(saved.selection) == "table" and saved.selection.workspace_id == selection.workspace_id,
+			request_epoch = string.format("%08x%08x", math.random(1, 2147483647), math.random(1, 2147483647)),
+			request_sequence = 0,
 			setup = if context == nil and needs_setup(catalog, problem) then new_setup(catalog) else nil,
 			orchestration = context,
 			actions = {},
@@ -569,10 +794,10 @@ local definition: BlockDef<State> = {
 		}
 	end,
 	title = function(_state: State): string return "WORK" end,
-	view = function(state: State, _cx: BlockCx): BlockView return { main = view(state) } end,
+	view = function(state: State, cx: BlockCx): BlockView return { main = view(state, cx.cols or 0) } end,
 	event = function(state: State, event: UiEvent, cx: BlockCx) on_event(state, event, cx) end,
-	key = function(state: State, key: Key, _cx: BlockCx): boolean return on_key(state, key) end,
-	save = function(state: State) return { mode = if state.orchestration == nil then "standalone" else "orchestration", selection = state.selection, orchestration = if state.orchestration ~= nil then orchestration.save(state.orchestration) else nil } end,
+	key = function(state: State, key: Key, cx: BlockCx): boolean return on_key(state, key, cx.cols or 0) end,
+	save = function(state: State) return { mode = if state.orchestration == nil then "standalone" else "orchestration", selection = state.selection, detail = state.detail, orchestration = if state.orchestration ~= nil then orchestration.save(state.orchestration) else nil } end,
 }
 
 return definition

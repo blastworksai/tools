@@ -37,7 +37,13 @@ local function same(left: any, right: any): boolean
 	return true
 end
 local function load(state: any)
-	state.catalog, state.notice = projects.load(true)
+	local catalog, problem = projects.load(true)
+	state.catalog = catalog
+	if problem == nil then state.notice = nil
+	elseif problem:match("^setup_required") then state.notice = "Configure the Glitch folder on this host."
+	elseif problem:match("^config_invalid") then state.notice = "WORK configuration needs attention. Check the Glitch folder and refresh."
+	else state.notice = "Couldn’t load workspaces. Check the Glitch folder and refresh."
+	end
 	if state.catalog.root ~= nil and #state.catalog.root > 2048 then
 		state.catalog, state.notice = projects.empty(), "The configured Glitch root exceeds the context locator limit."
 	end
@@ -47,7 +53,7 @@ local function load(state: any)
 	end
 	state.plans = projects.load_plans(state.catalog)
 	if state.root_expected == nil or not state.root_setup then state.root_expected = projects.root_snapshot() end
-	if state.root == nil then state.root = state.catalog.root or "" end
+	if state.root == nil then state.root = "" end
 	if state.catalog.root == nil then state.root_setup = true end
 end
 function M.new(args: { string }, saved: any): any?
@@ -61,8 +67,13 @@ function M.new(args: { string }, saved: any): any?
 	if type(prior) == "table" and same(request, prior.request) then
 		state.result = prior.result
 		state.workspace_id, state.plan_path = prior.workspace_id, prior.plan_path
-		state.query, state.path = prior.query or "", prior.path or ""
-		state.root, state.root_setup, state.cancelled = prior.root, prior.root_setup, prior.cancelled
+		state.query = prior.query or ""
+		state.path = if prior.path ~= prior.plan_path then prior.path or "" else ""
+		-- Earlier saves could contain a root copied from the catalog into the form.
+		if prior.root_draft == true then
+			state.root, state.root_draft = prior.root, true
+		end
+		state.root_setup, state.cancelled = prior.root_setup, prior.cancelled
 		state.outcome, state.final_message = prior.outcome, prior.final_message
 		if prior.root_setup then state.root_expected = prior.root_expected or { error = "Refresh WORK configuration before saving this retained folder draft." } end
 	end
@@ -70,7 +81,7 @@ function M.new(args: { string }, saved: any): any?
 	return state
 end
 function M.save(state: any): any
-	return { request = state.request, result = state.result, workspace_id = state.workspace_id, plan_path = state.plan_path, query = state.query, path = state.path, root = state.root, root_setup = state.root_setup, root_expected = state.root_expected, cancelled = state.cancelled, outcome = state.outcome, final_message = state.final_message }
+	return { request = state.request, result = state.result, workspace_id = state.workspace_id, plan_path = state.plan_path, query = state.query, path = state.path, root = state.root, root_draft = state.root_draft, root_setup = state.root_setup, root_expected = state.root_expected, cancelled = state.cancelled, outcome = state.outcome, final_message = state.final_message }
 end
 local function button(state: any, label: string, kind: string, value: any, disabled: any?): any
 	local token = tostring(state.next_action); state.next_action += 1
@@ -88,15 +99,21 @@ function M.context_node(state: any?): any
 	node.p.key, node.p.role, node.p.hidden = "orch-context", "work.orch.context", true
 	return node
 end
+local function safe_plan_label(value: any): string?
+	if type(value) ~= "string" or #value == 0 or #value > 96 or utf8.len(value) == nil then return nil end
+	if value:find("[%c/\\@:%?%#]") or value:find("^%s*$") then return nil end
+	return value
+end
+
 function M.view(state: any): any
 	state.actions = {}
 	local rows = { ui.text({ ui.span("WORK ON", "title") }), ui.text({ ui.span("Choose context for the orchestration. This does not start an agent or resume a plan.", "muted") }) }
 	table.insert(rows, M.context_node(state))
 	if state.result ~= nil then
-		local message = state.final_message or (if state.cancelled then "Context selection cancelled."
+		local message = if state.cancelled then "Context selection cancelled."
 			elseif state.outcome == "success" then "Context added to the orchestration."
 			elseif state.outcome == "refused" then "Context was not added. Return to WORK or choose WORK ON again."
-			else "Returning selected context…")
+			else "Returning selected context…"
 		table.insert(rows, ui.text({ ui.span(message, "muted") }))
 		local node = ui.text(tern.json.encode(state.result))
 		node.p.key, node.p.role, node.p.hidden = "orch-selection", "work.orch.selection", true
@@ -116,7 +133,7 @@ function M.view(state: any): any
 		return ui.col(rows)
 	end
 	table.insert(rows, ui.node("field", { label = "Search projects and unarchived plans" }, { ui.node("input", { key = "orch-search", text = state.query, placeholder = "Name or path", cursor = utf16_length(state.query:sub(1, if state.focus == "query" then state.cursor else #state.query)) }) }))
-	table.insert(rows, ui.node("field", { label = "Plan path on this execution host" }, { ui.node("input", { key = "orch-path", text = state.path, placeholder = if state.catalog.root then state.catalog.root .. "/plans/…" else "Configure the WORK Glitch root", cursor = utf16_length(state.path:sub(1, if state.focus == "path" then state.cursor else #state.path)), mono = true }) }))
+	table.insert(rows, ui.node("field", { label = "Plan path on this execution host" }, { ui.node("input", { key = "orch-path", text = state.path, placeholder = "Absolute path to a listed plan", cursor = utf16_length(state.path:sub(1, if state.focus == "path" then state.cursor else #state.path)), mono = true }) }))
 	table.insert(rows, ui.row({ button(state, "Select path", "orch-path", nil), button(state, "Refresh", "orch-refresh", nil) }))
 	local query = state.query:lower()
 	local shown = 0
@@ -125,21 +142,24 @@ function M.view(state: any): any
 		shown += 1
 		if shown > 100 then continue end
 		table.insert(rows, button(state, (if state.workspace_id == item.id then "✓ " else "") .. item.name, "orch-workspace", item.id))
-		table.insert(rows, ui.text({ ui.span(item.path, "path") }))
 	end
-	for _, plan in ipairs(state.plans.items) do
+	for index, plan in ipairs(state.plans.items) do
 		if query ~= "" and not (plan.title .. " " .. plan.path):lower():find(query, 1, true) then continue end
 		shown += 1
 		if shown > 100 then continue end
-		table.insert(rows, button(state, (if state.plan_path == plan.path then "✓ " else "") .. plan.title, "orch-plan", plan.path))
-		table.insert(rows, ui.text({ ui.span(plan.path .. (if plan.needs_project_choice then " — choose a project explicitly" else " — " .. plan.workspace_id), "muted") }))
+		local file_name = safe_plan_label(plan.name)
+		local title = safe_plan_label(plan.title) or file_name or ("Plan " .. index)
+		table.insert(rows, button(state, (if state.plan_path == plan.path then "✓ " else "") .. title, "orch-plan", plan.path))
+		local project = if plan.needs_project_choice then "Choose a project" else plan.workspace_id or "Project context"
+		local subtitle = if file_name ~= nil and file_name ~= title then file_name .. " · " .. project else project
+		table.insert(rows, ui.text({ ui.span(subtitle, "muted") }))
 	end
 	if shown > 100 then table.insert(rows, ui.text({ ui.span("More matches: narrow the search to reach them.", "muted") })) end
 	if shown == 0 then table.insert(rows, ui.text({ ui.span("No matching active projects or unarchived plans.", "muted") })) end
 	table.insert(rows, button(state, "Project context only", "orch-context", nil))
 	table.insert(rows, button(state, "Use selected context", "orch-submit", nil, if state.workspace_id == nil then "Select a project" else false))
 	if state.notice then table.insert(rows, ui.text({ ui.span(state.notice, "error") })) end
-	for _, problem in ipairs(state.plans.rejected) do table.insert(rows, ui.text({ ui.span(problem, "muted") })) end
+	if #state.plans.rejected > 0 then table.insert(rows, ui.text("Some plans could not be read.")) end
 	return ui.col(rows)
 end
 function M.event(state: any, event: any, cx: any): boolean
@@ -157,6 +177,7 @@ function M.event(state: any, event: any, cx: any): boolean
 			if value ~= nil and cursor ~= nil then
 				if value ~= state[field] then text_edit.remember(history, state[field], if state.focus == field then state.cursor else #state[field]) end
 				state[field], state.cursor, state.focus = value, cursor, field
+				if field == "root" then state.root_draft = true end
 			end
 		end
 		return true
@@ -203,9 +224,13 @@ function M.event(state: any, event: any, cx: any): boolean
 	elseif entry.kind == "orch-root-open" then state.root_setup = true; state.focus = nil
 	elseif entry.kind == "orch-root-save" then
 		local ok, problem = projects.configure_root(state.root, state.root_expected)
-		if not ok then state.notice = problem
+		if not ok then
+			state.notice = if state.root == "" then "Enter an absolute Glitch folder on this host."
+				elseif type(problem) == "string" and problem:match("^WORK configuration changed") then "WORK configuration changed. Refresh before saving."
+				else "Couldn’t save the Glitch folder. Check the path and refresh before retrying."
 		else
 			state.root_setup, state.focus = false, nil
+			state.root, state.root_draft = "", nil
 			state.workspace_id, state.plan_path, state.path = nil, nil, ""
 			load(state)
 		end
@@ -216,7 +241,7 @@ function M.event(state: any, event: any, cx: any): boolean
 		local plan = nil
 		for _, candidate in ipairs(state.plans.items) do if candidate.path == path then plan = candidate; break end end
 		if plan == nil then state.notice = "Choose a listed, unarchived plan on this execution host."
-		else state.plan_path, state.path = plan.path, plan.path; state.workspace_id = plan.workspace_id; state.notice = nil end
+		else state.plan_path, state.path = plan.path, ""; state.workspace_id = plan.workspace_id; state.notice = nil end
 	elseif entry.kind == "orch-submit" then
 		load(state)
 		local workspace = projects.find(state.catalog, state.workspace_id)
@@ -242,6 +267,7 @@ function M.key(state: any, key: any, edit_value: any): boolean
 			text_edit.remember(history, state[state.focus], state.cursor)
 		end
 		state[state.focus], state.cursor = value, cursor
+		if state.focus == "root" then state.root_draft = true end
 	end
 	return handled
 end
