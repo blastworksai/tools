@@ -19,11 +19,21 @@ local POLL_MS = 15000
 -- when the collector publishes, a refresh completes, or the idle poll runs.
 local STATUS_MS = 1000
 local RENDER_MS = 1000
+-- Tern reports pane width in cells; match the split breakpoint used by TODO.
+local SIDE_BY_SIDE_COLS = 112
+local ACCOUNT_TABLE = "usage-accounts"
+local BUTTON_MIN = { h = "2lines" }
+local ACCOUNT_COLUMNS: { Col } = {
+	{ id = "account", head = "Account", grow = 1, priority = 3 },
+	{ id = "quota", head = "Quota", priority = 2 },
+	{ id = "freshness", head = "State", priority = 2 },
+}
 
 type BlockState = {
 	kind: string,
 	mode: string,
 	account: string?,
+	selected: string?,
 	problem: string?,
 	-- Config blocks only: host-run Setup for attached windows.
 	setup: any?,
@@ -48,6 +58,7 @@ local WINDOW_LABELS: { [string]: string } = {
 	five_hour = "5 hours",
 	seven_day = "7 days",
 	window = "Window",
+	subscription = "Subscription",
 	monthly_code = "Monthly code",
 }
 
@@ -158,16 +169,8 @@ local function percent_text(value: number): string
 	return tostring(math.floor(value + 0.5)) .. "%"
 end
 
-local function title_key(key: string): string
-	local words: { string } = {}
-	for word in string.gmatch(key, "[^_]+") do
-		table.insert(words, string.upper(string.sub(word, 1, 1)) .. string.sub(word, 2))
-	end
-	return table.concat(words, " ")
-end
-
 local function reason_text(code: string): string
-	return REASONS[code] or title_key(code)
+	return REASONS[code] or "usage read unavailable"
 end
 
 -- A failed login warns; every other unavailable/last-known cause stays muted.
@@ -175,32 +178,72 @@ local function reason_span(code: string, prefix: string?): any
 	return ui.span((prefix or "") .. reason_text(code), if presentation.LOGIN_REASONS[code] ~= nil then "warning" else "muted")
 end
 
+local PROVIDER_LABELS: { [string]: string } = {
+	claude = "Claude", openai = "OpenAI", kimi = "Kimi", muse = "Muse",
+	antigravity = "Antigravity", grok = "Grok",
+}
 local POOL_LABELS: { [string]: string } = {
-	claude_gpt = "GPT / Claude",
-	gemini = "Gemini",
+	claude_gpt = "GPT / Claude", gemini = "Gemini", codex = "Codex", grok = "Grok",
 }
 
-local function pool_label(pool: string): string
-	if POOL_LABELS[pool] ~= nil then return POOL_LABELS[pool] end
-	if pool:sub(1, 1) == "{" then
-		local ok, scope = pcall(tern.json.decode, pool)
-		if ok and type(scope) == "table" then
-			local model_name = scope.model
-			if type(model_name) == "table" then model_name = model_name.display_name or model_name.displayName or model_name.id end
-			local label = if type(model_name) == "string" then model_name else nil
-			if type(scope.surface) == "string" then label = if label ~= nil then label .. " / " .. scope.surface else scope.surface end
-			return label or "Scoped allowance"
-		end
+local function safe_label(value: any): string?
+	if type(value) ~= "string" or #value > 96 or utf8.len(value) == nil
+		or not value:find("%S") or value:find("[%c/@\\=:]") then return nil end
+	if value:match("^sk%-") or value:match("^eyJ[%w_%-]+%.") or (value:match("^[%w_%-]+$") ~= nil and #value >= 32) then
+		return nil
 	end
-	return title_key(pool)
+	return value
+end
+
+local function provider_label(account: Account): string
+	return safe_label(account.provider_label) or PROVIDER_LABELS[account.provider] or "Provider"
+end
+
+local function account_label(account: Account, name: string?, index: number?): string
+	return provider_label(account) .. " · " .. (safe_label(name) or (if index == nil then "Account" else "Account " .. tostring(index)))
+end
+
+local function row_key(id: string): string
+	return tern.sha256("usage-row:" .. id)
 end
 
 local function window_name(window: UsageWindow): string
-	local label = WINDOW_LABELS[window.key] or title_key(window.key)
+	local label = WINDOW_LABELS[window.key] or "Allowance"
 	if window.pool ~= "default" then
-		label ..= " · " .. pool_label(window.pool)
+		label ..= " · " .. (POOL_LABELS[window.pool] or "Scoped allowance")
 	end
 	return label
+end
+
+local function refresh_text(): string
+	if refresh.problem ~= nil then return "Refresh unavailable. Try again." end
+	return refresh:text()
+end
+
+local function receipt_label(id: any): string
+	if type(id) ~= "string" then return "Source" end
+	-- Receipts name source definitions, whose projected keys include the
+	-- scope length and scope. Only a unique match can name a safe label.
+	local function matches(key: string): boolean
+		if key == id then return true end
+		local length = key:match("^spawn:(%d+):")
+		if length == nil then return false end
+		return key:sub(8 + #length + (tonumber(length) :: number)) == id
+	end
+	local match: string? = nil
+	for index, account in presentation.ordered_accounts(if model ~= nil then model.accounts else {}) do
+		if matches(account.id) then
+			if match ~= nil then return "Source account" end
+			match = account_label(account, account.account_label, index)
+		end
+		for _, alias in account.also_configured or {} do
+			if matches(alias.id) then
+				if match ~= nil then return "Source account" end
+				match = account_label(account, alias.account_label, index)
+			end
+		end
+	end
+	return match or "Source account"
 end
 
 local function collector_text(): string?
@@ -209,16 +252,15 @@ local function collector_text(): string?
 	-- The display problem already says the companion is unavailable.
 	if health.code == "companion_unavailable" and problem ~= nil then return nil end
 	local retained = model ~= nil and #(model :: any).accounts > 0
-	return "Source collection: " .. (COLLECTOR[health.code] or title_key(health.code)) .. (if retained then "; last readings retained." else ".")
+	return "Source collection: " .. (COLLECTOR[health.code] or "could not update readings") .. (if retained then "; last readings retained." else ".")
 end
 
 local function append_problems(children: { Node })
 	if problem ~= nil then table.insert(children, ui.text(ui.span(problem, "error"))) end
 	local health = collector_text()
 	if health ~= nil then table.insert(children, ui.text(ui.span(health, "error"))) end
-	for _, conflict in if model ~= nil then model.roster_conflicts or {} else {} do
-		table.insert(children, ui.text(ui.span("Account list needs review for " .. conflict.scope_id
-			.. ". Conflicting saved lists are hidden; their clocks cannot identify the current list.", "warning")))
+	if model ~= nil and #(model.roster_conflicts or {}) > 0 then
+		table.insert(children, ui.text(ui.span("Account list needs review. Conflicting saved lists are hidden.", "warning")))
 	end
 end
 
@@ -226,7 +268,7 @@ end
 local function no_accounts_text(): string?
 	if model ~= nil and #(model.roster_conflicts or {}) > 0 then return nil end
 	if answered then return presentation.EMPTY_TEXT end
-	return if loading then "Loading accounts…" else nil
+	return if loading then "Loading usage…" else nil
 end
 
 -- A detail block may name a definition merged into this row because the same
@@ -240,204 +282,255 @@ local function selected_label(account: Account, selected: string?): string?
 	return nil
 end
 
-local function window_usage(window: UsageWindow, now_ms: number): string
+local FRESHNESS = {
+	fresh = { "Fresh", "success" },
+	stale = { "Stale", "warning" },
+	last_known = { "Stale", "warning" },
+	reset_passed = { "Stale", "warning" },
+	login = { "Stale", "warning" },
+	failed = { "Failed", "error" },
+	unmeasured = { "Unmeasured", "muted" },
+	unavailable = { "Unavailable", "muted" },
+}
+local UNAVAILABLE = {
+	unavailable = true, api_key_login = true, source_metadata_disabled = true,
+	source_remote = true, vendor_usage_unavailable = true,
+}
+
+local function quota_state(window: UsageWindow?, now_ms: number): string
 	local state = presentation.window_state(window, now_ms)
-	if state == "unavailable" then return reason_text(window.unavailable_reason or "unavailable") end
-	if state ~= "fresh" then
-		return "Last known " .. percent_text(window.used) .. " used"
-			.. (if state == "login" then " · " .. (presentation.login_problem(window) :: string)
-				elseif state == "reset_passed" then " · reset passed" elseif state == "stale" then " · stale" else "")
+	if state ~= "unavailable" then
+		return if problem ~= nil and state == "fresh" then "stale" else state
 	end
-	return percent_text(window.used) .. " used"
+	local reason = if window ~= nil then window.unavailable_reason else nil
+	if reason == nil or reason == "not_reported" or reason == "not_yet_measured" or reason == "server_sent_no_usage" then
+		return "unmeasured"
+	end
+	return if UNAVAILABLE[reason] then "unavailable" else "failed"
 end
 
--- Text coloured along usage.css's green-to-red used gradient: Tern drops a
--- role on a bare text node, so a row carries it; spans without their own
--- style inherit the colour. A nil role returns the plain text node.
-local function heat_text(spans: any, role: string?): Node
-	local node = ui.text(spans)
-	if role == nil then return node end
-	return ui.node("row", { role = role, gap = "none" }, { node })
+local function quota_text(window: UsageWindow?, state: string, now_ms: number): { Span }
+	if window == nil or window.used == nil then return { ui.span("—", "muted") } end
+	local age = if state ~= "fresh" and window.observed_at_ms > 0
+		then " · " .. presentation.elapsed(now_ms - window.observed_at_ms) .. " old" else ""
+	return {
+		ui.span(percent_text(window.used) .. " used", "mono"),
+		ui.span(age, "muted"),
+	}
 end
 
-local function quota_span(text: string, style: string?): any
-	return ui.span(text, style)
+local function timezone_label(value: any): string?
+	if value == "UTC" or value == "GMT" then return value end
+	if type(value) ~= "string" or not value:match("^[%a_]+/[%a_%-]+/?[%a_%-]*$") then return nil end
+	local region = value:match("^[%a_]+")
+	if region == "Africa" or region == "America" or region == "Antarctica" or region == "Asia"
+		or region == "Atlantic" or region == "Australia" or region == "Europe" or region == "Indian"
+		or region == "Pacific" then return value end
+	return nil
 end
 
 local function window_detail_node(window: UsageWindow, now_ms: number, selected: boolean, provider: string): Node
-	local state = presentation.window_state(window, now_ms)
-	local role = presentation.heat(window.used, state)
-	local usage = if provider == "muse" and window.used == nil then presentation.MUSE_WAITING else window_usage(window, now_ms)
+	local state = quota_state(window, now_ms)
+	local freshness = FRESHNESS[state]
 	local children: { Node } = {
 		ui.node("row", { role = "usage-quota-heading" }, {
 			ui.text(ui.span(window_name(window) .. (if selected then " · summary" else ""), "strong")),
-			heat_text(quota_span(usage, presentation.text_style(state)), role),
+			ui.text(quota_text(window, state, now_ms)),
+			ui.badge(freshness[1], freshness[2]),
 		}),
 	}
 	if window.used ~= nil then
 		table.insert(children, ui.meter(window.used / 100, {}))
+	elseif provider == "muse" then
+		table.insert(children, ui.text(ui.span(presentation.MUSE_WAITING, "muted")))
 	end
-	-- Missing reset/timezone metadata is not a countdown. Keep unknown rows
-	-- compact rather than repeating several unavailable lines for each source.
 	if window.resets_at_ms ~= nil then
 		local resets_at_ms = window.resets_at_ms :: number
 		table.insert(children, ui.text(ui.span("Resets: " .. os.date("%A %d %b at %H:%M %Z", math.floor(resets_at_ms / 1000)), "muted")))
 		table.insert(children, ui.text(ui.span(presentation.countdown(resets_at_ms, now_ms), "muted")))
 	elseif window.reset_label ~= nil then
-		table.insert(children, ui.text(ui.span(window.reset_label, "muted")))
+		local label = safe_label((window.reset_label:gsub("(%d):(%d)", "%1∶%2")))
+		if label ~= nil then table.insert(children, ui.text(ui.span(label:gsub("∶", ":"), "muted"))) end
 	end
 	local observed = if window.observed_at_ms > 0 then "Observed " .. presentation.elapsed(now_ms - window.observed_at_ms) .. " ago" else "Not yet observed"
-	if window.reset_calendar ~= nil and window.reset_calendar.timezone ~= nil then
-		observed ..= " · Source timezone: " .. window.reset_calendar.timezone
-	end
+	local timezone = if window.reset_calendar ~= nil then timezone_label(window.reset_calendar.timezone) else nil
+	if timezone ~= nil then observed ..= " · Source timezone: " .. timezone end
 	table.insert(children, ui.text(ui.span(observed, "muted")))
 	local reason = window.unavailable_reason or window.last_known_reason
 	if reason ~= nil then
-		table.insert(children, ui.text(reason_span(reason, "Unavailable: ")))
+		table.insert(children, ui.text(reason_span(reason, nil)))
 	end
 	return ui.node("col", { role = "usage-quota", gap = "xs" }, children)
 end
 
-local function account_hovercard(account: Account, now_ms: number): Node
-	local value = presentation.account_projection(account, now_ms)
-	local details: { Node } = {
-		ui.node("row", { role = "usage-account-heading" }, {
-			ui.node("icon", { name = value.icon }),
-			ui.text(ui.span((account.provider_label or title_key(account.provider)) .. " · " .. account.account_label, "strong")),
-			heat_text(quota_span(value.text, value.style), value.heat),
-		}),
-		ui.text(ui.span("Source: " .. (USAGE_SOURCES[account.usage_source] or account.usage_source)
-			.. (if account.plan ~= nil then " · " .. account.plan else ""), "muted")),
-	}
-	if account.also_configured ~= nil and #account.also_configured > 0 then
-		local labels: { string } = {}
-		for _, other in account.also_configured do table.insert(labels, other.account_label) end
-		table.insert(details, ui.text(ui.span("Also configured as: " .. table.concat(labels, ", "), "muted")))
+local function account_detail(account: Account, now_ms: number, label: string, key: string?, wide: boolean?): Node
+	local summary = presentation.account_window(account)
+	local details: { Node } = {}
+	local source = USAGE_SOURCES[account.usage_source]
+	if source ~= nil then table.insert(details, ui.text(ui.span("Source: " .. source, "muted"))) end
+	local aliases: { string } = {}
+	for _, other in account.also_configured or {} do
+		local alias = safe_label(other.account_label)
+		if alias ~= nil then table.insert(aliases, alias) end
+	end
+	if #aliases > 0 then
+		table.insert(details, ui.text(ui.span("Also configured as: " .. table.concat(aliases, ", "), "muted")))
 	end
 	if account.credit_balance ~= nil then
 		table.insert(details, ui.text(ui.span("Last reported balance: " .. tostring(account.credit_balance) .. " credits remaining", "muted")))
 	end
-	if #account.windows == 0 then
-		table.insert(details, ui.text(ui.span(if account.provider == "muse" then presentation.MUSE_WAITING else "Not measured yet", "muted")))
-	else
-		for _, window in account.windows do
-			table.insert(details, window_detail_node(window, now_ms, window == value.window, account.provider))
-		end
+	for _, window in account.windows do
+		table.insert(details, window_detail_node(window, now_ms, window == summary, account.provider))
 	end
-	return ui.node("col", { role = "usage-account-card", gap = "xs" }, details)
+	if key ~= nil then
+		table.insert(details, ui.node("row", { wrap = true, gap = "sm" }, {
+			ui.button("Open account pop-out", { variant = "quiet", min = BUTTON_MIN, actions = { click = "open_account=" .. key } }),
+			ui.button("Back", { variant = "quiet", min = BUTTON_MIN, actions = { click = "close_account" } }),
+		}))
+	end
+	return ui.card(label, details, { role = "usage-account-card", key = "usage-detail",
+		basis = if wide then 0.37 else 1, grow = 1, icon = presentation.icons[account.provider] or "gauge" })
 end
 
 local function controls(): Node
 	return ui.node("row", { role = "usage-controls" }, {
 		ui.text(ui.span("USAGE", "strong")),
-		ui.button("Refresh", { busy = refresh.requesting, actions = { click = "refresh" }, title = "Request fresh headless provider reads" }),
+		ui.button("Refresh", { min = BUTTON_MIN, busy = refresh.requesting, actions = { click = "refresh" }, title = "Request fresh headless provider reads" }),
 		ui.text(ui.link("Configure", "usage://config")),
 	})
 end
 
-local function compact_view(mode: string): Node
-	local bottom = mode == "bottom"
-	local children: { Node } = { controls() }
-	if not bottom then table.insert(children, ui.text(ui.span(refresh:text(), "muted"))) end
-	if model == nil then
-		table.insert(children, ui.text(if loading then "Loading accounts…" else "No readings yet"))
-	else
-		local now_ms = wall_now()
-		local summary = presentation.summary(model, now_ms)
-		if bottom then
-			local progress = if refresh.requesting or refresh.problem ~= nil or (refresh.progress ~= nil and refresh.progress.state == "running") then refresh:text() .. " · " else ""
-			children[1] = ui.node("row", { role = "usage-bottom-toolbar" }, {
-				controls(),
-				ui.text(ui.span(progress .. summary.header .. " · OMP uses underlying subscriptions", "muted")),
-			})
-		else
-			table.insert(children, ui.text(ui.span(summary.header, "muted")))
-		end
-		local rows: { Node } = {}
-		for _, account in summary.accounts do
-			local value = presentation.account_projection(account, now_ms)
-			local reasons, seen = {}, {}
-			for _, window in account.windows do
-				local reason = window.unavailable_reason or window.last_known_reason
-				if reason ~= nil and not seen[reason] then
-					seen[reason] = true
-					if #reasons > 0 then table.insert(reasons, ui.span(" · ", "muted")) end
-					table.insert(reasons, reason_span(reason))
-				end
-			end
-			local label = (account.provider_label or title_key(account.provider)) .. " · " .. account.account_label
-			local link = ui.link(label, "usage://account/" .. view_layout.encode(account.id), "strong")
-			local quota = quota_span(value.text, value.style)
-			local countdown = presentation.compact_countdown(value, now_ms)
-			local usage_node = heat_text(if countdown ~= nil then { quota, ui.span(" · " .. countdown, "muted") } else quota, value.heat)
-			if bottom then
-				table.insert(rows, ui.node("row", { key = account.id, role = "usage-compact-account", gap = "xs" }, {
-					ui.node("icon", { name = value.icon }),
-					ui.text(link),
-					usage_node,
-				}))
-			else
-				table.insert(rows, ui.node("col", { key = account.id, role = "usage-compact-account", gap = "xs" }, {
-					ui.node("row", { role = "usage-account-heading", gap = "xs" }, {
-						ui.node("icon", { name = value.icon }),
-						ui.text(link),
-					}),
-					usage_node,
-					ui.text(if #reasons > 0 then reasons else ui.span("", "muted")),
-				}))
-			end
-		end
-		table.insert(children, ui.node(if bottom then "row" else "col", { role = "usage-compact-list", gap = "xs" }, rows))
-		if #rows == 0 then
-			local empty = no_accounts_text()
-			if empty ~= nil then table.insert(children, ui.text(ui.span(empty, "muted"))) end
-		end
-		if not bottom then table.insert(children, ui.text(ui.span("OMP uses underlying subscriptions; no separate allowance.", "muted"))) end
+local function summary_text(summary: any): string
+	if problem == nil then return summary.header end
+	local measured = 0
+	for _, account in summary.accounts do
+		local window = presentation.account_window(account)
+		if window ~= nil and window.used ~= nil then measured += 1 end
 	end
-	append_problems(children)
-	return ui.node("col", { role = "usage-" .. mode .. "-root", gap = "xs" }, children)
+	return tostring(summary.total_count) .. " accounts · 0 current · " .. tostring(measured)
+		.. " last-known · " .. tostring(summary.total_count - measured) .. " unavailable"
 end
 
-local function details_view(selected: string?): Node
-	if model == nil then
-		local children: { Node } = { ui.text(if loading then "USAGE loading" else "No usage readings yet.") }
-		append_problems(children)
-		return ui.col(children)
-	end
-	local now_ms = wall_now()
-	local summary = presentation.summary(model, now_ms)
-	local ordered = summary.accounts
-	local children: { Node } = {}
-	if selected == nil then
-		table.insert(children, controls())
-		table.insert(children, ui.text(ui.span(refresh:text(), "muted")))
-		table.insert(children, ui.text(ui.span(summary.header, "muted")))
-	end
-	if selected == nil and summary.current_count == 0 and #ordered > 0 then
-		table.insert(children, ui.text(ui.span("No current measured quota. Unmeasured is not zero; last-known readings stay labelled.", "muted")))
-	end
-	append_problems(children)
-	local found = false
-	for _, account in ordered do
-		if selected == nil or selected_label(account, selected) ~= nil then
-			found = true
-			table.insert(children, account_hovercard(account, now_ms))
+local function bottom_view(): Node
+	local children: { Node } = { controls() }
+	if model ~= nil then
+		local now_ms = wall_now()
+		local summary = presentation.summary(model, now_ms)
+		local progress = if refresh.requesting or refresh.problem ~= nil or (refresh.progress ~= nil and refresh.progress.state == "running")
+			then refresh_text() .. " · " else ""
+		children[1] = ui.node("row", { role = "usage-bottom-toolbar" }, {
+			controls(),
+			ui.text(ui.span(progress .. summary_text(summary) .. " · OMP uses underlying subscriptions", "muted")),
+		})
+		local rows: { Node } = {}
+		for index, account in summary.accounts do
+			local window = presentation.account_window(account)
+			local state = quota_state(window, now_ms)
+			local badge = FRESHNESS[state]
+			local key = row_key(account.id)
+			local text = quota_text(window, state, now_ms)
+			local countdown = if window ~= nil and window.used ~= nil and window.resets_at_ms ~= nil and state ~= "reset_passed"
+				then presentation.countdown(window.resets_at_ms, now_ms, true) else nil
+			if countdown ~= nil then table.insert(text, ui.span(" · " .. countdown, "muted")) end
+			table.insert(rows, ui.node("row", { key = key, role = "usage-compact-account", gap = "xs" }, {
+				ui.button(account_label(account, account.account_label, index), {
+					variant = "quiet", size = "sm", min = BUTTON_MIN, icon = presentation.icons[account.provider] or "gauge",
+					actions = { click = "open_account=" .. key },
+				}),
+				ui.text(text),
+				ui.badge(badge[1], badge[2]),
+			}))
 		end
+		table.insert(children, ui.node("row", { role = "usage-compact-list", gap = "xs" }, rows))
 	end
-	if selected ~= nil and not found and answered then
-		table.insert(children, ui.text(if #(model.roster_conflicts or {}) > 0 then
-			"This account cannot be resolved while its saved lists conflict." else "This account is no longer defined in SPAWN."))
-	end
-	if #ordered == 0 then
+	if model == nil or #model.accounts == 0 then
 		local empty = no_accounts_text()
 		if empty ~= nil then table.insert(children, ui.text(ui.span(empty, "muted"))) end
 	end
-	if selected == nil and model.consumers ~= nil and #model.consumers > 0 then
-		local consumers: { Node } = { ui.text(ui.span("OMP · subscription users (not quotas)", "strong")) }
-		for _, consumer in model.consumers do
-			table.insert(consumers, ui.text(ui.span(presentation.consumer_text(consumer), "muted")))
+	append_problems(children)
+	return ui.node("col", { role = "usage-bottom-root", gap = "xs" }, children)
+end
+
+local function accounts_view(state: BlockState, cols: number?): Node
+	local children: { Node } = { controls(), ui.text(ui.span(refresh_text(), "muted")) }
+	local now_ms = wall_now()
+	local rows = {}
+	local detail: Node? = nil
+	local wide = cols ~= nil and cols >= SIDE_BY_SIDE_COLS
+	local summary = if model ~= nil then presentation.summary(model, now_ms) else nil
+	if summary ~= nil and #summary.accounts > 0 then
+		table.insert(children, ui.text(ui.span(summary_text(summary), "muted")))
+		for index, account in summary.accounts do
+			local window = presentation.account_window(account)
+			local quota_status = quota_state(window, now_ms)
+			local freshness = FRESHNESS[quota_status]
+			local key = row_key(account.id)
+			local label = account_label(account, account.account_label, index)
+			table.insert(rows, { id = key, cells = {
+				account = { text = label, icon = presentation.icons[account.provider] or "gauge" },
+				quota = { text = quota_text(window, quota_status, now_ms) },
+				freshness = { badge = { text = freshness[1], tone = freshness[2] } },
+			} })
+			if state.selected == key then detail = account_detail(account, now_ms, label, key, wide) end
 		end
-		table.insert(children, ui.node("col", { role = "usage-consumers", gap = "xs" }, consumers))
+	end
+	append_problems(children)
+	if #rows > 0 then
+		local grid = ui.node("table", {
+			key = ACCOUNT_TABLE, role = "usage-account-table", basis = if wide and detail ~= nil then 0.58 else 1,
+			grow = 1, cols = ACCOUNT_COLUMNS, rows = rows, selectable = true,
+			selected = if detail ~= nil then state.selected else nil,
+		})
+		if wide then
+			local content = { grid }
+			if detail ~= nil then table.insert(content, detail) end
+			table.insert(children, ui.node("row", { key = "usage-table-and-detail", gap = "md", align = "start" }, content))
+		else
+			table.insert(children, grid)
+			if detail ~= nil then table.insert(children, detail) end
+		end
+	else
+		local empty = no_accounts_text()
+		if empty ~= nil then table.insert(children, ui.text(ui.span(empty, "muted"))) end
+		if loading and model == nil then
+			table.insert(children, ui.node("skeleton", { key = ACCOUNT_TABLE, basis = 1, shape = "rows", rows = 4 }))
+		end
+	end
+	if model ~= nil and #(model.consumers or {}) > 0 then
+		local consumers: { Node } = {}
+		for index, consumer in model.consumers do
+			local label = safe_label(consumer.label) or "OMP " .. tostring(index)
+			local accounts: { string } = {}
+			for _, name in consumer.account_labels or {} do
+				local safe_name = safe_label(name)
+				if safe_name ~= nil then table.insert(accounts, safe_name) end
+			end
+			table.insert(consumers, ui.text(ui.span(label .. (if #accounts > 0 then " · " .. table.concat(accounts, ", ") else ""), "muted")))
+		end
+		table.insert(children, ui.section("OMP · uses underlying subscriptions", consumers))
+	end
+	return ui.node("col", { role = "usage-details-root", gap = "sm" }, children)
+end
+
+local function detail_view(selected: string?): Node
+	local children: { Node } = {}
+	append_problems(children)
+	local found = false
+	for index, account in presentation.ordered_accounts(if model ~= nil then model.accounts else {}) do
+		local label = selected_label(account, selected)
+		if label ~= nil then
+			table.insert(children, account_detail(account, wall_now(), account_label(account, label, index), nil))
+			found = true
+			break
+		end
+	end
+	if not found then
+		if answered then
+			table.insert(children, ui.text(if model ~= nil and #(model.roster_conflicts or {}) > 0 then
+				"This account cannot be resolved while its saved lists conflict." else "This account is no longer defined in SPAWN."))
+		elseif loading then
+			table.insert(children, ui.text("Loading usage…"))
+		end
 	end
 	return ui.node("col", { role = "usage-details-root", gap = "sm" }, children)
 end
@@ -448,39 +541,39 @@ local function config_view(state: BlockState): Node
 	local children: { Node } = {
 		ui.node("row", { role = "usage-config-heading" }, {
 			ui.text(ui.span("USAGE Configuration", "strong")),
-			ui.button("", { icon = "x", title = "Close configuration", aria = "Close configuration", size = "sm", actions = { click = "close_config" } }),
+			ui.button("", { icon = "x", title = "Close configuration", aria = "Close configuration", min = BUTTON_MIN, actions = { click = "close_config" } }),
 		}),
 		ui.node("row", { role = "usage-config-options" }, { ui.text("Layout:"), ui.text(ui.link("Narrow", "usage://layout/narrow")), ui.text(ui.link("Wide", "usage://layout/wide")), ui.text(ui.link("Bottom", "usage://layout/bottom")) }),
 		ui.text(if refresh.saving then "Saving refresh interval…" elseif interval == nil then "Loading refresh interval…" elseif interval == 0 then "Refresh: Manual only" else "Refresh: every " .. tostring(interval) .. " seconds"),
 		ui.node("row", { role = "usage-config-options" }, { ui.text(ui.link("Manual", "usage://interval/0")), ui.text(ui.link("1 min", "usage://interval/60")), ui.text(ui.link("5 min", "usage://interval/300")), ui.text(ui.link("15 min", "usage://interval/900")), ui.text(ui.link("Custom…", "usage://interval/custom")) }),
 		ui.text(ui.span("Refresh schedule is shared with the source. Layout choice is saved here.", "muted")),
-		ui.text(ui.span(refresh:text(), "muted")),
-		ui.button("Refresh now", { busy = refresh.requesting, actions = { click = "refresh" } }),
+		ui.text(ui.span(refresh_text(), "muted")),
+		ui.button("Refresh now", { min = BUTTON_MIN, busy = refresh.requesting, actions = { click = "refresh" } }),
 	}
 	if channel_status.state == "held" then
-		table.insert(children, ui.text(ui.span("ORCH+ usage connection is held: " .. tostring(channel_status.code)
-			.. ". Usage permissions and provider sessions were not changed.", "warning")))
+		table.insert(children, ui.text(ui.span("ORCH+ usage connection unavailable.", "warning")))
 	end
 	local hold = platform_hold_node()
 	if hold ~= nil then table.insert(children, 2, hold) end
 	if refresh.progress ~= nil then
 		for _, failure in refresh.progress.failures or {} do
-			table.insert(children, ui.text(ui.span((failure.account or "Source") .. ": " .. reason_text(failure.code), "muted")))
+			table.insert(children, ui.text(ui.span(receipt_label(failure.account) .. " · " .. reason_text(failure.code), "muted")))
 		end
 	end
 	append_problems(children)
-	if refresh.preference_problem ~= nil then table.insert(children, ui.text(ui.span(refresh.preference_problem, "error"))) end
+	if refresh.preference_problem ~= nil then table.insert(children, ui.text(ui.span(if refresh.preference_problem == "Enter whole seconds from 60 to 86400, or choose Manual." then refresh.preference_problem else "Refresh schedule could not be saved or read. Try again.", "error"))) end
 	if state.problem ~= nil then table.insert(children, ui.text(ui.span(state.problem, "error"))) end
 	table.insert(children, status_settings.view(state.status))
 	if state.setup ~= nil then table.insert(children, host_setup.view(state.setup)) end
 	return ui.node("col", { role = "usage-config-root", gap = "sm" }, children)
 end
 
-local function main_view(state: BlockState): Node
+local function main_view(state: BlockState, cols: number?): Node
 	local hold = platform_hold_node()
 	if hold ~= nil then return hold end
-	if state.mode == "narrow" or state.mode == "bottom" then return compact_view(state.mode) end
-	return details_view(state.account)
+	if state.mode == "bottom" then return bottom_view() end
+	if state.kind == "account" then return detail_view(state.account) end
+	return accounts_view(state, cols)
 end
 
 local fetch: () -> ()
@@ -563,11 +656,13 @@ fetch = function()
 	for _, block in blocks do
 		if block.state.kind == "config" then refresh:read_preferences(); break end
 	end
-	aggregate:refresh(function(ok, err)
+	aggregate:refresh(function(ok, _err)
 		if unloaded then return end
 		loading = false
 		answered = ok
-		problem = if ok then nil else (if err ~= nil then err.message else "USAGE unavailable; last readings retained.")
+		problem = if ok then nil
+			elseif #aggregate:project(wall_now()).accounts > 0 then "USAGE display unavailable. Last readings retained."
+			else "USAGE display unavailable."
 		if ok and aggregate.diagnostics ~= nil then
 			if aggregate.diagnostics.role == "member" then collector.stop()
 			elseif aggregate.diagnostics.role == "hub" or aggregate.diagnostics.role == "standalone" then
@@ -580,18 +675,64 @@ fetch = function()
 	end)
 end
 
-local function on_key(key: Key): boolean?
-	if key.ctrl or key.alt or key.meta then
-		return false
+local function account_for_key(key: any): Account?
+	if type(key) ~= "string" or #key ~= 64 then return nil end
+	for _, account in if model ~= nil then model.accounts else {} do
+		if row_key(account.id) == key then return account end
 	end
-	if key.name ~= "r" and key.text ~= "r" then
-		return false
+	return nil
+end
+
+local function select_account(state: BlockState, key: string?, cx: BlockCx)
+	if state.selected == key then return end
+	state.selected = key
+	cx:save()
+	cx:render()
+end
+
+local function on_key(state: BlockState, key: Key, cx: BlockCx): boolean?
+	if key.ctrl or key.alt or key.meta then return false end
+	if key.name == "r" or key.text == "r" then refresh:refresh(); return true end
+	if state.kind ~= "accounts" or state.mode == "bottom" or model == nil or tern.runtime.os ~= "linux" then return false end
+	if key.name == "escape" and state.selected ~= nil then
+		select_account(state, nil, cx)
+		return true
 	end
-	refresh:refresh()
+	if key.name ~= "enter" and key.name ~= "up" and key.name ~= "down" then return false end
+	local ordered = presentation.ordered_accounts(model.accounts)
+	if #ordered == 0 then return false end
+	local index = 0
+	for row, account in ordered do
+		if row_key(account.id) == state.selected then index = row; break end
+	end
+	local offset = if key.name == "up" then -1 elseif key.name == "down" then 1 else 0
+	local next_index = math.clamp(index + offset, 1, #ordered)
+	select_account(state, row_key(ordered[next_index].id), cx)
 	return true
 end
 
 local function on_event(event: UiEvent, state: BlockState, cx: BlockCx)
+	if state.kind == "accounts" and tern.runtime.os == "linux" then
+		local table_event = event.id == ACCOUNT_TABLE or event.id == "main." .. ACCOUNT_TABLE
+			or event.id == "main.usage-table-and-detail." .. ACCOUNT_TABLE
+		local row_select = (event.ev == "select" or event.ev == "activate") and table_event
+		if state.mode ~= "bottom" and row_select then
+			local account = account_for_key(event.item)
+			if account ~= nil then select_account(state, event.item, cx) end
+			return
+		end
+		if event.ev == "action" and event.act == "close_account" and state.mode ~= "bottom" then
+			select_account(state, nil, cx)
+			return
+		end
+		if event.ev == "action" and event.act == "open_account" then
+			local account = account_for_key(event.value)
+			if account ~= nil and (state.mode == "bottom" or state.selected == event.value) then
+				cx:open("usage://account/" .. view_layout.encode(account.id), { window = event.window })
+			end
+			return
+		end
+	end
 	if event.ev == "change" and state.kind == "config" then
 		-- A status-bar control: the window owns the choice and revalidates it against its roster.
 		local url = status_settings.link_for_event(event, view_layout.encode)
@@ -618,7 +759,8 @@ local function on_event(event: UiEvent, state: BlockState, cx: BlockCx)
 	elseif event.act == "interval" and type(event.value) == "string" then
 		local seconds = tonumber(event.value)
 		if seconds ~= nil then state.problem = nil; refresh:set_interval(seconds) end
-	elseif event.act == "config_error" or event.act == "pip_error" then state.problem = tostring(event.value)
+	elseif event.act == "config_error" then state.problem = "Enter whole seconds from 60 to 86400."
+	elseif event.act == "pip_error" then state.problem = "Pop-out unavailable. Account detail is open in this split."
 	end
 	cx:render()
 end
@@ -629,12 +771,16 @@ local function definition(kind: string): BlockDef<BlockState>
 		init = function(cx: BlockCx, args: { string }, saved: any): BlockState
 			local mode = if args[1] == "wide" or args[1] == "bottom" then args[1] else "narrow"
 			local account = if kind == "account" then args[1] else nil
+			local selected = nil
 			if type(saved) == "table" then
 				if saved.mode == "narrow" or saved.mode == "wide" or saved.mode == "bottom" then mode = saved.mode end
 				if kind == "account" and type(saved.account) == "string" then account = saved.account end
+				if kind == "accounts" and type(saved.selected) == "string" and saved.selected:match("^%x+$") and #saved.selected == 64 then
+					selected = saved.selected
+				end
 			end
 			if kind ~= "accounts" then mode = kind end
-			local state: BlockState = { kind = kind, mode = mode, account = account, setup = if kind == "config" then host_setup.new() else nil }
+			local state: BlockState = { kind = kind, mode = mode, account = account, selected = selected, setup = if kind == "config" then host_setup.new() else nil }
 			blocks[cx.pane] = { cx = cx, state = state }
 			if kind == "config" then
 				refresh:read_preferences()
@@ -648,22 +794,28 @@ local function definition(kind: string): BlockDef<BlockState>
 		title = function(state: BlockState): string?
 			if kind == "config" then return "USAGE Configuration" end
 			if kind == "account" then
-				for _, account in (if model ~= nil then model.accounts else {}) do
+				for index, account in presentation.ordered_accounts(if model ~= nil then model.accounts else {}) do
 					local label = selected_label(account, state.account)
-					if label ~= nil then return "USAGE · " .. (account.provider_label or title_key(account.provider)) .. " · " .. label end
+					if label ~= nil then return "USAGE · " .. account_label(account, label, index) end
 				end
 				return "USAGE Account"
 			end
 			return "USAGE"
 		end,
-		view = function(state: BlockState, _cx: BlockCx): BlockView
-			local main = if kind == "config" then config_view(state) else main_view(state)
-			if kind ~= "config" and state.problem ~= nil then main = ui.col({ ui.text(ui.span(state.problem, "error")), main }) end
+		view = function(state: BlockState, cx: BlockCx): BlockView
+			local main = if kind == "config" then config_view(state) else main_view(state, cx.cols)
+			if kind ~= "config" and state.problem ~= nil then
+				main.c = main.c or {}
+				table.insert(main.c, 1, ui.text(ui.span(state.problem, "error")))
+			end
 			return { main = main, dock = nil }
 		end,
-		key = function(_state: BlockState, key: Key, _cx: BlockCx): boolean? return on_key(key) end,
+		key = on_key,
+		resize = function(state: BlockState, _cols: number, _rows: number, cx: BlockCx)
+			if state.kind == "accounts" and state.mode ~= "bottom" then cx:render() end
+		end,
 		event = function(state: BlockState, event: UiEvent, cx: BlockCx) on_event(event, state, cx) end,
-		save = function(state: BlockState): any return { mode = state.mode, account = state.account } end,
+		save = function(state: BlockState): any return { mode = state.mode, account = state.account, selected = state.selected } end,
 	}
 end
 
