@@ -68,10 +68,22 @@ for _, extension in ipairs({ ".cmd", ".bat", ".CMD" }) do
 	end
 end
 
-local function host_url(value: any, workspace: string?, cwd: string?): string
-	return projects.work_on_url(workspace or "alpha", cwd or "/glitch", {
-		agent = ":host", label = "WORK host agent", delivery = "host", command = tern.json.encode(value),
-	})
+local function work_url(request: any): string
+	return "tern://work?request=" .. request.token
+end
+
+local function request_fixture(value: any, workspace: string?, cwd: string?): any
+	return { v = 1, token = "work-aabb-1", workspace = workspace or "alpha", cwd = cwd or "/glitch", agent = value }
+end
+
+local function request_surface(request: any): any
+	if request == nil then return nil end
+	return {
+		surface = { role = "plugin.tern-work.panel" },
+		main = { id = "main.work-on-request", k = "text", p = {
+			role = "work.launch.request", hidden = true, spans = { { t = tern.json.encode(request) } },
+		} },
+	}
 end
 
 local function spawn_record(id: string, fields: any?): any
@@ -90,14 +102,6 @@ local function spawn_snapshot(): any
 	}
 end
 
-local function snapshot_tree(snapshot: any): any
-	if snapshot == nil then return {} end
-	return {
-		surface = { role = "plugin.spawn.spawner" },
-		main = { id = "main.spawn-state", k = "text", p = { spans = { { t = "SPAWN_STATE_V2 " .. tern.json.encode(snapshot) } } } },
-	}
-end
-
 local function spawn_url(id: string, delivery: string, revision: number?): string
 	return projects.work_on_url("alpha", "/glitch", {
 		agent = id, label = id, delivery = delivery,
@@ -108,8 +112,8 @@ end
 local function new_window(name: string, panel_tab: number?): any
 	local window = {
 		name = name, splits = {}, agents = {}, copies = {}, toasts = {}, runs = {}, focuses = {}, next_pane = 100,
-		exit_created = false, spawn_snapshot = spawn_snapshot(), config_snapshots = {}, surface_reads = 0,
-		dispatch_available = true, current_revision = 7,
+		exit_created = false, spawn_snapshot = spawn_snapshot(), surface_reads = 0, timers = {},
+		request_carrier = {},
 		handlers = {}, commands = {}, file_buttons = {}, panels = 0, prompts = {}, closed = {},
 	}
 	local panes = {
@@ -125,7 +129,7 @@ local function new_window(name: string, panel_tab: number?): any
 		command = function(def: any) window.commands[def.id] = def end,
 		files = { button = function(def: any) table.insert(window.file_buttons, def) end },
 		chrome = { status = function(fn: any) window.status = fn end },
-		timer = function() error("WORK must not poll or delay prompt delivery") end,
+		timer = function(_ms: number, callback: any) table.insert(window.timers, callback) end,
 	}
 	local cx: any = { session = {}, layout = {}, agents = {} }
 	function cx.session:pane(id: number): any return panes[id] end
@@ -138,10 +142,18 @@ local function new_window(name: string, panel_tab: number?): any
 	function cx.session:tab_of(id: number): number? return if panes[id] ~= nil then panes[id].tab else nil end
 	function cx.session:focused(): number return 12 end
 	function cx.session:block_types(): { any } return { { kind = "spawn.spawner" } } end
-	function cx.session:surface(pane: number, _options: any): any
+	function cx.session:surface(pane: number, options: any): any
 		window.surface_reads += 1
-		assert(panes[pane] ~= nil and panes[pane].block == "spawn.spawner", "snapshot comes from a live SPAWN Config pane")
-		return snapshot_tree(window.config_snapshots[pane] or window.spawn_snapshot)
+		assert(panes[pane] ~= nil and panes[pane].block == "tern-work.panel", "record comes from the clicked WORK pane")
+		assert(options.root == "main.work-on-request", "read only the launch record")
+		return request_surface(window.request_carrier.record)
+	end
+	function cx.session:event(pane: number, event: any)
+		assert(pane == 11 and event.id == "main.work-on-request", "claim goes to the clicked pane and launch record")
+		local current = window.request_carrier.record
+		if current == nil or current.token ~= event.value or window.hold_claim then return end
+		if event.act == "work-claim" and current.owner == nil then current.owner = event.owner end
+		if event.act == "work-result" and current.owner == event.owner then window.request_carrier.record = nil end
 	end
 	function cx.layout:focus(pane: number)
 		assert(panes[pane] ~= nil, "focus target exists")
@@ -210,8 +222,25 @@ local function follow(window: any, url: string, pane: number?): any
 	return window.route({ url = url, pane = pane, mods = {} }, window.cx)
 end
 
+local function timers(window: any)
+	local ticks = 0
+	while #window.timers > 0 do
+		ticks += 1
+		assert(ticks <= 50, "WORK claim receipt wait stays bounded")
+		table.remove(window.timers, 1)(window.cx)
+	end
+end
+
+local function launch(window: any, value: any): any
+	local request = request_fixture(value)
+	window.request_carrier.record = request
+	local decision = follow(window, work_url(request), 11)
+	timers(window)
+	return decision
+end
+
 local first, second = new_window("first"), new_window("second")
-local decision = follow(first, host_url(agent("acp", "linux", { "tern", "acp" })), 11)
+local decision = launch(first, agent("acp", "linux", { "tern", "acp" }))
 check(decision.handled == true, "WORK route handled in clicking window")
 check(#first.agents == 1 and #first.splits == 0, "ACP uses native agent start exactly once")
 check(first.agents[1].options.prompt == "/work-on alpha", "ACP prompt uses native ready queue")
@@ -222,7 +251,7 @@ check(#first.copies == 0 and #second.copies == 0 and #second.agents == 0 and #se
 check(#first.runs == 0, "ACP never types into a terminal")
 
 first, second = new_window("cli-first"), new_window("cli-second")
-follow(first, host_url(agent("cli", "linux", { "claude", "--label", "two words" })), 11)
+launch(first, agent("cli", "linux", { "claude", "--label", "two words" }))
 check(#first.splits == 1 and #first.agents == 0, "CLI uses a terminal split, not ACP")
 check(first.splits[1].launch.command == "claude --label 'two words'", "CLI command uses host argv")
 check(first.splits[1].launch.cwd == "/glitch", "CLI also starts at the Glitch root")
@@ -231,30 +260,35 @@ check(#second.copies == 0 and #second.splits == 0, "CLI fallback does not broadc
 check(#first.runs == 0, "CLI fallback never types or presses Enter")
 
 first = new_window("windows-cli")
-follow(first, host_url(agent("cli", "windows", windows_argv)), 11)
+launch(first, agent("cli", "windows", windows_argv))
 check(#first.splits == 1 and #first.copies == 1, "Windows CLI launches on host command and copies locally")
 
 first, second = new_window("foreign"), new_window("foreign-other")
-follow(first, host_url(agent("cli", "linux", { "claude" })), 12)
-check(#first.splits == 0 and #first.agents == 0 and #first.copies == 0, "crafted foreign-pane link refused")
+local request = request_fixture(agent("cli", "linux", { "claude" }))
+first.request_carrier.record = request
+follow(first, work_url(request), 12)
+check(#first.splits == 0 and #first.agents == 0 and #first.copies == 0 and first.surface_reads == 0, "crafted foreign-pane link refused")
 check(first.toasts[#first.toasts].level == "error", "foreign origin has visible refusal")
 
 first = new_window("duplicate")
-follow(first, host_url(agent("cli", "linux", { "claude" })) .. "&cwd=%2Fevil", 11)
-check(#first.splits == 0 and #first.copies == 0, "duplicate crafted query fields refused")
+first.request_carrier.record = request
+follow(first, work_url(request) .. "&cwd=%2Fevil", 11)
+check(#first.splits == 0 and #first.copies == 0 and first.surface_reads == 0, "token links reject extra query fields")
 
 first = new_window("bad-agent")
-local malformed = projects.work_on_url("alpha", "/glitch", {
-	agent = ":host", label = "host", delivery = "host", command = "{",
-})
-follow(first, malformed, 11)
+launch(first, agent("cli", "linux", {}))
 check(#first.splits == 0 and #first.agents == 0, "invalid structured host agent refused")
 
 first = new_window("exited")
 first.exit_created = true
-follow(first, host_url(agent("cli", "linux", { "claude" })), 11)
+launch(first, agent("cli", "linux", { "claude" }))
 check(#first.splits == 1 and #first.copies == 0, "exited pane is rechecked before clipboard write")
 check(first.toasts[#first.toasts].level == "error", "exited pane fallback is honest")
+
+first = new_window("no-receipt")
+first.hold_claim = true
+launch(first, agent("cli", "linux", { "claude" }))
+check(#first.splits == 0 and #first.copies == 0 and first.toasts[#first.toasts].level == "error", "missing claim receipt times out without launch")
 
 local function spawn_hold(window: any, name: string)
 	check(#window.splits == 0 and #window.agents == 0 and #window.copies == 0 and #window.runs == 0, name .. " has no launch or clipboard effect")
@@ -330,7 +364,7 @@ end
 function projects_stub.load_selection(current: any): any return projects.selection(current, nil) end
 function projects_stub.selection(current: any, selected: any): any return projects.selection(current, selected) end
 function projects_stub.save_selection() end
-projects_stub.work_on_url = projects.work_on_url
+projects_stub.find = projects.find
 local registry_roots: { [string]: boolean } = { ["/fresh/glitch"] = true }
 function projects_stub.registry_ok(root: string): (boolean, string?)
 	if registry_roots[root] then return true, nil end
@@ -346,11 +380,15 @@ function spawn_stub.load(): any
 		},
 	}
 end
+local expired_claims = {}
 local panel_tern = {
 	ui = tern.ui,
 	json = tern.json,
 	plugin = { data = "/work-data", dir = "/native/plugins/tern-work" },
 	runtime = { os = "linux" },
+	timer = function(ms: number, callback: any)
+		if ms == 1 then callback() else table.insert(expired_claims, callback) end
+	end,
 	fs = {
 		exists = function(target: string): boolean return files[target] ~= nil end,
 		read = function(target: string, maximum: number): string
@@ -378,44 +416,133 @@ setfenv(panel_chunk, setmetatable({
 	end,
 }, { __index = environment }))
 local panel = panel_chunk()
-local block_cx = { pane = 11, frames = {} }
+local block_cx = { pane = 11, cols = 70, frames = {} }
 function block_cx:frame(ops: any) table.insert(self.frames, ops) end
+function block_cx:render() end
 local state = panel.init(block_cx, {}, nil)
-local function workspace_keys(): string
-	local keys = {}
+local function workspace_view(): any
+	local found = { hrefs = {}, keys = {} }
 	walk(panel.view(state, block_cx).main, function(node: any)
-		if type(node.p) == "table" and type(node.p.key) == "string" and string.match(node.p.key, "^workspace:") ~= nil then table.insert(keys, node.p.key) end
+		if node.k == "table" and node.p.key == "workspace-table" then found.table = node.p end
+		if node.k == "card" and node.p.key == "workspace-detail" then found.detail = node.p end
+		if node.k == "row" and node.p.key == "workspace-picker" then found.side_by_side = true end
+		if type(node.p) == "table" and node.p.key == "work-on-request" then found.record = node.p end
+		if type(node.href) == "string" then table.insert(found.hrefs, node.href) end
 	end)
-	table.sort(keys)
-	return table.concat(keys, ",")
+	for _, row in ipairs(found.table.rows) do table.insert(found.keys, row.id) end
+	table.sort(found.keys)
+	return found
 end
-local before = workspace_keys()
-state.catalog.items = { state.catalog.items[2], state.catalog.items[1] }
-check(workspace_keys() == before and before == "workspace:alpha,workspace:zeta", "workspace row keys survive reorder")
-state.catalog.items = { state.catalog.items[2] }
-check(string.find(workspace_keys(), "workspace:zeta", 1, true) == nil, "workspace key follows identity through removal")
 
-local launch_keys, launch_hrefs = {}, {}
+local old_view = workspace_view()
+check(old_view.table.selectable and old_view.detail == nil and #old_view.hrefs == 0, "native selection precedes Work On")
+local table_id = "main.workspace-table"
+panel.event(state, { ev = "select", id = table_id, item = "zeta" }, block_cx)
+local selected = workspace_view()
+check(selected.detail ~= nil and selected.table.selected == "zeta" and #selected.hrefs == 1, "pointer selection opens one selected detail and one Work On")
+catalog.items = { catalog.items[2], catalog.items[1] }
+action(panel, state, "refresh", block_cx)
+local refreshed = workspace_view()
+check(table.concat(refreshed.keys, ",") == "alpha,zeta" and refreshed.table.selected == "zeta", "stable workspace selection survives native refresh and reorder")
+block_cx.cols = 150
+check(workspace_view().side_by_side == true, "wide WORK places the table and detail side by side")
+block_cx.cols = 70
+check(workspace_view().side_by_side ~= true, "compact WORK places detail below the table")
+
+catalog.root = "/fixture-private-root"
+catalog.agent = agent("cli", "linux", { "claude", "--fixture-private-argument" })
+action(panel, state, "refresh", block_cx)
+panel.event(state, { ev = "activate", id = table_id, item = "alpha" }, block_cx)
+local current = workspace_view()
+local link = current.hrefs[1]
+check(#current.hrefs == 1 and link:match("^tern://work%?request=work%-[a-f0-9]+%-%d+$") ~= nil, "activate shares the selection path and exposes only an opaque launch token")
+local record = tern.json.decode(current.record.spans[1].t)
+local visible = {}
 walk(panel.view(state, block_cx).main, function(node: any)
-	if type(node.p) == "table" and type(node.p.key) == "string" and (string.match(node.p.key, "^agent:") ~= nil or string.match(node.p.key, "^spawn%-agent:") ~= nil) then launch_keys[node.p.key] = true end
-	if type(node.href) == "string" then table.insert(launch_hrefs, node.href) end
+	if type(node.p) == "table" and node.p.hidden ~= true then table.insert(visible, tern.json.encode(node.p)) end
 end)
-check(launch_keys["agent:configured"] == true, "the configured Work On launcher is drawn")
-local launcher_count, held_text = 0, false
-for key in pairs(launch_keys) do
-	launcher_count += 1
-	check(string.match(key, "^spawn%-agent:") == nil, "held SPAWN agents draw no launcher row: " .. key)
+local visible_text = table.concat(visible)
+check(current.record.hidden == true and record.cwd == "/fixture-private-root" and record.agent.argv[2] == "--fixture-private-argument"
+	and not visible_text:find("fixture-private-", 1, true), "synthetic root and argv travel only in the hidden launch record")
+
+-- Exercise the real panel handlers and route against one shared surface. A
+-- second click or a second window cannot turn the same selection into two launches.
+first, second = new_window("connected-first"), new_window("connected-second")
+for _, clicking_window in ipairs({ first, second }) do
+	function clicking_window.cx.session:surface(pane: number, options: any): any
+		assert(pane == 11 and options.root == "main.work-on-request")
+		return request_surface(state.request)
+	end
+	function clicking_window.cx.session:event(pane: number, event: any)
+		assert(pane == 11)
+		panel.event(state, event, block_cx)
+	end
 end
-check(launcher_count == 1, "a workspace card shows exactly one launcher, Work On")
-walk(panel.view(state, block_cx).main, function(node: any)
-	if type(node.p) == "table" and node.p.role == "work.spawn-hold" then held_text = true end
-	if type(node.t) == "string" and string.find(node.t, "Launch held", 1, true) ~= nil then held_text = true end
-end)
-check(not held_text, "no held SPAWN row or Launch held text is drawn")
-check(#launch_hrefs >= 1 and string.find(launch_hrefs[1], "cwd=%2Fglitch%2F", 1, true) ~= nil, "launch links retain the Glitch root cwd")
-for _, href in ipairs(launch_hrefs) do
-	if string.find(href, "tern://work", 1, true) == 1 then check(string.find(href, "workspaces", 1, true) == nil, "workspace path never becomes launch cwd") end
+follow(first, selected.hrefs[1], 11)
+check(#first.splits == 0 and #first.timers == 0, "refresh and reselection invalidate the previous token")
+follow(first, link, 11)
+follow(first, link, 11)
+follow(second, link, 11)
+timers(second)
+timers(first)
+follow(first, link, 11)
+check(#first.splits == 1 and #first.copies == 1 and #second.splits == 0 and #second.copies == 0, "one shared request launches once in the claiming window")
+workspace_view()
+action(panel, state, "prepare-launch", block_cx)
+local refreshed_link = workspace_view().hrefs[1]
+check(refreshed_link ~= link, "another launch requires explicit preparation and a new token")
+follow(first, refreshed_link, 11)
+for _, expire in ipairs(expired_claims) do expire() end
+timers(first)
+check(#first.splits == 1 and state.launch_outcome == "unknown", "an abandoned claim expires with no late launch")
+catalog.items = { catalog.items[1] }
+workspace_view()
+action(panel, state, "refresh", block_cx)
+check(workspace_view().detail == nil and workspace_view().table.selected == "zeta", "removing the selected record closes its detail")
+catalog.items = {
+	{ id = "alpha", name = "alpha", kind = "coding", path = "/glitch/workspaces/alpha" },
+	{ id = "zeta", name = "zeta", kind = "coding", path = "/glitch/workspaces/zeta" },
+}
+catalog.root = "/glitch/"
+catalog.agent = { kind = "acp", argv = { "tern", "acp" } }
+workspace_view()
+action(panel, state, "refresh", block_cx)
+
+local small_catalog = catalog.items
+catalog.items = {}
+for index = 1, 36 do
+	local id = string.format("fixture-%02d", index)
+	table.insert(catalog.items, { id = id, name = id, kind = "coding" })
 end
+action(panel, state, "refresh", block_cx)
+local first_page = workspace_view()
+panel.key(state, { name = "down" }, block_cx)
+local keyed_picker = workspace_view()
+panel.key(state, { name = "enter" }, block_cx)
+check(keyed_picker.table.selected == "fixture-02" and keyed_picker.detail == nil
+	and workspace_view().table.selected == "fixture-02" and workspace_view().detail ~= nil,
+	"arrow keys highlight workspaces without opening detail until Enter")
+action(panel, state, "workspace-next", block_cx)
+workspace_view()
+action(panel, state, "workspace-next", block_cx)
+local last_page = workspace_view()
+panel.event(state, { ev = "select", id = table_id, item = "fixture-36" }, block_cx)
+local final_detail = workspace_view()
+check(#first_page.keys == 12 and first_page.keys[1] == "fixture-01"
+	and #last_page.keys == 12 and last_page.keys[12] == "fixture-36"
+	and final_detail.table.selected == "fixture-36" and final_detail.detail ~= nil and #final_detail.hrefs == 1,
+	"compact WORK keeps the last workspace reachable with one detail and one Work On")
+block_cx.cols = 150
+local wide_catalog = workspace_view()
+block_cx.cols = 70
+workspace_view()
+action(panel, state, "refresh", block_cx)
+local compact_restored = workspace_view()
+check(#wide_catalog.keys == 36 and wide_catalog.table.selected == "fixture-36"
+	and compact_restored.keys[12] == "fixture-36" and compact_restored.table.selected == "fixture-36",
+	"resize and refresh keep the selected workspace and the compact page")
+catalog.items = small_catalog
+action(panel, state, "refresh", block_cx)
 
 panel.view(state, block_cx)
 action(panel, state, "setup-open", block_cx)
@@ -532,6 +659,49 @@ check(saved.agent.kind == "cli" and #saved.agent.argv == 3
 	and saved.agent.argv[1] == "/opt/custom agent" and saved.agent.argv[2] == "--profile" and saved.agent.argv[3] == "private",
 	"registry failure cannot replace the configured agent with Setup defaults")
 
+open_config({
+	glitch_root = "/fixture-private-root",
+	agent = { kind = "cli", argv = { "/fixture-private-executable", "--fixture-private-option" } },
+})
+local masked_setup = tern.json.encode(panel.view(state, block_cx).main)
+check(not masked_setup:find("fixture-private-", 1, true) and masked_setup:find("Saved value", 1, true) ~= nil,
+	"opening Setup masks all stored root and argv values")
+panel.event(state, { ev = "edit", id = "main.setup-arg-1", from = 0, to = 0, text = "ignored", cursor = 7, len = 0 }, block_cx)
+check(state.setup.args[1].text == "/fixture-private-executable", "a forged edit cannot change a masked saved value")
+for token, entry in pairs(state.actions) do
+	if entry.kind == "setup-replace-arg" and entry.payload == 1 then
+		panel.event(state, { ev = "action", act = "setup-replace-arg=" .. token }, block_cx)
+		break
+	end
+end
+panel.event(state, { ev = "edit", id = "main.setup-arg-1", from = 0, to = 0, text = "agent", cursor = 5, len = 0 }, block_cx)
+panel.view(state, block_cx)
+action(panel, state, "setup-save", block_cx)
+saved = tern.json.decode(files[path])
+check(saved.glitch_root == "/fixture-private-root" and saved.agent.argv[1] == "agent" and saved.agent.argv[2] == "--fixture-private-option",
+	"explicit replacement saves only the chosen value and preserves masked bytes and positions")
+panel.view(state, block_cx)
+action(panel, state, "setup-open", block_cx)
+panel.view(state, block_cx)
+for token, entry in pairs(state.actions) do
+	if entry.kind == "setup-replace-arg" and entry.payload == 2 then
+		panel.event(state, { ev = "action", act = "setup-replace-arg=" .. token }, block_cx)
+		break
+	end
+end
+panel.view(state, block_cx)
+protected_text, protected_writes = files[path], writes
+action(panel, state, "setup-save", block_cx)
+check(files[path] == protected_text and writes == protected_writes and state.setup.hold ~= nil,
+	"an unfinished replacement cannot erase a saved option")
+panel.event(state, { ev = "edit", id = "main.setup-arg-2", from = 0, to = 0, text = "x", cursor = 1, len = 0 }, block_cx)
+panel.event(state, { ev = "edit", id = "main.setup-arg-2", from = 0, to = 1, text = "", cursor = 0, len = 1 }, block_cx)
+panel.view(state, block_cx)
+action(panel, state, "setup-save", block_cx)
+saved = tern.json.decode(files[path])
+check(writes == protected_writes + 1 and #saved.agent.argv == 2 and saved.agent.argv[2] == "",
+	"explicitly editing a replacement to empty preserves its argv position")
+
 local literal_arguments = { "agent", "null", 'quoted "null"', "backslash\\", '\\\"null' }
 open_config({ glitch_root = "/null/glitch/", agent = { kind = "cli", argv = literal_arguments } })
 protected_writes = writes
@@ -574,7 +744,7 @@ check(has(calm, "Choose a Glitch folder and an agent below, then select Save Set
 action(panel, state, "setup-save", block_cx)
 local failed = setup_encoded()
 check(state.setup ~= nil and state.setup.hold ~= nil and has(failed, "Enter the absolute Glitch folder on this host in Glitch root."), "SKILLS-193 item 2: failed save keeps its error")
-check(has(failed, "setup_required: Glitch folder not configured") and not has(failed, "Choose a Glitch folder and an agent below"), "SKILLS-193 item 2: after an attempted save the red notice returns and the calm line goes")
+check(has(failed, "WORK configuration needs attention") and not has(failed, path) and not has(failed, "Choose a Glitch folder and an agent below"), "SKILLS-193 item 2: attempted save displays a safe configuration notice")
 reopen_fresh()
 state.notice = "setup_required: Glitch folder not configured."
 action(panel, state, "refresh", block_cx)
@@ -608,7 +778,7 @@ local placeholder = nil
 walk(panel.view(state, block_cx).main, function(node: any)
 	if type(node.p) == "table" and type(node.p.key) == "string" and string.match(node.p.key, "setup%-root$") ~= nil then placeholder = node.p.placeholder end
 end)
-check(placeholder == "Your Glitch folder, e.g. /opt/glitch or C:\\Users\\you\\Glitch", "SKILLS-193 item 5: root placeholder is exact: " .. tostring(placeholder))
+check(placeholder == "Absolute path to your Glitch folder", "root placeholder describes the path without machine examples")
 
 -- item 6: intro line and removed recovery line
 reopen_fresh()
