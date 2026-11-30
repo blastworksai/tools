@@ -64,34 +64,48 @@ def _writable_terminal(uid):
     return check
 
 
+def _comm(proc, pid):
+    try:
+        with open(os.path.join(proc, str(pid), 'comm'), 'rb') as stream:
+            return stream.read(256).decode('ascii', 'replace').strip()
+    except OSError:
+        return None
+
+
 def find_terminal(pid=None, *, proc='/proc', uid=None, devcheck=None):
-    """The outermost terminal device this account may write, on fds 0 to 2 of this process or an ancestor. None if none
-    (or no /proc). Outermost, not first: an agent that runs each command in a terminal of its own (Antigravity, measured
-    30 Nov 2026: commands on pts/17, the agent itself on its pane's pts/26) puts that private terminal first, and a title
-    written there reaches the agent, never Tern. The pane's terminal is the last one this account owns on the way up."""
-    found = None
+    """The pane's terminal: a terminal device this account may write, on fds 0 to 2 of this process or an ancestor.
+    Below a process named tern it is the OUTERMOST such terminal under Tern; with no tern above, the first one, as
+    before. None if none (or no /proc).
+    Outermost under Tern, not first: an agent that runs each command in a terminal of its own (Antigravity, measured
+    30 Nov 2026: commands on pts/17, the agent itself on its pane's pts/26) puts that private terminal first, and a
+    title written there reaches the agent, never Tern. The walk stops at Tern, so a terminal Tern itself was started
+    from is never chosen."""
+    first = below_tern = None
     try:
         pid = os.getpid() if pid is None else pid
         devcheck = _writable_terminal(os.getuid() if uid is None else uid) if devcheck is None else devcheck
         seen = set()
         for _ in range(MAX_HOPS):
             if type(pid) is not int or pid < 1 or pid in seen:
-                return found
+                return first
             seen.add(pid)
+            if _comm(proc, pid) == 'tern':
+                return below_tern
             for fd in (0, 1, 2):
                 try:
                     path = os.readlink(os.path.join(proc, str(pid), 'fd', str(fd)))
                 except OSError:
                     continue
                 if devcheck(path):
-                    found = path
+                    first = first or path
+                    below_tern = path
                     break
             if pid == 1:
-                return found
+                return first
             pid = _parent(proc, pid)
     except Exception:
-        return found
-    return found
+        return first
+    return first
 
 
 def ancestor_named(name, pid=None, *, proc='/proc'):

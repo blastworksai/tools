@@ -105,7 +105,8 @@ On every failure the helper returns the live link, as link mode does, and never 
 Pane mode is the default when the helper finds a terminal among its ancestors and either `TERN_PANE` is set or an ancestor process is named `tern`.
 With no terminal among its ancestors, it is also the default when the account lookup below finds at least one candidate in Tern.
 That test only picks a default; the plugin's claim is the proof.
-The terminal written is the outermost one this account may write on the way up, not the first: an agent that runs each command in a terminal of its own (Antigravity, measured 30 Nov 2026) puts that private terminal first, and a title written there never reaches Tern.
+Below a process named `tern`, the terminal written is the outermost one this account may write on the way up to Tern, not the first: an agent that runs each command in a terminal of its own (Antigravity, measured 30 Nov 2026) puts that private terminal first, and a title written there never reaches Tern.
+The walk stops at Tern, so a terminal Tern itself was started from is never chosen; with no `tern` above, the first writable terminal is used, as before.
 An explicit `browser_mode` or `--browser` always wins.
 
 ## Focus rule
