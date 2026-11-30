@@ -308,16 +308,22 @@ function view.draw(ui, plan, source, errorText, updated, sync, selectedCheckpoin
     local overview = { ui.span(progress(plan), "muted") }
     if currentCheckpointId then table.insert(overview, ui.span(" · Phase " .. checkpointLabels[currentCheckpointId], "muted")) end
     local selected = if checkpointLabels[selectedCheckpointId] then selectedCheckpointId else currentCheckpointId or plan.checkpoints[1].id
-    return main({
+    local children = {
         ui.text({ ui.span(view.displayTitle(plan, sourcePath), "title") }),
         ui.text(overview),
-        ui.node(if wide then "row" else "col", { key = "plan-body", gap = "sm", align = "start" }, {
-            ui.node("checklist", {
-                key = "checkpoints", mode = "full", phases = phases, basis = if wide then 0.65 else nil,
-            }),
-            checkpointDetail(ui, plan, checkpointLabels, selected, sourcePath, wide),
-        }),
-    }, ui.col(sourceInfo))
+    }
+    local checklist = ui.node("checklist", {
+        key = "checkpoints", mode = "full", phases = phases, basis = if wide then 0.65 else nil,
+    })
+    local detail = checkpointDetail(ui, plan, checkpointLabels, selected, sourcePath, wide)
+    if wide then
+        table.insert(children, ui.node("row", { key = "plan-body", gap = "sm", align = "start" }, { checklist, detail }))
+    else
+        -- Full-width checklist phases can wrap. Let the main column measure them before it places the detail.
+        table.insert(children, checklist)
+        table.insert(children, detail)
+    end
+    return main(children, ui.col(sourceInfo))
 end
 
 return view

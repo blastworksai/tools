@@ -48,7 +48,7 @@ return {
     {"current blocked checkpoint remains visible",function()
         local plan={title="Task",current="cp1",checkpoints={{id="cp1",text="Review",state="blocked",reason="Owner approval required"}}}
         local card=view.draw(ui,plan,"Local",nil,"now")
-        local checklist=card.main.children[3].children[1]
+        local checklist=card.main.children[3]
         local item=checklist.props.phases[1].items[1]
         assert(item.text=="Current · Review")
         assert(item.status=="blocked")
@@ -97,7 +97,7 @@ return {
     end},
     {"hierarchy keeps ownership: tasks and items sit under their checkpoint's group, current and reasons show",function()
         local card=view.draw(ui,detailed(),"Local",nil,"now")
-        local groups=card.main.children[3].children[1].props.phases
+        local groups=card.main.children[3].props.phases
         assert(#groups==3 and groups[2].title=="UI")
         local items=groups[2].items
         assert(#items==4 and items[1].id=="ui" and items[2].id=="impl" and items[3].id=="impl-file")
@@ -108,7 +108,7 @@ return {
     end},
     {"the plan uses a native heading and keeps its safe source label in the dock",function()
         local card=view.draw(ui,detailed(),"Garden team: /private/fixtures/plan.md",nil,"2026-04-10 10:20:30 UTC")
-        assert(card.main.children[1].text[1].style=="title" and card.main.children[3].children[1].kind=="checklist")
+        assert(card.main.children[1].text[1].style=="title" and card.main.children[3].kind=="checklist")
         assert(card.dock.children[1].text[1].text=="Source · Garden team")
         assert(card.dock.children[2].text[1].text=="Last read 2026-04-10 10:20:30 UTC")
         local unlabeled=view.draw(ui,detailed(),"Local: /private/fixtures/plan.md",nil,nil)
@@ -121,11 +121,12 @@ return {
             p.checkpoints[3].state="blocked"
             p.checkpoints[3].reason="Waiting on "..private
         end)
-        local compact=view.draw(ui,plan,"Local: "..private,nil,nil,nil,"ship",false).main.children[3]
+        local compact=view.draw(ui,plan,"Local: "..private,nil,nil,nil,"ship",false).main.children
         local wide=view.draw(ui,plan,"Local: "..private,nil,nil,nil,"ship",true).main.children[3]
-        assert(compact.kind=="col" and wide.kind=="row", "detail stacks at compact width and sits beside the checklist when wide")
-        for _,body in { compact, wide } do
-            local checklist,detail=body.children[1],body.children[2]
+        assert(compact[3].kind=="checklist" and compact[4].kind=="card" and wide.kind=="row",
+            "compact uses the main column for checklist height and wide keeps the detail beside it")
+        for _,body in { { compact[3], compact[4] }, wide.children } do
+            local checklist,detail=body[1],body[2]
             assert(checklist.props.key=="checkpoints" and detail.props.key=="checkpoint-detail" and detail.head=="Checkpoint")
             local reason,picker=detail.children[2],detail.children[3]
             local active=picker.children[3]
@@ -136,10 +137,10 @@ return {
     {"checkpoint detail falls back to the current item's parent, then the first checkpoint",function()
         local plan=detailed(function(p) p.current="impl-wait" end)
         local stale=view.draw(ui,plan,"Local",nil,nil,nil,"missing",false)
-        assert(stale.main.children[3].children[2].head=="UI")
+        assert(stale.main.children[4].head=="UI")
         plan.current=nil
         local first=view.draw(ui,plan,"Local",nil,nil)
-        assert(first.main.children[3].children[2].head=="Model")
+        assert(first.main.children[4].head=="Model")
     end},
     {"rename and reorder update rows in place: same ids, no stale or duplicate rows",function()
         local _,before=rows(view.draw(ui,detailed(),"L",nil,"t"))
