@@ -65,14 +65,18 @@ def _writable_terminal(uid):
 
 
 def find_terminal(pid=None, *, proc='/proc', uid=None, devcheck=None):
-    """The first terminal device this account may write, on fds 0 to 2 of this process or an ancestor. None if none (or no /proc)."""
+    """The outermost terminal device this account may write, on fds 0 to 2 of this process or an ancestor. None if none
+    (or no /proc). Outermost, not first: an agent that runs each command in a terminal of its own (Antigravity, measured
+    30 Nov 2026: commands on pts/17, the agent itself on its pane's pts/26) puts that private terminal first, and a title
+    written there reaches the agent, never Tern. The pane's terminal is the last one this account owns on the way up."""
+    found = None
     try:
         pid = os.getpid() if pid is None else pid
         devcheck = _writable_terminal(os.getuid() if uid is None else uid) if devcheck is None else devcheck
         seen = set()
         for _ in range(MAX_HOPS):
             if type(pid) is not int or pid < 1 or pid in seen:
-                return None
+                return found
             seen.add(pid)
             for fd in (0, 1, 2):
                 try:
@@ -80,13 +84,14 @@ def find_terminal(pid=None, *, proc='/proc', uid=None, devcheck=None):
                 except OSError:
                     continue
                 if devcheck(path):
-                    return path
+                    found = path
+                    break
             if pid == 1:
-                return None
+                return found
             pid = _parent(proc, pid)
     except Exception:
-        return None
-    return None
+        return found
+    return found
 
 
 def ancestor_named(name, pid=None, *, proc='/proc'):

@@ -391,6 +391,23 @@ class TerminalFinderTests(unittest.TestCase):
         self.proc.joinpath("1", "fd", "0").unlink()
         self.assertIsNone(self.find(5))
 
+    def test_an_agents_private_terminal_gives_way_to_its_panes(self):
+        # Antigravity, measured 30 Nov 2026: each command runs on a terminal of the agent's own (pts/17); the agent
+        # itself sits on its pane's terminal (pts/26, the seat's sudo pty), above that einh's own (pts/3, not ours).
+        # A title written to pts/17 reaches the agent, never Tern, so the outermost terminal this account owns wins.
+        self.process(500, 400, name="python3", fds={0: "/dev/null", 1: "pipe:[3]", 2: "/dev/pts/17"})
+        self.process(400, 300, name="bash", fds={0: "/dev/pts/17", 1: "/dev/pts/17", 2: "/dev/pts/17"})
+        self.process(300, 200, name="agy", fds={0: "/dev/pts/26", 1: "/dev/pts/26", 2: "/dev/pts/26"})
+        self.process(200, 100, name="sudo", fds={0: "/dev/pts/3"})
+        self.process(100, 1, name="bash", fds={0: "/dev/pts/3"})
+        self.process(1, 0)
+        ok = ("/dev/pts/17", "/dev/pts/26")
+        self.assertEqual(self.find(500, ok=ok), "/dev/pts/26")
+        # An agent that runs commands on its pane's own terminal finds that same terminal, as before.
+        self.assertEqual(self.find(300, ok=ok), "/dev/pts/26")
+        # With only the private terminal ours, it is still the one found: never None while a terminal was seen.
+        self.assertEqual(self.find(500, ok=("/dev/pts/17",)), "/dev/pts/17")
+
     def test_ancestor_named(self):
         self.process(300, 200, "bash"); self.process(200, 100, "tern"); self.process(100, 1, "init"); self.process(1, 0, "init")
         self.assertTrue(tern.ancestor_named("tern", 300, proc=str(self.proc)))
