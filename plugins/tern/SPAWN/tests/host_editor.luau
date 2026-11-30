@@ -233,11 +233,53 @@ end
 local function send(value,revision)
  definition.event(state,{ev='change',item=row(revision),value=runtime.json.encode(value)},cx)
 end
+local function find_node(node,matches)
+ if matches(node) then return node end
+ for _,child in ipairs(node.c or node.children or {}) do
+  local found=find_node(child,matches)
+  if found then return found end
+ end
+ return nil
+end
+local function review_card(rendered)
+ local page=rendered.main.children[1]
+ local body=if page.p.key=='spawn-settings-review' then page.c[2] else nil
+ return if body and body.k=='card' and body.p.key=='settings-review' then body else nil
+end
+local function settings_action(operation,reviewTitle)
+ local function matches(act)
+  local alias=act:match('^prefs%-action=(.+)$')
+  return (if alias then state.prefs_actions[alias] else act)==operation
+ end
+ local rendered=definition.view(state,cx)
+ local card=review_card(rendered)
+ if card then
+  if reviewTitle and card.head~=reviewTitle then return nil end
+  local button=find_node(card,function(node)
+   return node.k=='button' and node.p.actions and node.p.actions.click and matches(node.p.actions.click)
+  end)
+  return if button then button.p.actions.click else nil
+ end
+ if reviewTitle then return nil end
+ for _,section in ipairs(assert(settings_node(rendered)).p.sections) do
+  for _,item in ipairs(section.rows) do
+   if item.control.k=='action' and matches(item.control.act) then
+    return item.control.act
+   end
+  end
+ end
+ return nil
+end
+local function press_settings(act)
+ definition.event(state,{ev='action',act=act},cx)
+end
 local original=record('editable')
 original.fresh_executable='/tools/worker';original.fresh_arguments={'--fresh','--task'};original.task_argument_index=3
 original.cwd='/work';original.model='model-old';original.profile='profile-old';original.capacity_binding='account';original.capacity_limit=2
 original.mailbox={permitted_root='/mailboxes',helper_path='/tools/mailbox_target.sh',producer_helper_path='/tools/mailbox_worker.sh',worker_identity='worker',producer={read=true,write=true,hash=true,journal=true,poll=true},capabilities={'report-files-v1','worker-poll-v1','argv-v1'},wake='worker-poll-v1',verified=false,evidence_ref='fixture-unverified'}
 local other=record('other')
+other.provider='Claude';other.command='claude';other.review_required=true;other.review_reason='Review updated launch settings'
+other.account_label='fixture-review-account@example.invalid'
 check(A.edit(state.binding,snapshot().config_revision,'replace-records',{records={original,other}}),'seed two canonical records')
 refresh()
 local baseline=snapshot()
@@ -279,7 +321,7 @@ local forged=clone(baseline.records[1]);forged.mailbox.verified=true;forged.mail
 before=clone(saved);send(forged)
 check(P.equal(before,saved) and state.notice:find('Managed readiness cannot be supplied by JSON',1,true)~=nil,'full-record JSON cannot fabricate managed readiness or its evidence')
 edited=activate()
-edited.fresh_arguments={'--fresh','--task','--literal-profile'};edited.task_argument_index=3
+edited.fresh_arguments={'--fresh','--task','fixture-private-review-argument'};edited.task_argument_index=3
 edited.model='model-new';edited.profile='profile-new';edited.selector_evidence='fixture-only-selector-evidence'
 state.editing.draft=runtime.json.encode(edited)
 check(definition.key(state,{name='enter'},cx),'full-record JSON saves through existing keyboard commit')
@@ -298,20 +340,77 @@ refresh()
 local bypass=clone(changed.records[1]);bypass.review_required=false;bypass.review_reason=nil;bypass.profile='profile-edited-again'
 send(bypass)
 check(snapshot().records[1].review_required==true,'JSON cannot self-approve by clearing review fields')
-definition.event(state,{ev='action',act='approve:editable@'..baseline.config_revision},cx)
-check(snapshot().records[1].review_required==true,'stale approval cannot clear the new review gate')
-definition.event(state,{ev='action',act='approve:editable@'..state.snapshot.config_revision},cx)
-local approved=snapshot()
-check(not approved.records[1].review_required and approved.records[1].review_reason==nil,'existing explicit Approve action clears the review gate')
-check(approved.records[1].mailbox.evidence_ref==edited.mailbox.evidence_ref and P.equal(approved.records[2],baseline.records[2]),'approval preserves existing evidence and other records')
+do
+ local title='Review launch settings'
+ local revision=state.snapshot.config_revision
+ local confirmComplex='approve:editable@'..revision
+ before=clone(saved)
+ press_settings(assert(settings_action('settings-review:editable@'..revision)))
+ local complexView=runtime.json.encode(definition.view(state,cx).main.children[1])
+ check(complexView:find(title,1,true) and not complexView:find(edited.fresh_arguments[3],1,true)
+  and settings_action(confirmComplex,title)==nil,'opaque launch arguments stay masked and block confirmation')
+ definition.event(state,{ev='action',act=confirmComplex},cx)
+ check(P.equal(before,saved),'crafted confirmation cannot approve unreviewable settings')
+ press_settings(assert(settings_action('settings-review-cancel',title)))
+
+ local confirmSimple='approve:other@'..revision
+ local openSimple='settings-review:other@'..revision
+ definition.event(state,{ev='action',act=confirmSimple},cx)
+ check(settings_action(confirmSimple)==nil and P.equal(before,saved),'direct approval leaves a review-required record unchanged')
+ press_settings(assert(settings_action(openSimple)))
+ local confirm=assert(settings_action(confirmSimple,title))
+ local simpleCard=assert(review_card(definition.view(state,cx)))
+ local details=simpleCard.c[1]
+ local facts={}
+ for _,item in ipairs(if details.k=='kv' then details.p.items else {}) do facts[item.k]=item.v end
+ check(facts.Command=='claude' and facts['Launch mode']=='Terminal'
+  and not runtime.json.encode(simpleCard):find(other.account_label,1,true),
+  'private review shows the one saved launch above the buttons and masks the account label')
+ definition.event(state,{ev='action',act=confirmSimple},cx)
+ check(P.equal(before,saved),'open review still requires its rendered confirmation')
+ holdInspection=true
+ press_settings(confirm)
+ local resumeCanceled=assert(deferred,'confirmation must wait for native membership')
+ press_settings(assert(settings_action('settings-review-cancel',title)))
+ holdInspection=false;deferred=nil
+ resumeCanceled({status=0,timed_out=false,stdout=runtime.json.encode(inventory)},nil)
+ press_settings(confirm)
+ check(settings_action(confirmSimple,title)==nil and P.equal(before,saved),'cancel stops the pending write and retires its confirmation')
+
+ press_settings(assert(settings_action(openSimple)))
+ local staleConfirm=assert(settings_action(confirmSimple,title))
+ local retiredAlias=assert(confirm:match('^prefs%-action=(.+)$'))
+ definition.event(state,{ev='action',act='prefs-action',value=retiredAlias},cx)
+ check(P.equal(before,saved),'reopening the same revision does not revive a canceled confirmation through the split action')
+ holdInspection=true
+ press_settings(staleConfirm)
+ check(deferred~=nil,'confirmation waits at the native membership boundary')
+ local nextRecords=clone(snapshot().records)
+ nextRecords[2].account_label='updated-other-label'
+ check(A.edit(state.binding,revision,'replace-records',{records=nextRecords}),'independent writer advances the revision during settings review')
+ before=clone(saved)
+ holdInspection=false;local resume=deferred;deferred=nil
+ resume({status=0,timed_out=false,stdout=runtime.json.encode(inventory)},nil)
+ check(P.equal(before,saved),'confirmation of a stale review cannot write')
+ refresh()
+ revision=state.snapshot.config_revision
+ press_settings(assert(settings_action('settings-review:other@'..revision)))
+ press_settings(assert(settings_action('approve:other@'..revision,title)))
+ local approved=snapshot()
+ nextRecords[2].review_required=nil;nextRecords[2].review_reason=nil
+ local noLaunch=(#approved.attempts==0 and #approved.jobs==0 and #(state.intents or {})==0)
+ check(approved.config_revision==revision+1 and P.equal(approved.records,nextRecords) and noLaunch,
+  'current confirmation clears only the reviewed record gate, preserves mailbox evidence and creates no launch')
+end
 -- A concurrent writer arrives after the UI prepared its complete replacement but
 -- before native membership verification finishes. The real revision fence wins.
+local latest=snapshot()
 local stale=activate();local staleRow=row();stale.profile='must-not-overwrite'
 holdInspection=true
 send(stale)
 check(deferred~=nil,'mutation remains pending at native membership boundary')
-local concurrent=clone(approved.records);concurrent[2].account_label='concurrent-other-label'
-check(A.edit(state.binding,approved.config_revision,'replace-records',{records=concurrent}),'independent writer advances canonical revision')
+local concurrent=clone(latest.records);concurrent[2].account_label='concurrent-other-label'
+check(A.edit(state.binding,latest.config_revision,'replace-records',{records=concurrent}),'independent writer advances canonical revision')
 before=clone(saved);holdInspection=false;local resume=deferred;deferred=nil
 resume({status=0,timed_out=false,stdout=runtime.json.encode(inventory)},nil)
 check(P.equal(before,saved),'stale full-record edit cannot overwrite concurrent records after async verification')
@@ -327,6 +426,11 @@ check(state.import_review~=nil,'ordinary import preview still validates the requ
 local recordsBefore=clone(snapshot().records)
 definition.event(state,{ev='action',act='manual-confirm@'..state.snapshot.config_revision},cx)
 check(P.equal(snapshot().records,recordsBefore) and #snapshot().attempts==0,'import refusal and editor flow preserve roster and start no workers')
+-- The remaining admission and managed-setup cases use an already approved
+-- complex record from the authority. The UI review above left it blocked.
+recordsBefore[1].review_required=nil;recordsBefore[1].review_reason=nil
+check(A.edit(state.binding,snapshot().config_revision,'replace-records',{records=recordsBefore}),'restore the preapproved complex fixture for independent admission and managed setup checks')
+refresh()
 local launch=clone(reserve)
 launch.request_id='editor-proof/2';launch.request_sequence=2;launch.acknowledged_requests={reserve.request_id}
 launch.expected_config_revision=snapshot().config_revision
@@ -436,8 +540,8 @@ state.snapshot.attempts[1]=observedAttempt
 -- Single-agent rows follow saved Config order.
 local roster=clone(snapshot().records)
 local argsy=record('argsy');argsy.provider='kimi';argsy.account_label='Work';argsy.arguments={'--model','x y'};argsy.cwd='/srv'
-local off=record('off');off.enabled=false
-local needs=record('needs');needs.review_required=true;needs.review_reason='Review the new command'
+local off=record('off');off.enabled=false;off.account_label='disabled@example.invalid'
+local needs=record('needs');needs.review_required=true;needs.review_reason='Review the new command';needs.account_label='review@example.invalid'
 table.insert(roster,argsy);table.insert(roster,off);table.insert(roster,needs)
 check(A.edit(state.binding,snapshot().config_revision,'replace-records',{records=roster}),'seed launchable, disabled and needs-review records')
 refresh()
@@ -446,6 +550,26 @@ check(state.page=='spawn','the main SPAWN entry selects single-agent start from 
 local rev=state.snapshot.config_revision
 state.page='spawn'
 do
+local savedSnapshot=state.snapshot
+state.snapshot=nil
+check(#page_nodes('shimmer')==1,'an initial pending Start view still shows loading')
+state.snapshot=clone(savedSnapshot)
+state.snapshot.ready=false
+local failedWithoutError=runtime.json.encode(definition.view(state,cx).main.children[1])
+state.snapshot.error='private-authority-error-sentinel'
+local failedView=definition.view(state,cx).main.children
+local failedText=runtime.json.encode(failedView[1])
+check(failedText:find('Couldn’t load agents',1,true) and failedText:find('Retry',1,true)
+ and failedWithoutError:find('Retry',1,true)
+ and not failedText:find(state.snapshot.error,1,true)
+ and runtime.json.decode(failedView[2].text:sub(16)).error==state.snapshot.error,'a definitive snapshot failure offers a safe Retry and keeps its hidden error')
+state.snapshot.migration={sources={},choices={}}
+local migrationView=definition.view(state,cx).main.children
+local migrationText=runtime.json.encode(migrationView[1])
+check(migrationText:find('Review saved sources before starting an agent.',1,true) and migrationText:find('Retry',1,true)
+ and migrationText:find('Confirm selected migration',1,true) and not migrationText:find(state.snapshot.error,1,true)
+ and P.equal(runtime.json.decode(migrationView[2].text:sub(16)).migration,state.snapshot.migration),'migration keeps its review controls, safe next step, and exact hidden review')
+refresh()
 local rows=start_table().rows
 check(#rows==#roster and start_button()==nil,'the saved roster appears with no Start before selection')
 local available=rows[#rows-2]
@@ -455,9 +579,14 @@ check(available.cells.agent.text:find('Work',1,true) and available.id~='argsy'
  and available.cells.state.badge.text=='Available','ready agent keeps its safe display label and an opaque key')
 check(blocked.cells.state.badge.text=='Blocked' and review.cells.state.badge.text=='Blocked',
  'disabled and review-required records are distinct from available records')
+check(blocked.cells.agent.text~=review.cells.agent.text and not blocked.cells.agent.text:find(off.account_label,1,true)
+ and not review.cells.agent.text:find(needs.account_label,1,true) and not blocked.cells.agent.text:find(off.id,1,true)
+ and not review.cells.agent.text:find(needs.id,1,true) and blocked.cells.agent.text:find('Account [',1,true)
+ and review.cells.agent.text:find('Account [',1,true),'two masked accounts with the same provider have distinct references outside the safe account-name format')
 select_agent(blocked)
 local blockedView=runtime.json.encode(definition.view(state,cx).main.children[1])
-check(start_button().p.disabled and blockedView:find('Disabled in Agent settings.',1,true),'a blocked Start has a safe reason and is disabled')
+check(start_button().p.disabled and blockedView:find('Disabled in Agent settings.',1,true)
+ and blockedView:find(blocked.cells.agent.text,1,true),'a blocked Start keeps its safe row label and reason')
 select_agent(review)
 local reviewView=runtime.json.encode(definition.view(state,cx).main.children[1])
 check(start_button().p.disabled and not reviewView:find(needs.review_reason,1,true),'the review state does not echo the saved reason')
@@ -525,12 +654,16 @@ do
  definition.event(state,{ev='change',item=rid('selconf','json'),value=runtime.json.encode(json_candidate)},cx)
  definition.event(state,{ev='action',act='advanced-close'},cx)
  check(saved_record('selconf').arguments[2]=='opus' and state.notice:find('Remove one',1,true)~=nil,'full-record JSON validates a changed conflict too: '..tostring(state.notice)..tostring(saved_record('selconf').arguments[2]))
- -- approval of a review-required record refuses a conflict
+ -- The review withholds confirmation for a conflicting saved launch contract.
+ -- The editor and import cases test the precise duplicate-flag validation.
  local approve=clone(saved_record('selconf'));approve.review_required=true;approve.review_reason='r'
  local with_review=clone(snapshot().records);for index,item in ipairs(with_review) do if item.id=='selconf' then with_review[index]=approve end end
  check(A.edit(state.binding,snapshot().config_revision,'replace-records',{records=with_review}),'review-required conflict fixture saved');refresh()
- definition.event(state,{ev='action',act='approve:selconf@'..state.snapshot.config_revision},cx)
- check(saved_record('selconf').review_required==true and state.notice:find('Remove one',1,true)~=nil,'Approve refuses a record that carries a duplicate flag: '..tostring(state.notice))
+ local conflictRevision=state.snapshot.config_revision
+ press_settings(assert(settings_action('settings-review:selconf@'..conflictRevision)))
+ check(settings_action('approve:selconf@'..conflictRevision,'Review launch settings')==nil
+  and saved_record('selconf').review_required==true,'settings review cannot confirm a record that carries a duplicate flag')
+ press_settings(assert(settings_action('settings-review-cancel','Review launch settings')))
  -- a backslash path whose two readings name different programs is refused on the host-editor save and approval road
  local mismatch=clone(approve);mismatch.arguments={};mismatch.command='/tmp/codex\\claude.exe'
  local with_mismatch=clone(snapshot().records);for index,item in ipairs(with_mismatch) do if item.id=='selconf' then with_mismatch[index]=mismatch end end
@@ -577,9 +710,27 @@ do
  check(ran~=nil and ran[1]=='grok' and ran[2]=='models' and #ran==2,'List models runs the CLI listing argv and nothing else: '..tostring(ran and table.concat(ran,' ')))
  rows=rows_of('agents')
  local choice=rows[rid('listgrok','model')]
- check(choice.control.k=='choice' and #choice.control.options==3 and choice.control.options[1].value=='' and choice.control.options[2].value=='grok-4.6','listed models become choices after a CLI default entry')
+ check(choice.control.k=='choice' and #choice.control.options==3 and choice.control.options[1].value=='' and choice.control.options[2].value=='grok-4.6'
+  and choice.control.options[2].label=='grok-4.6','listed models keep dotted IDs visible after a CLI default entry')
  definition.event(state,{ev='change',item=rid('listgrok','model'),value='grok-4.5'},cx)
  check(saved_record('listgrok').model=='grok-4.5' and saved_record('listgrok').model_selector==true,'a chosen listed model is saved as a selector')
+ fake.process.run=function(_,_,callback) callback({status=0,timed_out=false,stdout='  * grok-4.6\n  - /private/model-a\n  - folder/model-b\n  - grok\n',stderr=''}) end
+ definition.event(state,{ev='action',act='model-list:listgrok@'..state.snapshot.config_revision},cx)
+ local rendered=settings_node(definition.view(state,cx))
+ local modelControl
+ for _,section in ipairs(rendered.p.sections)do
+  for _,item in ipairs(section.rows)do
+   if state.prefs_items[item.id]==rid('listgrok','model') then modelControl=item end
+  end
+ end
+ local options=modelControl.control.options
+ check(options[6].label=='grok-4.5 (saved)' and options[6].value==modelControl.control.value,
+  'the unlisted current model keeps its saved marker and selection')
+ local modelView=runtime.json.encode(modelControl)
+ check(options[3].label~=options[4].label and options[5].label~='grok' and not modelView:find('private/model-a',1,true)
+  and not modelView:find('folder/model-b',1,true),'path-like models and model IDs matching a stored command get safe aliases')
+ definition.event(state,{ev='change',item=modelControl.id,value=options[4].value},cx)
+ check(saved_record('listgrok').model=='folder/model-b','a masked model choice saves the exact bound ID')
  definition.event(state,{ev='change',item=rid('listgrok','model'),value=''},cx)
  check(saved_record('listgrok').model==nil,'choosing CLI default clears the model')
  -- a failed or empty listing keeps free text and says why

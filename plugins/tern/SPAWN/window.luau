@@ -115,26 +115,14 @@ end
 local function fail(cx: any, message: any)
 	cx:toast("error", "SPAWN", tostring(message))
 end
-local function safe_label(value: any, record: any): string?
-	if type(value) ~= "string" or #value > 48 or not value:match("^[%a%d][%a%d _%-]*$") or value:find(" %-") then return nil end
-	for _, field in ipairs({ "command", "host", "user", "cwd", "key_path", "prompt", "initial_prompt", "model", "effort", "ticket", "token", "session_key", "fresh_executable", "profile", "variant_id", "capacity_binding" }) do
-		if value == record[field] then return nil end
-	end
-	for _, field in ipairs({ "arguments", "fresh_arguments" }) do
-		if type(record[field]) == "table" then
-			for _, arg in ipairs(record[field]) do if value == arg then return nil end end
-		end
-	end
-	return value
-end
 local function label(record: any): string
-	local provider = if ICONS[string.lower(record.provider)] then record.provider else safe_label(record.provider, record) or "Custom"
-	local account = safe_label(record.account_label, record)
-	return if account and account ~= provider then provider .. " — " .. account else provider
+	return (ProviderIcons.agent_label(record))
 end
 local function retained_label(job: any): string
 	if job.backend == "setup-default" then return "Guided setup" end
-	return if ICONS[string.lower(job.provider)] then job.provider else "Saved agent"
+	local provider = if type(job.provider) == "string" and ICONS[string.lower(job.provider)] then job.provider else nil
+	-- A retained job does not carry all the settings needed to check its account label.
+	return (ProviderIcons.agent_label({ id = job.record_id, provider = provider }, "Saved agent"))
 end
 local function launch_feedback(cx: any, target: string, outcome: string, reason: string?)
 	if outcome == "started" then cx:toast("success", "Started " .. target)
@@ -1064,7 +1052,7 @@ local function allocate_ticket(cx: any, origin: any, job: any, attempt: any, rep
 		local styled = pcall(function()
 			local tab = cx.session:tab_of(pane)
 			if tab == nil then error("Returned pane tab is unavailable") end
-			cx.layout:name_tab(tab, if batch then batch.target else label(job))
+			cx.layout:name_tab(tab, if batch then batch.target else retained_label(job))
 			local color = COLORS[string.lower(job.provider)]
 			if color ~= nil then cx.layout:color_tab(tab, color) end
 		end)
@@ -1250,7 +1238,7 @@ open_running = function(cx: any, advanced: boolean?)
 			local track = tracked[attempt.id .. "@" .. origin.authority_id]
 			local record = records[attempt.record_id]
 			if track==nil then
-				table.insert(items,{kind="info",group="Current agents",label=(if record then label(record) else "Saved agent").." · "..attempt.phase,icon=if record then ICONS[string.lower(record.provider)] or "sparkle" else "sparkle",detail="The original conversation is unavailable in this window."})
+				table.insert(items,{kind="info",group="Current agents",label=(if record then label(record) else retained_label(attempt)).." · "..attempt.phase,icon=if record then ICONS[string.lower(record.provider)] or "sparkle" else "sparkle",detail="The original conversation is unavailable in this window."})
 				groups["Current agents"]=true
 				continue
 			end

@@ -1,6 +1,6 @@
 --!strict
--- The one provider -> Tern icon map. The window half registers these as tab icons
--- and the host half draws them on the Start an agent rows; neither keeps its own copy.
+-- The host and window share SPAWN's provider icons and safe account labels.
+local Codec = require("./wire/codec")
 local M = {}
 M.ICONS = {
 	claude = "provider-anthropic",
@@ -16,5 +16,39 @@ M.FALLBACK = "sparkle"
 function M.for_provider(provider: any): string
 	if type(provider) ~= "string" then return M.FALLBACK end
 	return M.ICONS[string.lower(provider)] or M.FALLBACK
+end
+
+local PRIVATE_LABEL_FIELDS = {
+	"command", "executable", "cwd", "root", "host", "user", "key_path", "prompt", "initial_prompt",
+	"model", "effort", "ticket", "token", "session_key", "fresh_executable", "profile", "variant_id", "capacity_binding",
+}
+local PRIVATE_ARGUMENT_FIELDS = { "arguments", "fresh_arguments", "ssh_arguments" }
+function M.is_private_label(value: string, record: any, except: string?): boolean
+	for _, field in ipairs(PRIVATE_LABEL_FIELDS) do
+		if field ~= except and record[field] == value then return true end
+	end
+	for _, field in ipairs(PRIVATE_ARGUMENT_FIELDS) do
+		local arguments = record[field]
+		if type(arguments) == "table" then
+			for _, argument in ipairs(arguments) do if argument == value then return true end end
+		elseif arguments == value then return true end
+	end
+	return false
+end
+
+function M.safe_label(value: any, record: any): string?
+	if type(value) ~= "string" or #value > 48 or not value:match("^[%a%d][%a%d _%-]*$")
+		or value:find(" %-") or M.is_private_label(value, record) then return nil end
+	return value
+end
+
+function M.agent_label(record: any, fallback: string?): (string, string)
+	local provider = if type(record.provider) == "string" and M.ICONS[string.lower(record.provider)]
+		then record.provider else M.safe_label(record.provider, record) or fallback or "Custom"
+	local account = M.safe_label(record.account_label, record)
+	if not account and type(record.id) == "string" and record.id ~= "" then
+		account = "Account [" .. Codec.sha256("SPAWN account:" .. record.id):sub(1, 12) .. "]"
+	end
+	return if account and account ~= provider then provider .. " — " .. account else provider, provider
 end
 return M

@@ -28,24 +28,11 @@ local MAX_INSPECTIONS = 64 -- Active scan plus FIFO waiters, per visible panel.
 local INSPECTION_DEADLINE_MS = 54000
 
 local function text(value) return if type(value)=="string" then value else "" end
-local PRIVATE_LABEL_FIELDS={"command","executable","cwd","root","host","user","key_path","prompt","initial_prompt","model","effort","ticket","token","session_key","fresh_executable","profile","variant_id","capacity_binding"}
-local function safe_label(value,record)
-	if type(value)~="string" or #value>48 or not value:match("^[%a%d][%a%d _%-]*$") or value:find(" %-") then return nil end
-	for _,field in ipairs(PRIVATE_LABEL_FIELDS) do if record[field]==value then return nil end end
-	for _,field in ipairs({"arguments","fresh_arguments","ssh_arguments"}) do
-		if type(record[field])=="table" then for _,argument in ipairs(record[field]) do if argument==value then return nil end end
-		elseif record[field]==value then return nil end
-	end
-	return value
-end
+local safe_label=ProviderIcons.safe_label
+local agent_label=ProviderIcons.agent_label
 local function model_label(value)
 	if type(value)=="string" and safe_label((value:gsub("(%d)%.","%1-")),{}) then return value end
 	return nil
-end
-local function agent_label(record)
-	local provider=if ProviderIcons.ICONS[text(record.provider):lower()] then record.provider else safe_label(record.provider,record) or "Custom"
-	local suffix=safe_label(record.account_label,record)
-	return if suffix and suffix~=provider then provider.." — "..suffix else provider,provider
 end
 local function host_key(discovery)
 	local host=if type(discovery)=="table" and type(discovery.host)=="table" then discovery.host else {}
@@ -437,15 +424,19 @@ tern.on("pane_exited",function(event)
 	local block=live_blocks[event.pane]
 	if block then block.state.closed=true;block.state.inspect_queue={};live_blocks[event.pane]=nil end
 end)
-local function mutate(state,cx,expected,op,data)
+local function mutate(state,cx,expected,op,data,before_write)
 	local binding=state.binding
 	verify(state,cx,function(session,err)
-		if not session then state.notice=err;return end
-		if state.binding~=binding then state.notice="stale-authority: review the refreshed settings and repeat your action";return end
-		if not state.binding or not reload(state) then return end
-		local ok,why=Authority.edit(state.binding,expected,op,data)
-		reload(state);state.notice=if ok then "Saved. No agents were launched." else why
-		state.editing=nil
+		if not session then state.notice=err
+		elseif state.binding~=binding then state.notice="stale-authority: review the refreshed settings and repeat your action"
+		elseif state.binding and reload(state) then
+			if before_write and not before_write(true) then return end
+			local ok,why=Authority.edit(state.binding,expected,op,data)
+			reload(state);state.notice=if ok then "Saved. No agents were launched." else why
+			state.editing=nil
+			return
+		end
+		if before_write then before_write(false) end
 	end)
 end
 local function action(state,name) return name.."@"..tostring(if state.snapshot then state.snapshot.config_revision else -1) end
@@ -555,6 +546,78 @@ end
 local function record_by_id(state,id)
 	for index,record in ipairs(state.config.agents) do if record.id==id then return record,index end end
 	return nil,nil
+end
+local REVIEW_PLACEMENT={tab="New tab",split="Split",replace_if_alone="Replace if alone"}
+local REVIEW_BACKEND={["local-terminal"]="Terminal",["native-agent"]="Native agent",["ssh-command"]="SSH terminal"}
+local REVIEWABLE_FIELDS={
+	id=true,provider=true,account_label=true,enabled=true,placement=true,backend=true,command=true,
+	arguments=true,effort=true,review_required=true,review_reason=true,
+}
+local function reviewable_launch(record)
+	-- Only a bare, exact CLI name is a displayable command. Provider detection alone
+	-- also accepts paths and wrappers, and cannot establish the executable.
+	local cli=Config.record_cli(record)
+	if cli==nil or record.command~=cli or record.provider:lower()~=cli
+		or record.backend~="local-terminal" or REVIEW_PLACEMENT[record.placement]==nil
+		or next(record.arguments)~=nil then return nil end
+	for field,value in pairs(record) do
+		if not REVIEWABLE_FIELDS[field] and not (field=="fresh_native_default" and value==false) then return nil end
+	end
+	if record.effort~=nil and Selectors.effort_error(cli,record.effort) then return nil end
+	local candidate=Authority.clone(record)
+	candidate.review_required=nil;candidate.review_reason=nil
+	local validated=Config.validate_record(candidate)
+	if not validated or not Dispatch.protocol.equal(validated,candidate) or Config.selector_error(validated) then return nil end
+	return validated
+end
+local function settings_review_row(id) return "settings-review:"..id end
+local function clear_settings_review(state,restore_focus)
+	local review=state.settings_review
+	if not review then return end
+	if state.prefs_actions then state.prefs_actions[review.token]=nil end
+	state.settings_review=nil
+	state.focus=if restore_focus then settings_review_row(review.record.id) else nil
+end
+local function settings_review_ready(state)
+	return state.page=="agents" and state.binding and state.snapshot and state.snapshot.ready
+		and not (state.scope_error or state.reload_error or state.queue_error or state.transport_error or observer_migration_error)
+end
+local function settings_review_matches(state,review)
+	return review and settings_review_ready(state) and state.settings_review==review
+		and state.binding==review.binding and state.snapshot.authority_id==review.authority
+		and state.snapshot.config_revision==review.revision
+		and Dispatch.protocol.equal(record_by_id(state,review.record.id),review.record)
+end
+local settings_review_sequence=0
+local function begin_settings_review(state,id,revision)
+	if not settings_review_ready(state) then return end
+	local record=record_by_id(state,id)
+	if not record or not record.review_required then return end
+	clear_settings_review(state,false)
+	settings_review_sequence+=1
+	state.settings_review={
+		record=Authority.clone(record),binding=state.binding,authority=state.snapshot.authority_id,revision=revision,
+		token=string.format("review-%d-%08x-%08x",settings_review_sequence,math.random(0,2147483647),math.random(0,2147483647)),
+	}
+	state.editing=nil;state.focus=nil;state.notice=nil
+end
+local function confirm_settings_review(state,cx,id,revision,token)
+	local review=state.settings_review
+	if not token or not review or review.pending or review.token~=token or review.record.id~=id or review.revision~=revision
+		or not settings_review_matches(state,review) then return end
+	local validated=reviewable_launch(review.record)
+	if not validated then return end
+	local _,index=record_by_id(state,id)
+	local records=Authority.clone(state.config.agents);records[index]=validated
+	review.pending=true
+	state.prefs_actions[token]=nil
+	mutate(state,cx,revision,"replace-records",{records=records},function(verified)
+		if state.settings_review~=review then return false end
+		local current=verified and settings_review_matches(state,review)
+		clear_settings_review(state,false)
+		if verified and not current then state.notice="stale-config: review the refreshed settings and repeat your action" end
+		return current
+	end)
 end
 local function record_row_id(state,id,field) return "agent:"..id..":"..field..":"..tostring(state.snapshot.config_revision) end
 local function parse_record_row(item)
@@ -1060,6 +1123,15 @@ end
 local function can_list_models(state,record,key)
 	return listing_route(state,record,key)~=nil
 end
+local function model_choice_label(value,record,ordinal,saved)
+	-- Display simple IDs and dotted numeric versions. Other spellings can be
+	-- valid selectors without being safe to show, such as a path.
+	local safe=#value<=48 and value:match("^[%a%d][%a%d._%-]*$")
+		and not (value:find("[^%d]%.") or value:find("%.[^%d]") or value:sub(-1)==".")
+		and value~=record.id and not ProviderIcons.is_private_label(value,record,"model")
+	local label=if safe then value else "Model "..tostring(ordinal)
+	return label..(if saved then " (saved)" else "")
+end
 local function model_rows(state,record,id,key)
 	local current=if record.model_selector then text(record.model) else ""
 	local legacy=record.model~=nil and record.model_selector~=true
@@ -1074,8 +1146,13 @@ local function model_rows(state,record,id,key)
 	if listed and #listed>0 then
 		local options={{value="",label="CLI default"}}
 		local seen={}
-		for _,value in ipairs(listed) do seen[value]=true;table.insert(options,{value=value,label=value}) end
-		if current~="" and not seen[current] then table.insert(options,{value=current,label=current.." (saved)"}) end
+		for _,value in ipairs(listed) do
+			seen[value]=true
+			table.insert(options,{value=value,label=model_choice_label(value,record,#options,false)})
+		end
+		if current~="" and not seen[current] then
+			table.insert(options,{value=current,label=model_choice_label(current,record,#options,true)})
+		end
 		table.insert(rows,choice_row(id,"Model",current,options,"Models the CLI itself lists. CLI default adds no model flag. "..legacy_hint))
 	else
 		table.insert(rows,text_row(id,"Model",current,legacy_hint.."Type an exact model id. "..helper.." Do not also type the model flag in Arguments."))
@@ -1135,8 +1212,7 @@ local function record_sections(state)
 			table.insert(rows,text_row(prefix("prompt"),"Approved startup prompt",text(record.prompt),"Delivered once per new Native OMP launch; never on reload. A custom nonempty prompt is preserved."))
 		end
 		if record.review_required then
-			table.insert(rows,static_row("review-reason-"..record.id,"Needs settings review","Approval required","Edit the launch settings, then explicitly approve them."))
-			table.insert(rows,action_row("approve-"..record.id,"Approve reviewed command and settings",action(state,"approve:"..record.id),"Clears the review block only if the full canonical record validates."))
+			table.insert(rows,action_row(settings_review_row(record.id),"Review launch settings",action(state,"settings-review:"..record.id),"Review this agent's saved launch settings before approving."))
 		end
 		table.insert(sections,{id="record-"..record.id,page="agents",title=agent_label(record),rows=rows})
 	end
@@ -1187,6 +1263,7 @@ local function launch_pending(state,id)
 end
 local function roster_failed(state)
 	return state.scope_error or state.reload_error or state.queue_error or state.transport_error or state.presentation_error or observer_migration_error
+		or (state.snapshot and state.snapshot.ready==false)
 end
 local function roster_ready(state)
 	return state.snapshot and state.snapshot.ready and not roster_failed(state)
@@ -1252,6 +1329,43 @@ local function page_nav(state)
 		table.insert(pages,{id=page.id,label=if page.id=="spawn" then "Start" else page.label})
 	end
 	return ui.node("nav",{key="spawn-nav",variant="links",active=state.page,items=pages})
+end
+local function settings_review_page(state,review)
+	state.prefs_keys={};state.prefs_items={};state.prefs_actions={};state.prefs_values={}
+	local record=review.record
+	local label=agent_label({id=record.id,provider=Config.record_cli(record)})
+	local items={
+		{k="Agent",v=label},
+		{k="Launch mode",v=REVIEW_BACKEND[record.backend]},
+	}
+	local buttons={ui.button("Cancel",{key="settings-review-cancel",variant="quiet",min=START_BUTTON_MIN,actions={click="settings-review-cancel"}})}
+	local note
+	if review.pending then
+		note="Checking approval with the execution host."
+	elseif reviewable_launch(record) then
+		table.insert(items,{k="Command",v=record.command})
+		table.insert(items,{k="Arguments",v="None saved"})
+		table.insert(items,{k="Working directory",v="Inherited launch directory"})
+		table.insert(items,{k="Execution account",v="Current account on the execution host"})
+		table.insert(items,{k="Placement",v=REVIEW_PLACEMENT[record.placement]})
+		table.insert(items,{k="Model",v="CLI default"})
+		table.insert(items,{k="Effort",v=record.effort or "CLI default"})
+		note="Account details are masked. The command uses PATH. Saving approval starts no agent."
+		state.prefs_actions[review.token]=action(state,"approve:"..record.id)
+		table.insert(buttons,ui.button("Confirm approval",{key="settings-review-confirm",variant="primary",min=START_BUTTON_MIN,
+			actions={click="prefs-action="..review.token}}))
+	else
+		note="Approval blocked. A required launch detail cannot be shown safely. Edit the launch settings before reviewing again."
+	end
+	local body={
+		ui.node("kv",{key="settings-review-facts",items=items}),
+		ui.text(note),
+		ui.node("row",{key="settings-review-actions",gap="sm",wrap=true},buttons),
+	}
+	return ui.node("col",{key="spawn-settings-review",gap="sm"},{
+		page_nav(state),
+		ui.card("Review launch settings",body,{key="settings-review",basis=1}),
+	})
 end
 local function spawn_page(state,cx)
 	local rows=if roster_ready(state) then roster_rows(state) else nil
@@ -1478,7 +1592,7 @@ local function runtime_sections(state)
 		local target=if a.phase=="Exited" or a.phase=="Failed" or not a.unresolved then history else live
 		local phase=if state.scope_error and a.unresolved then "Unknown (last observed "..a.phase..")" else a.phase
 		local record=record_by_id(state,a.record_id)
-		local label=if record then agent_label(record) else "Agent no longer configured"
+		local label=if record then agent_label(record) else agent_label({id=a.record_id},"Agent no longer configured")
 		local detail=phase
 		if state.advanced then
 			detail..=" · "..a.mode
@@ -1534,6 +1648,7 @@ local function runtime_sections(state)
 	return {{id="running",page="runtime",title="SPAWN launches",rows=live},{id="history",page="runtime",title="Failed/exited history",rows=history},{id="other",page="runtime",title="Other Tern sessions",rows=other},{id="transport",page="runtime",title="Transport review",rows=transport}}
 end
 local function request_page_context(state,entry)
+	clear_settings_review(state,false)
 	state.page_only=true;state.page_entry=entry;state.page=entry.page;state.native_window=entry.native_window
 	state.page_context_active=nil
 	state.page_context_request={entry=entry,nonce=string.format("page-%d-%08x-%08x",os.time(),math.random(1,2147483647),math.random(1,2147483647))}
@@ -1590,7 +1705,6 @@ local function prefs_view(state,sections,lead)
 						local raw=option.value
 						local value_key=alias("choice",raw,values)
 						option.value=value_key
-						if field=="model" then option.label=safe_label(option.label,{}) or "Configured model" end
 						if control.value==raw then control.value=value_key end
 					end
 				end
@@ -1624,16 +1738,20 @@ local function view(state,cx)
 	local failure=observer_migration_error or state.reload_error or state.queue_error or state.transport_error
 	if failure then snapshot.ready=false;snapshot.error=failure end
 	local lead="Choose an agent, start a conversation, or manage its settings."
+	local migration=state.snapshot and state.snapshot.migration
 	if state.notice==SETUP_RESULT_NOTICE and not (state.snapshot and setup_active(state)) then state.notice=nil end
 	if snapshot.error and (state.scope_error or state.reload_error or state.queue_error or state.transport_error or observer_migration_error) then
 		lead..=" Couldn’t load agents. Retry with Refresh."
+	elseif migration then
+		lead="Review saved sources before starting an agent."
 	else
 		local notice=public_notice(state)
 		if notice then lead..=" "..notice end
 	end
 	local sections={}
-	if state.snapshot then
-		if state.snapshot.migration then sections=review_sections(state)
+	if state.settings_review and not settings_review_matches(state,state.settings_review) then clear_settings_review(state,false) end
+	if not state.settings_review and state.snapshot then
+		if migration then sections=review_sections(state)
 		elseif state.page=="managed" then sections=managed_sections(state)
 		elseif state.page=="setup" then sections=setup_sections(state)
 		elseif state.page=="spawn" then sections={}
@@ -1643,10 +1761,12 @@ local function view(state,cx)
 	if not state.binding and state.page_only then
 		table.insert(sections,{id="managed-page-entry",page=state.page,title="Prepare agents for ORCH+",rows={static_row("managed-page-context","Connecting to SPAWN",if state.page_context_request then "Waiting" else "Setup required","Refresh to reopen SPAWN on this execution machine.")}})
 	end
-	table.insert(sections,{id="refresh",page=state.page,title="Options",rows={
-		action_row("refresh","Refresh","refresh","Reload saved settings and current agents."),
-		action_row("advanced",if state.advanced then "Close Advanced" else "Advanced",if state.advanced then "advanced-close" else "advanced-open","Additional settings and manual recovery.\nNot required for Guided setup."),
-	}})
+	if not state.settings_review then
+		table.insert(sections,{id="refresh",page=state.page,title="Options",rows={
+			action_row("refresh",if migration then "Retry" else "Refresh","refresh","Reload saved settings and current agents."),
+			action_row("advanced",if state.advanced then "Close Advanced" else "Advanced",if state.advanced then "advanced-close" else "advanced-open","Additional settings and manual recovery.\nNot required for Guided setup."),
+		}})
+	end
 	local payload="SPAWN_STATE_V2 "..tern.json.encode(snapshot)
 	state.presentation_error=#payload>120000
 	if state.presentation_error then
@@ -1654,8 +1774,9 @@ local function view(state,cx)
 		payload="SPAWN_STATE_V2 "..tern.json.encode({version=2,host_key=snapshot.host_key,authority_id=snapshot.authority_id,session_key=snapshot.session_key,config_revision=snapshot.config_revision,records={},attempt_revision=snapshot.attempt_revision,attempts={},jobs={},replies={},request_sequences={},host_os=snapshot.host_os,host_shell=snapshot.host_shell,ready=false,error="Snapshot exceeds capacity; preserved state was not truncated or reset"})
 	end
 	local diagnostic=ui.text(payload);diagnostic.p=diagnostic.p or {};diagnostic.p.key="spawn-state";diagnostic.p.hidden=true
-	local own_page=state.page=="spawn" and not (state.snapshot and state.snapshot.migration)
+	local own_page=state.page=="spawn" and not migration
 	local page=if own_page then spawn_page(state,cx)
+		elseif state.settings_review then settings_review_page(state,state.settings_review)
 		else ui.node("col",{key="spawn-settings",gap="xs"},{page_nav(state),prefs_view(state,sections,lead)})
 	local children={page,diagnostic}
 	-- Always publish a readable queue, including before a fresh Config's first click.
@@ -1835,8 +1956,13 @@ local definition={
 	end,
 	view=function(state,cx)return view(state,cx) end,
 	event=function(state,event,cx)
-		if event.ev=="action" and event.act=="prefs-action" then
-			local raw=state.prefs_actions and state.prefs_actions[event.value]
+		local prefs_action
+		-- Native preferences send their action literally. Also accept the split
+		-- callback form, and resolve either through this pane's rendered actions.
+		local literal_alias=if event.ev=="action" then text(event.act):match("^prefs%-action=(.+)$") else nil
+		if event.ev=="action" and (event.act=="prefs-action" or literal_alias) then
+			prefs_action=literal_alias or event.value
+			local raw=state.prefs_actions and state.prefs_actions[prefs_action]
 			if state.page=="spawn" or not raw then return end
 			event=table.clone(event);event.act=raw;event.value=nil
 		elseif type(event.item)=="string" and (event.ev=="change" or event.ev=="activate") then
@@ -1847,7 +1973,8 @@ local definition={
 			end
 		end
 		local incoming=event
-		if event.ev=="select" and (event.id=="main.spawn-page.spawn-nav" or event.id=="main.spawn-settings.spawn-nav") then
+		if event.ev=="select" and (event.id=="main.spawn-page.spawn-nav" or event.id=="main.spawn-settings.spawn-nav"
+			or event.id=="main.spawn-settings-review.spawn-nav") then
 			event={ev="action",act="page",value=event.item}
 		elseif event.id==START_TABLE and (event.ev=="select" or event.ev=="activate") then
 			if state.page=="spawn" then select_start(state,event.item,true) end
@@ -1863,6 +1990,7 @@ local definition={
 			local entry,why=PageNavigation.page(event.value)
 			if not entry then state.notice=why;return end
 			if state.native_window~=nil and state.native_window~=entry.native_window then state.notice="This SPAWN pane belongs to another native window; no page was rebound";return end
+			clear_settings_review(state,false)
 			if state.binding then state.page=entry.page;state.editing=nil;state.focus=nil;open(state,cx)
 			else request_page_context(state,entry) end
 			return
@@ -2007,6 +2135,7 @@ local definition={
 			return
 		end
 		local _,input_field=parse_record_row(incoming.item)
+		if state.settings_review and (event.ev=="change" or event.ev=="activate") then return end
 		if not state.advanced and (incoming.item=="manual-json" or input_field=="json"
 			or (event.ev=="action" and type(event.act)=="string" and (event.act:match("^manual%-") or event.act=="bridge-import-open"))) then
 			state.notice="Open Advanced explicitly to edit JSON or recover a setup result.";return
@@ -2074,7 +2203,9 @@ local definition={
 			end
 			if draft then state.focus=item;state.editing={row=item,draft=draft,cursor=utf16_length(draft),revision=revision} end
 		elseif event.ev=="action" then
+			if event.act=="settings-review-cancel" then clear_settings_review(state,true);return end
 			if event.act=="advanced-open" or event.act=="advanced-close" then
+				clear_settings_review(state,false)
 				state.advanced=event.act=="advanced-open";state.editing=nil;state.focus=nil;state.import_review=nil;return
 			end
 			if event.act=="managed-migration-inspect" then migration_start(state,cx,"inspect");return end
@@ -2086,14 +2217,16 @@ local definition={
 			end
 			local go_page=if type(event.act)=="string" then event.act:match("^page%-go:(%a+)$") else nil
 			if go_page then event.act="page";event.value=go_page end
-			if event.act=="page" and event.value=="start" then state.choose_start_page=true;open(state,cx);return end
+			if event.act=="page" and event.value=="start" then clear_settings_review(state,false);state.choose_start_page=true;open(state,cx);return end
 			if event.act=="page" and PAGE_IDS[event.value] then
+				clear_settings_review(state,false)
 				if state.page_only and not state.binding then if state.page_entry then request_page_context(state,state.page_entry) end;return end
 				state.page=event.value;state.focus=nil;state.editing=nil;state.armed=nil
 				state.roster_detail=nil;state.start_ticket=nil
 				open(state,cx);return
 			end
 			if event.act=="refresh" then
+				clear_settings_review(state,false)
 				if state.page_only and not state.binding then if state.page_entry then request_page_context(state,state.page_entry) else state.notice="Invalid page entry; reopen Managed local setup from SPAWN" end;return end
 				if state.page=="managed" then state.managed_native_choices=nil;state.managed_native_request=nil;state.managed_native_error=nil end
 				open(state,cx);return
@@ -2280,10 +2413,15 @@ local definition={
 				if ok then state.bridge_import_gate=nil end
 				state.notice=if ok then "Import gate cancelled" else why;return
 			end
-			if event.act=="close" then if event.value==nil then state.closed=true;state.inspect_queue={};live_blocks[cx.pane]=nil;cx:exit(0) else state.editing=nil;state.focus=nil end;return end
+			if event.act=="close" then clear_settings_review(state,false);if event.value==nil then state.closed=true;state.inspect_queue={};live_blocks[cx.pane]=nil;cx:exit(0) else state.editing=nil;state.focus=nil end;return end
 			local op,rev=event.act:match("^(.*)@(%d+)$");local expected=tonumber(rev)
 			if not op or not state.snapshot then return end
+			local approve_id=op:match("^approve:(.+)$")
+			if approve_id then confirm_settings_review(state,cx,approve_id,expected,prefs_action);return end
 			if expected~=state.snapshot.config_revision then reload(state);state.notice="stale-config: review the refreshed settings and repeat your action";return end
+			local settings_review_id=op:match("^settings%-review:(.+)$")
+			if settings_review_id then begin_settings_review(state,settings_review_id,expected);return end
+			if state.settings_review then return end
 			local list_id=op:match("^model%-list:(.+)$")
 			if list_id then
 				local record=record_by_id(state,list_id)
@@ -2467,15 +2605,6 @@ local definition={
 				table.insert(records,{id=id,provider=if op=="add-ssh" then "SSH agent" else "Local agent",account_label="Default",backend=if op=="add-ssh" then "ssh-command" else "local-terminal",enabled=true,placement="tab",arguments={},review_required=true,review_reason="Review this account's launch command and routing"})
 				state.page="agents";mutate(state,cx,expected,"replace-records",{records=records});return
 			end
-			local approve_id=op:match("^approve:(.+)$")
-			if approve_id then
-				local record,index=record_by_id(state,approve_id);if not record then return end
-				local candidate=Authority.clone(record)
-				candidate.review_required=nil;candidate.review_reason=nil
-				local validated,why=Config.validate_record(candidate);if not validated then state.notice=why;return end
-				local approve_problem=Config.selector_error(validated);if approve_problem then state.notice=approve_problem;return end
-				local records=Authority.clone(state.config.agents);records[index]=validated;mutate(state,cx,expected,"replace-records",{records=records});return
-			end
 			if op=="launch-setup" then
 				if setup_active(state) then state.notice="Guided setup is already active. Review its result or finish the original helper first.";return end
 				for _,intent in ipairs(state.intents or {}) do if intent.kind=="setup" then state.notice="Guided setup is already queued; no second helper was requested.";return end end
@@ -2522,6 +2651,9 @@ local definition={
 		end
 	end,
 	key=function(state,key,cx)
+		if state.settings_review and key.name=="escape" and not (key.ctrl or key.alt or key.meta or key.shift) then
+			clear_settings_review(state,true);return true
+		end
 		local pasted=if key.name=="paste" and type(key.text)=="string" and #key.text<=4096 then Config.decode_setup_json(key.text) else nil
 		if (type(pasted)=="table" and pasted.kind=="spawn-setup-result") or (pasted==nil and key.name=="paste" and type(key.text)=="string" and key.text:find('"kind"%s*:%s*"spawn%-setup%-result"')) then
 			-- A refusal of an identified run is also published in the snapshot, bound to that run, so only its own
