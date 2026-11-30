@@ -29,6 +29,17 @@ return {
         assert(picker.selected(picker.catalog(1,0,data),"1:1")==plan)
         assert(picker.selected(picker.catalog(2,0,data),"1:1")==nil)
     end},
+    {"duplicate plan titles show safe filename stems with the original click targets",function()
+        local first={path="/glitch/plans/spring.md",name="spring.md",title="Milestones",plan_id="plan-111111111111"}
+        local second={path="/glitch/plans/archive/autumn.md",name="autumn.md",title="Milestones",plan_id="plan-222222222222"}
+        local private={path="/glitch/plans/archive/person@example.test.md",name="person@example.test.md",title="Milestones",plan_id="plan-333333333333"}
+        local catalog=picker.catalog(3,0,{ok=true,root="/glitch",plans={first,second,private}})
+        local ui={text=function() return {} end,span=function() end,col=function(children)return children end,el=function(_,props)return props end}
+        local buttons=picker.draw(ui,catalog,{}).main
+        assert(buttons[2].text=="Milestones · spring" and buttons[2].actions.click=="choose-plan=3:1")
+        assert(buttons[3].text=="Milestones · autumn" and buttons[3].actions.click=="choose-plan=3:2")
+        assert(buttons[4].text=="Milestones (#3)" and buttons[4].actions.click=="choose-plan=3:3")
+    end},
     {"host resolves selected sibling and fences membership around its process read",function()
         local f=fixture();f.run();assert(#f.delivered==1 and f.delivered[1].pid==88 and f.calls==3)
         local g=fixture();g.drift=true;g.run();assert(#g.delivered==1 and g.delivered[1].pid==nil)

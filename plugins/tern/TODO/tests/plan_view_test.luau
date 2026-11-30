@@ -8,6 +8,8 @@ local ui = {
     span=function(text,style) return {text=text,style=style} end,
     col=function(children) return {children=children} end,
     section=function(head,children) return {head=head,children=children} end,
+    card=function(head,children,props) return {kind="card",head=head,children=children,props=props} end,
+    button=function(text,props) return {kind="button",text=text,props=props} end,
 }
 local function detailed(tweak)
     local p={schema=2,plan_id="plan-0123456789ab",title="Detailed",current="impl",checkpoints={
@@ -46,7 +48,8 @@ return {
     {"current blocked checkpoint remains visible",function()
         local plan={title="Task",current="cp1",checkpoints={{id="cp1",text="Review",state="blocked",reason="Owner approval required"}}}
         local card=view.draw(ui,plan,"Local",nil,"now")
-        local item=card.main.children[3].props.phases[1].items[1]
+        local checklist=card.main.children[3]
+        local item=checklist.props.phases[1].items[1]
         assert(item.text=="Current · Review")
         assert(item.status=="blocked")
         assert(item.note=="Owner approval required")
@@ -69,7 +72,7 @@ return {
     end},
     {"failed source does not draw prior success",function()
         local plan={title="Old success",checkpoints={{id="cp1",text="Old work",state="done"}}}
-        local region=view.draw(ui,plan,"Local","Source lost",nil).main
+        local region=view.draw(ui,plan,"Local","Source lost: /private/fixtures/plan.md",nil).main
         local visible={}
         local function visit(node)
             for _,phase in (node.props and node.props.phases) or {} do
@@ -80,8 +83,10 @@ return {
         -- Block region roots are not drawn; only their children reach the UI.
         for _,child in region.children or {} do visit(child) end
         assert(visible.error and visible.error.status=="blocked")
-        assert(visible.error.note=="Source lost")
+        assert(visible.error.note=="Check the plan source and your access.")
         assert(visible.cp1==nil, "Failed source retained an old success checkpoint")
+        assert(view.readError("This file now belongs to a different plan. /private/fixtures/plan.md")==
+            "The source has a different plan. Attach the intended plan.")
     end},
     {"detailed plan renders every entity once, in plan order, by stable id",function()
         local seen,order=rows(view.draw(ui,detailed(),"Local",nil,"now"))
@@ -101,10 +106,50 @@ return {
         local progress=card.main.children[2].text
         assert(progress[1].text:find("Checkpoints 1/3",1,true) and progress[1].text:find("Tasks 1/2",1,true) and progress[1].text:find("Files 1/2",1,true) and progress[1].text:find("Checks 1/1",1,true))
     end},
-    {"the plan uses a native heading and keeps its source in the dock",function()
-        local card=view.draw(ui,detailed(),"Local plan.md",nil,"now")
+    {"the plan uses a native heading and keeps its safe source label in the dock",function()
+        local card=view.draw(ui,detailed(),"Garden team: /private/fixtures/plan.md",nil,"2026-04-10 10:20:30 UTC")
         assert(card.main.children[1].text[1].style=="title" and card.main.children[3].kind=="checklist")
-        assert(card.dock.children[1].text[1].style=="path")
+        assert(card.dock.children[1].text[1].text=="Source · Garden team")
+        assert(card.dock.children[2].text[1].text=="Last read 2026-04-10 10:20:30 UTC")
+        local unlabeled=view.draw(ui,detailed(),"Local: /private/fixtures/plan.md",nil,nil)
+        assert(unlabeled.dock.children[1].text[1].text=="Source · Local")
+    end},
+    {"checkpoint detail follows the selected id at both pane widths and uses safe actions",function()
+        local private="/private/fixtures/checkpoint-sentinel.md"
+        local plan=detailed(function(p)
+            p.checkpoints[3].text="Check "..private
+            p.checkpoints[3].state="blocked"
+            p.checkpoints[3].reason="Waiting on "..private
+        end)
+        local compact=view.draw(ui,plan,"Local: "..private,nil,nil,nil,"ship",false).main.children
+        local wide=view.draw(ui,plan,"Local: "..private,nil,nil,nil,"ship",true).main.children[3]
+        assert(compact[3].kind=="checklist" and compact[4].kind=="card" and wide.kind=="row",
+            "compact uses the main column for checklist height and wide keeps the detail beside it")
+        for _,body in { { compact[3], compact[4] }, wide.children } do
+            local checklist,detail=body[1],body[2]
+            assert(checklist.props.key=="checkpoints" and detail.props.key=="checkpoint-detail" and detail.head=="Checkpoint")
+            local reason,picker=detail.children[2],detail.children[3]
+            local active=picker.children[3]
+            assert(reason.text=="Blocked reason withheld" and active.props.title=="Checkpoint")
+            assert(picker.props.wrap and active.props.on and active.props.actions.click=="todo-checkpoint=plan-0123456789ab:ship")
+        end
+    end},
+    {"checkpoint detail falls back to the current item's parent, then the first checkpoint",function()
+        local plan=detailed(function(p) p.current="impl-wait" end)
+        local stale=view.draw(ui,plan,"Local",nil,nil,nil,"missing",false)
+        assert(stale.main.children[4].head=="UI")
+        plan.current=nil
+        local first=view.draw(ui,plan,"Local",nil,nil)
+        assert(first.main.children[4].head=="Model")
+    end},
+    {"an ordinary file reference does not hide the rest of a blocker",function()
+        local plan=detailed(function(p)
+            p.checkpoints[3].state="blocked"
+            p.checkpoints[3].reason="Waiting for a fix in (src/checks/validate.py). Retry afterward."
+        end)
+        local drawn=view.draw(ui,plan,"Local: /private/plan.md",nil,nil,nil,"ship",false)
+        local expected="Waiting for a fix in ([file path withheld]). Retry afterward."
+        assert(rows(drawn).ship.note==expected and drawn.main.children[4].children[2].text==expected)
     end},
     {"rename and reorder update rows in place: same ids, no stale or duplicate rows",function()
         local _,before=rows(view.draw(ui,detailed(),"L",nil,"t"))
@@ -120,7 +165,7 @@ return {
     end},
     {"a failed read never leaves the detailed plan on screen",function()
         local seen=rows(view.draw(ui,detailed(),"L","Source lost",nil))
-        assert(seen.error and seen.error.note=="Source lost" and seen.model==nil and seen["parse-file"]==nil)
+        assert(seen.error and seen.error.note=="Check the plan source and your access." and seen.model==nil and seen["parse-file"]==nil)
     end},
     {"validate accepts schema 1 and 2 and every kind and state",function()
         assert(view.validate(detailed())==nil)

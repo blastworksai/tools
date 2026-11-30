@@ -79,6 +79,14 @@ return {
         assert(glitch:find("Sync Glitch Plan to Tern Board?", 1, true) and glitch:find("ACT:sync=on", 1, true) and glitch:find("Board synced", 1, true))
         assert(glitch:find("ACT:attach=1", 1, true))
     end},
+    {"attachment buttons show safe pane titles and keep the exact pane actions", function()
+        local localPane, otherPane, remotePane = cand(11, false), cand(12, false), cand(13, true)
+        localPane.title, otherPane.title, remotePane.title = "Garden planning", "House planning", "user@example.test:/private/path"
+        local text = joined(settings.draw(ui, settings.normalize({ glitch = true }), { localPane, otherPane, remotePane }))
+        assert(text:find("Garden planning · Local session 11\nACT:attach=11", 1, true))
+        assert(text:find("House planning · Local session 12\nACT:attach=12", 1, true))
+        assert(text:find("Remote session 13\nACT:attach=13", 1, true) and not text:find(remotePane.title, 1, true))
+    end},
     {"two windows changing different fields keep both changes, from stale snapshots", function()
         local store = {}
         local kv = { get = function(k) return store[k] end, set = function(k, v) store[k] = v end }
