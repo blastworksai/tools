@@ -1199,7 +1199,7 @@ local function record_sections(state)
 			table.insert(rows,text_row(prefix("provider_family"),"Underlying AI provider",text(record.provider_family),"For OMP and wrappers, declare the real underlying provider. This is configuration, not verified runtime identity."))
 			table.insert(rows,text_row(prefix("id"),"Stable id",record.id,"Launch-history identity.","Stable ids are immutable"))
 			table.insert(rows,text_row(prefix("user"),"Unix user",text(record.user),"Non-secret account routing; labels do not create users."))
-			table.insert(rows,text_row(prefix("json"),"Full record JSON","","Advanced: load this complete record including mailbox, fresh-launch and model/profile fields. Keep its stable ID; saving requires explicit settings approval before launch."))
+			table.insert(rows,text_row(prefix("json"),"Full record JSON","","Advanced: paste one complete replacement record, including mailbox, fresh-launch and model/profile fields. Keep its stable ID and review its settings before launch."))
 		end
 		if state.advanced then
 			if record.backend=="native-agent" or record.backend=="ssh-command" or record.host then table.insert(rows,text_row(prefix("host"),"Host",text(record.host),"Native host identity or explicit SSH destination.")) end
@@ -1694,10 +1694,10 @@ local function prefs_view(state,sections,lead)
 				if control.value~="" then
 					if private_row(field) then
 						control.value="Configured"
-						if not row.disabled then row.hint=(row.hint or "").." Stored value hidden. Use Control+A or Command+A to replace it." end
 					else
 						control.value=safe_label(control.value,record or {}) or "Configured"
 					end
+					if not row.disabled then row.hint=(row.hint or "").." Type or paste a replacement." end
 				end
 			elseif control.k=="text" and (id=="manual-json" or id=="agents-filter-label") and control.value~="" then
 				control.value="Configured"
@@ -2187,31 +2187,30 @@ local definition={
 				else local id,field,revision=parse_record_row(incoming.item);if id then update_record(state,cx,id,field,incoming.value,revision) end end
 			end
 		elseif event.ev=="activate" then
-			local item=incoming.item;local draft=nil;local revision=nil
+			local item=incoming.item;local editable=false;local revision=nil
 			if item=="agents-filter-provider" then state.focus=item;state.editing={row=item,option=state.provider_filter};return
 			elseif item=="setup-device-mode" or item=="setup-primary" then
 				local topology=state.setup_topology
 				if topology then state.focus=item;state.editing={row=item,option=if item=="setup-device-mode" then topology.mode else tostring(topology.selected)} end
 				return
-			elseif item=="agents-filter-label" then draft=state.label_filter
-			elseif item=="manual-json" then draft=state.import_text
+			elseif item=="agents-filter-label" or item=="manual-json" then editable=true
 			elseif item=="managed-existing" then state.focus=item;state.editing={row=item,option=state.managed_existing or ""};return
 			elseif item=="managed-native" then state.focus=item;state.editing={row=item,option=state.managed_native_selected or ""};return
 			elseif type(item)=="string" and item:match("^managed:") then
 				local field=item:sub(9)
 				if field=="backend" then state.focus=item;state.editing={row=item,option=managed_draft(state).backend};return end
-				if MANAGED_FIELDS[field] then draft=managed_draft(state)[field] end
+				if MANAGED_FIELDS[field] then editable=managed_draft(state)[field]~=nil end
 			else
 				local id,field,rev=parse_record_row(item);revision=rev
 				if id then
 					local record=record_by_id(state,id)
 					if record and field=="json" then
 						if not state.snapshot or rev~=state.snapshot.config_revision then reload(state);state.notice="stale-config: activate the refreshed record editor";return end
-						draft=tern.json.encode(record)
-					elseif record and type(record[field])~="boolean" then draft=if field=="arguments" then Config.render_arguments(record.arguments) else text(record[field]) end
+						editable=true
+					elseif record and type(record[field])~="boolean" then editable=true end
 				end
 			end
-			if draft then state.focus=item;state.editing={row=item,draft=draft,cursor=utf16_length(draft),revision=revision} end
+			if editable then state.focus=item;state.editing={row=item,draft="",cursor=0,revision=revision} end
 		elseif event.ev=="action" then
 			if event.act=="settings-review-cancel" then clear_settings_review(state,true);return end
 			if event.act=="advanced-open" or event.act=="advanced-close" then
@@ -2724,6 +2723,7 @@ local definition={
 		if key.name=="escape" then state.editing=nil;state.focus=nil;return true end
 		if type(editing.draft)~="string" then return false end
 		if key.name=="enter" then
+			if not editing.changed then state.editing=nil;state.focus=nil;return true end
 			if editing.row=="agents-filter-label" then state.label_filter=editing.draft
 			elseif editing.row=="manual-json" then state.import_text=editing.draft;state.import_review=nil
 			elseif editing.row:match("^managed:") then managed_change(state,editing.row:sub(9),editing.draft)
@@ -2733,7 +2733,7 @@ local definition={
 		if key.name=="a" and (key.ctrl or key.meta) then editing.replace=true;return true end
 		if editing.replace and (key.name=="backspace" or key.name=="delete" or (type(key.text)=="string" and key.text~="" and #key.text<=MAX_TEXT)) then
 			local replacement=if key.name=="backspace" or key.name=="delete" then "" else key.text
-			editing.draft=replacement;editing.cursor=utf16_length(replacement);editing.replace=nil;return true
+			editing.draft=replacement;editing.cursor=utf16_length(replacement);editing.replace=nil;editing.changed=true;return true
 		end
 		editing.replace=nil
 		local draft=editing.draft;local index,cursor=cursor_index(draft,editing.cursor);local bytes,units=boundaries(draft)
@@ -2743,7 +2743,7 @@ local definition={
 		elseif key.name=="delete" then if index>=#bytes then return false end;draft=draft:sub(1,bytes[index]-1)..draft:sub(bytes[index+1]);editing.cursor=cursor
 		elseif type(key.text)=="string" and key.text~="" and #draft+#key.text<=MAX_TEXT then draft=draft:sub(1,bytes[index]-1)..key.text..draft:sub(bytes[index]);editing.cursor=cursor+utf16_length(key.text)
 		else return false end
-		editing.draft=draft;return true
+		editing.draft=draft;editing.changed=true;return true
 	end,
 	save=function(state)return {page=state.page,host_key=state.host_key,origin_session=state.origin_session,origin_scope=state.origin_scope,intents=state.intents,intent_queue_id=state.intent_queue_id} end,
 }

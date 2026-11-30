@@ -228,7 +228,7 @@ local function row(revision)return 'agent:editable:json:'..tostring(revision or 
 local function activate()
  definition.event(state,{ev='activate',item=row()},cx)
  check(state.editing and state.editing.row==row(),'full-record editor activates the revision-bound row')
- return runtime.json.decode(state.editing.draft)
+ return clone(snapshot().records[1])
 end
 local function send(value,revision)
  definition.event(state,{ev='change',item=row(revision),value=runtime.json.encode(value)},cx)
@@ -291,6 +291,23 @@ for _,section in ipairs(logical_sections(state,normal)) do
  for _,item in ipairs(section.rows) do if item.id==row() then normalEditor=true end end
 end
 check(not normalEditor and normal.main.children[2].p.hidden==true,'Normal Config hides machine state and exposes no complete-record JSON editor')
+do
+ local field='agent:editable:cwd:'..tostring(baseline.config_revision)
+ local alias=assert(state.prefs_keys['row:'..field])
+ local function open() definition.event(state,{ev='activate',item=alias},cx) end
+ local beforeWrites=writes
+ open()
+ check(state.editing.draft=='' and state.editing.cursor==0,'opening a hidden value begins a blank replacement')
+ check(definition.key(state,{name='enter'},cx) and writes==beforeWrites and snapshot().records[1].cwd==original.cwd,
+  'Enter without a replacement keeps the saved value')
+ open()
+ definition.key(state,{name='paste',text='/fixture/🦉x'},cx)
+ definition.key(state,{name='left'},cx)
+ definition.key(state,{name='backspace'},cx)
+ check(state.editing.draft=='/fixture/x' and state.editing.cursor==9,'replacement text keeps UTF-16 caret and deletion boundaries')
+ check(definition.key(state,{name='escape'},cx) and state.editing==nil and writes==beforeWrites and snapshot().records[1].cwd==original.cwd,
+  'Escape abandons the replacement without touching the saved value')
+end
 definition.event(state,{ev='activate',item=row()},cx)
 check(state.editing==nil,'Normal Config refuses a crafted JSON editor activation until Advanced is explicit')
 definition.event(state,{ev='action',act='advanced-open'},cx)
@@ -323,7 +340,7 @@ check(P.equal(before,saved) and state.notice:find('Managed readiness cannot be s
 edited=activate()
 edited.fresh_arguments={'--fresh','--task','fixture-private-review-argument'};edited.task_argument_index=3
 edited.model='model-new';edited.profile='profile-new';edited.selector_evidence='fixture-only-selector-evidence'
-state.editing.draft=runtime.json.encode(edited)
+check(definition.key(state,{name='paste',text=runtime.json.encode(edited)},cx),'replacement JSON uses the ordinary paste path')
 check(definition.key(state,{name='enter'},cx),'full-record JSON saves through existing keyboard commit')
 local changed=snapshot()
 check(changed.config_revision==baseline.config_revision+1,'full-record save uses one canonical revision increment')
