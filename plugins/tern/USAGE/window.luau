@@ -37,6 +37,61 @@ local prefs: any = status_prefs.load(kv_env)
 local rendered_ids: { string } = {}
 local pushed: { [number]: string } = {}
 
+local PROVIDER_LABELS: { [string]: string } = {
+	claude = "Claude", openai = "OpenAI", kimi = "Kimi", muse = "Muse",
+	antigravity = "Antigravity", grok = "Grok",
+}
+local SYNC_LABELS: { [string]: string } = {
+	unpaired = "Unpaired", paired = "Paired", connected = "Connected", disconnected = "Disconnected", paused = "Paused",
+}
+local MEMBERSHIP_LABELS: { [string]: string } = { standalone = "Standalone", hub = "Hub", member = "Member" }
+
+-- Only configured display names reach UI text. The routing keys stay in the
+-- roster and preferences; sentinels such as paths or login strings get a fallback.
+local function safe_name(value: any): string?
+	if type(value) ~= "string" or #value > 96 or utf8.len(value) == nil
+		or not value:find("%S") or value:find("[%c/@\\=:]") then return nil end
+	if value:match("^sk%-") or value:match("^eyJ[%w_%-]+%.") or (value:match("^[%w_%-]+$") ~= nil and #value >= 32) then
+		return nil
+	end
+	return value
+end
+
+local function display_model(model: any): any
+	local safe = table.clone(model)
+	safe.accounts = {}
+	for index, row in presentation.ordered_accounts(model.accounts) do
+		local account = table.clone(row)
+		account.provider_label = safe_name(row.provider_label) or PROVIDER_LABELS[row.provider] or "Provider"
+		account.account_label = safe_name(row.account_label) or "Account " .. tostring(index)
+		if phase ~= "ready" then
+			account.windows = {}
+			for _, quota in row.windows do
+				local retained = table.clone(quota)
+				retained.freshness = "stale"
+				table.insert(account.windows, retained)
+			end
+		end
+		table.insert(safe.accounts, account)
+	end
+	safe.consumers = {}
+	for index, row in model.consumers or {} do
+		local consumer = table.clone(row)
+		consumer.label = safe_name(row.label) or "OMP " .. tostring(index)
+		table.insert(safe.consumers, consumer)
+	end
+	return safe
+end
+
+local function status_key(id: string): string
+	return tern.sha256("usage-row:" .. id)
+end
+
+local function refresh_text(): string
+	if refresh.problem ~= nil then return "Refresh unavailable. Try again." end
+	return refresh:text()
+end
+
 -- True once a published snapshot carries SPAWN's roster. A successful display that arrives
 -- before the host has published says nothing about which accounts exist.
 local function roster_known(): boolean
@@ -65,7 +120,7 @@ local function render()
 	sync_prefs(model)
 	-- Until the companion has answered, an empty model says nothing about SPAWN.
 	local known = hold == nil and (#model.accounts > 0 or phase == "ready")
-	status_segments, rendered_ids = presentation.segments(model, if known then prefs else nil)
+	status_segments, rendered_ids = presentation.segments(display_model(model), if known then prefs else nil)
 	-- Every segment beyond the launcher, a platform hold and a missing setup included, is shown
 	-- only when the owner turned the bar statistics on, so the default bar stays a lone
 	-- launcher. Diagnostics and Setup always list the hold and the missing setup.
@@ -84,7 +139,7 @@ local function render()
 				icon = "gauge", tone = "muted", command = DIAGNOSTICS })
 		end
 		if refresh ~= nil and (refresh.requesting or refresh.problem ~= nil or (refresh.progress and refresh.progress.state == "running")) then
-			table.insert(status_segments, { text = refresh:text(), icon = "gauge", tone = "muted", command = DETAILS })
+			table.insert(status_segments, { text = refresh_text(), icon = "gauge", tone = "muted", command = DETAILS })
 		end
 	end
 	tern.chrome.refresh()
@@ -107,7 +162,11 @@ local function push_status(cx: any?, force: boolean?)
 		if pane.block == "usage.config" then table.insert(targets, pane.pane) end
 	end
 	if #targets == 0 then return end
-	local encoded = tern.json.encode(status_settings.snapshot(prefs, aggregate:project(math.floor(os.time() * 1000))))
+	local projected = aggregate:project(math.floor(os.time() * 1000))
+	local status = status_settings.snapshot(prefs, display_model(projected))
+	for _, account in status.accounts do account.id = status_key(account.id) end
+	for _, consumer in status.consumers do consumer.id = status_key(consumer.id) end
+	local encoded = tern.json.encode(status)
 	for _, id in targets do
 		if force == true or pushed[id] ~= encoded then
 			pushed[id] = encoded
@@ -125,18 +184,37 @@ local function status_link(cx: any, request: any)
 	sync_prefs(model)
 	if request.kind == "master" then
 		local changed = status_prefs.with_enabled(prefs, request.on)
-		if status_prefs.save(kv_env, changed) then prefs = changed else cx:toast("error", "USAGE status bar choice was not saved", "Tern's plugin store is unavailable. Try again.") end
+		if status_prefs.save(kv_env, changed) then
+			prefs = changed
+			cx:toast("success", if request.on then "USAGE status bar enabled" else "USAGE status bar disabled")
+		else
+			cx:toast("error", "Couldn’t save the USAGE status bar choice", "Try again.")
+		end
 	elseif not prefs.migration_complete then
 		cx:toast("info", "USAGE is still loading accounts", "Your earlier status bar choice carries over once the account list arrives.")
 	elseif not prefs.enabled then
 		cx:toast("info", "Usage statistics are off", "Turn them on first; your selection is kept while they are off.")
 	else
-		local changed, why = status_prefs.with_selected(prefs, request.id, request.on, status_prefs.roster_map(model.accounts))
+		local roster = status_prefs.roster_map(model.accounts)
+		local id = request.id
+		local target = "USAGE account"
+		for _, account in display_model(model).accounts do
+			if account.id == roster[id] or status_key(account.id) == id then
+				id = account.id
+				target = presentation.status_label(account)
+				break
+			end
+		end
+		local changed, why = status_prefs.with_selected(prefs, id, request.on, roster)
 		if changed == nil then
 			cx:toast("info", if why == "selection_full" then "Status bar selection is full" else "That account is no longer in SPAWN",
 				if why == "selection_full" then "Untick another account first." else "The list below shows the current accounts.")
-		elseif status_prefs.save(kv_env, changed) then prefs = changed
-		else cx:toast("error", "USAGE status bar choice was not saved", "Tern's plugin store is unavailable. Try again.") end
+		elseif status_prefs.save(kv_env, changed) then
+			prefs = changed
+			cx:toast("success", if request.on then "Added " .. target .. " to the status bar" else "Removed " .. target .. " from the status bar")
+		else
+			cx:toast("error", "Couldn’t save the status bar choice for " .. target, "Try again.")
+		end
 	end
 	render()
 	push_status(cx, true)
@@ -228,26 +306,34 @@ local function diagnostics(cx: any?)
 		local hidden = not placed
 		local items = {}
 		for _, item in setup_module.diagnostic_items() do table.insert(items, item) end
-		table.insert(items, { label = "Companion: " .. phase, detail = if problem ~= nil then problem.message elseif setup_module.platform_hold() ~= nil then "Companion process state only; this is not platform qualification or healthy usage evidence." else "Original observation times retained; missing quotas are not zero." })
-		table.insert(items, { label = refresh:text(), detail = "The companion runs headless usage reads. No owner-pane input or synthetic turns." })
+		table.insert(items, { label = "Companion: " .. phase, detail = if problem ~= nil then "Open Setup to check the local companion."
+			elseif setup_module.platform_hold() ~= nil then "Platform qualification is still required."
+			else "Usage keeps the original measurement time." })
+		table.insert(items, { label = refresh_text(), detail = "The companion runs headless usage reads." })
 		table.insert(items, { label = if hidden then "Plugin segments off in the status bar" elseif prefs.enabled then "Usage statistics in status bar: on" else "Usage statistics in status bar: off",
 			detail = "Choose which accounts show in USAGE Configuration. USAGE never adds Plugin segments to the status bar by itself; it asks once.", action = "status" })
 		table.insert(items, { label = "Open USAGE Setup", detail = "Runtime, pairing, export and headless-read permission. Accounts come from SPAWN.", action = "setup" })
 		if refresh.progress ~= nil then
 			for _, failure in refresh.progress.failures or {} do
 				if type(failure.code) == "string" then
-					for _, item in setup_module.failure_diagnostics(failure.account, failure.code) do table.insert(items, item) end
+					for _, item in setup_module.failure_diagnostics(nil, failure.code) do table.insert(items, item) end
 				end
 			end
 		end
-		if err ~= nil then table.insert(items, { label = "Local diagnostics unavailable", detail = err.message }) end
-		if remote ~= nil then
-			table.insert(items, { label = "Sync: " .. tostring(remote.sync.state), detail = tostring(remote.sync.error or "No sync error") })
-			table.insert(items, { label = "Membership: " .. remote.role, detail = "Device " .. remote.device_id .. " · group " .. remote.group_id })
-			if remote.peer_listener_error ~= nil then
-				table.insert(items, { label = "Peer listener not running", detail = tostring(remote.peer_listener_error) .. " · reopen Share in USAGE Setup or choose Standalone" })
+		if err ~= nil then table.insert(items, { label = "Local diagnostics unavailable", detail = "Try Diagnostics again or open Setup." }) end
+		if type(remote) == "table" then
+			local sync = remote.sync
+			if type(sync) == "table" then
+				table.insert(items, { label = "Sync: " .. (SYNC_LABELS[sync.state] or "Unavailable"),
+					detail = if sync.error ~= nil then "The last sync reported an issue." else nil })
 			end
-			table.insert(items, { label = "Last service error", detail = tostring(remote.last_error or "None") })
+			table.insert(items, { label = "Membership: " .. (MEMBERSHIP_LABELS[remote.role] or "Unavailable") })
+			if remote.peer_listener_error ~= nil then
+				table.insert(items, { label = "Peer listener unavailable", detail = "Open Share in USAGE Setup or choose Standalone." })
+			end
+			if remote.last_error ~= nil then
+				table.insert(items, { label = "Companion reported an issue", detail = "Open Setup for recovery options." })
+			end
 		end
 		fresh:pick({ placeholder = "USAGE Diagnostics", icon = "gauge", items = items }):next(function(item, _error, latest)
 			if request_generation ~= diagnostics_generation or latest == nil or item == nil then return end
@@ -265,22 +351,51 @@ tern.chrome.status(function(_pane: StatusPaneInfo) return status_segments end)
 -- refresh (host.luau `refresh` action). Refresh never opens a pane for this.
 local HOST_BLOCKS = { ["usage.accounts"] = true, ["usage.account"] = true, ["usage.config"] = true }
 local function host_refresh(cx: any, host: string)
-	local title = "USAGE refresh on host " .. host
+	local name = safe_name(host)
+	local target = if name ~= nil then "host " .. name else "the attached host"
 	for _, pane in cx.session:panes() do
 		if HOST_BLOCKS[pane.block] then
 			cx.session:event(pane.pane, { ev = "action", act = "refresh" })
-			cx:toast("info", title, "Requested through the host's USAGE pane; its progress shows there.")
+			cx:toast("info", "Requested USAGE refresh on " .. target, "Follow progress in the USAGE pane.")
 			return
 		end
 	end
-	cx:toast("error", title, "No USAGE pane is open in this session. Open USAGE Details, then Refresh; the host refreshes through it.")
+	cx:toast("error", "Couldn’t refresh USAGE on " .. target, "Open USAGE Details, then Refresh.")
 end
+
+local function local_refresh()
+	if unloaded then return end
+	local previous = refresh.progress
+	local previous_completed = if previous ~= nil then previous.last_completed_ms or 0 else 0
+	local started = math.floor(os.time() * 1000)
+	refresh:refresh(function(failure, fresh)
+		if unloaded or fresh == nil then return end
+		local receipt = refresh.progress
+		if failure ~= nil then
+			fresh:toast("error", "Couldn’t refresh USAGE on this host", "Try again or open USAGE Diagnostics.")
+		elseif receipt == nil or receipt == previous then
+			fresh:toast("info", "USAGE refresh outcome unknown on this host", "Check USAGE Details for progress.")
+		elseif receipt.state == "running" then
+			fresh:toast("info", "Requested USAGE refresh on this host", "Follow progress in USAGE Details.")
+		elseif receipt.state == "idle" and type(receipt.last_completed_ms) == "number"
+			and receipt.last_completed_ms > previous_completed
+			and type(receipt.requested_at_ms) == "number" and receipt.requested_at_ms >= started
+			and receipt.last_completed_ms >= receipt.requested_at_ms then
+			if #(receipt.failures or {}) == 0 then
+				fresh:toast("success", "Refreshed USAGE on this host")
+			else
+				fresh:toast("info", "USAGE refresh finished with issues on this host", "Open USAGE Details for the last readings.")
+			end
+		else
+			fresh:toast("info", "USAGE refresh outcome unknown on this host", "Check USAGE Details for progress.")
+		end
+	end)
+end
+
 tern.command({ id = "refresh", title = "USAGE Refresh", icon = "gauge", group = "USAGE", run = function(cx)
 	local host = setup_module.attached(cx)
 	if host ~= nil then host_refresh(cx, host); return end
-	refresh:refresh(function(problem, fresh)
-		if problem ~= nil and fresh ~= nil then fresh:toast("error", "USAGE refresh failed", problem) end
-	end)
+	local_refresh()
 end })
 tern.command({ id = "details", title = "USAGE Details", icon = "gauge", group = "USAGE", run = details })
 -- Palette fallback for the status bar's account segments: one command per slot, listed only while its segment is drawn.
