@@ -694,6 +694,13 @@ protected_text, protected_writes = files[path], writes
 action(panel, state, "setup-save", block_cx)
 check(files[path] == protected_text and writes == protected_writes and state.setup.hold ~= nil,
 	"an unfinished replacement cannot erase a saved option")
+panel.event(state, { ev = "edit", id = "main.setup-arg-2", from = 0, to = 0, text = "x", cursor = 1, len = 0 }, block_cx)
+panel.event(state, { ev = "edit", id = "main.setup-arg-2", from = 0, to = 1, text = "", cursor = 0, len = 1 }, block_cx)
+panel.view(state, block_cx)
+action(panel, state, "setup-save", block_cx)
+saved = tern.json.decode(files[path])
+check(writes == protected_writes + 1 and #saved.agent.argv == 2 and saved.agent.argv[2] == "",
+	"explicitly editing a replacement to empty preserves its argv position")
 
 local literal_arguments = { "agent", "null", 'quoted "null"', "backslash\\", '\\\"null' }
 open_config({ glitch_root = "/null/glitch/", agent = { kind = "cli", argv = literal_arguments } })

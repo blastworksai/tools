@@ -22,7 +22,7 @@ local WORKSPACE_KINDS = {
 	backup = "Backup",
 }
 
-type Arg = { id: number, text: string, cursor: number, masked: boolean?, replacing: boolean? }
+type Arg = { id: number, text: string, cursor: number, masked: boolean?, replacement_pending: boolean? }
 type Setup = {
 	kind: string,
 	root: string,
@@ -487,7 +487,7 @@ local function save_setup(state: State)
 	end
 	local argv = {}
 	for _, argument in ipairs(setup.args) do
-		if argument.replacing and argument.text == "" then
+		if argument.replacement_pending then
 			hold(setup, "Enter a replacement for the saved value or remove the row.")
 			return
 		end
@@ -603,7 +603,10 @@ local function on_event(state: State, event: any, cx: any)
 		end
 		if next_value ~= nil and next_cursor ~= nil then
 			if root then setup.root, setup.root_cursor, setup.focus = next_value, next_cursor, "root"
-			else selected.text, selected.cursor, setup.focus = next_value, next_cursor, id end
+			else
+				if next_value ~= value then selected.replacement_pending = nil end
+				selected.text, selected.cursor, setup.focus = next_value, next_cursor, id
+			end
 		end
 		return
 	end
@@ -669,7 +672,7 @@ local function on_event(state: State, event: any, cx: any)
 	if entry.kind == "setup-replace-arg" and setup ~= nil then
 		for _, argument in ipairs(setup.args) do
 			if argument.id == entry.payload and argument.masked then
-				argument.text, argument.cursor, argument.masked, argument.replacing = "", 0, false, true
+				argument.text, argument.cursor, argument.masked, argument.replacement_pending = "", 0, false, true
 				setup.focus = nil
 				break
 			end
@@ -783,6 +786,7 @@ local function on_key(state: State, key: any, cols: number): boolean
 	if selected == nil or selected.masked then return false end
 	local value, cursor, handled = edit_value(selected.text, selected.cursor, key)
 	if value ~= selected.text then
+		selected.replacement_pending = nil
 		local field = tostring(selected.id)
 		local history = setup.undo[field] or {}; setup.undo[field] = history
 		text_edit.remember(history, selected.text, selected.cursor)
