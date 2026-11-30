@@ -42,13 +42,29 @@ function M.safe_label(value: any, record: any): string?
 	return value
 end
 
-function M.agent_label(record: any, fallback: string?): (string, string)
+local function account_reference(id: string): string
+	return "Account [" .. Codec.sha256("SPAWN account:" .. id):sub(1, 12) .. "]"
+end
+
+local function agent_label(record: any, fallback: string?): (string, string)
 	local provider = if type(record.provider) == "string" and M.ICONS[string.lower(record.provider)]
 		then record.provider else M.safe_label(record.provider, record) or fallback or "Custom"
 	local account = M.safe_label(record.account_label, record)
 	if not account and type(record.id) == "string" and record.id ~= "" then
-		account = "Account [" .. Codec.sha256("SPAWN account:" .. record.id):sub(1, 12) .. "]"
+		account = account_reference(record.id)
 	end
 	return if account and account ~= provider then provider .. " — " .. account else provider, provider
+end
+
+function M.agent_label(record: any, fallback: string?, roster: { any }?): (string, string)
+	local label, provider = agent_label(record, fallback)
+	if roster and type(record.id) == "string" and record.id ~= "" and M.safe_label(record.account_label, record) then
+		for _, other in ipairs(roster) do
+			if other.id ~= record.id and agent_label(other, fallback) == label then
+				return label .. " · " .. account_reference(record.id), provider
+			end
+		end
+	end
+	return label, provider
 end
 return M

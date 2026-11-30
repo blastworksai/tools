@@ -654,6 +654,15 @@ local function filtered_records(state)
 	end)
 	return matches
 end
+local function migration_source_label(source,index)
+	local label=source.label
+	if label=="Execution host" or label=="Execution host host" then return "Execution host copy" end
+	if label=="Execution host original" then return "Original execution host copy" end
+	local client,index_text=text(label):match("^Client copy(.-) (%d+)$")
+	if client=="" or client==" host" then return "Client copy "..index_text end
+	if client==" original" then return "Original client copy "..index_text end
+	return "Source "..tostring(index)
+end
 local function review_sections(state)
 	local review=state.snapshot.migration;local rows={};local ids={}
 	for _,source in ipairs(review.sources) do for _,record in ipairs(source.records) do ids[record.id]=true end end
@@ -663,8 +672,9 @@ local function review_sections(state)
 		for index,source in ipairs(review.sources) do
 			for _,record in ipairs(source.records) do
 				if record.id==id then
-					table.insert(options,{value=tostring(index),label="Source "..tostring(index)})
-					review_rows(rows,"source-"..id.."-"..tostring(index),{record},"Source "..tostring(index).." · Preserved candidate.")
+					local label=migration_source_label(source,index)
+					table.insert(options,{value=tostring(index),label=label})
+					review_rows(rows,"source-"..id.."-"..tostring(index),{record},label.." · Preserved candidate.")
 				end
 			end
 		end
@@ -1026,7 +1036,7 @@ local function managed_sections(state)
 	local notice=public_notice(state)
 	if notice then table.insert(rows,static_row("managed-notice","Setup status","Review",notice)) end
 	local options={{value="",label="Create a new managed record"}}
-	for _,record in ipairs(state.config.agents) do table.insert(options,{value=record.id,label=agent_label(record)}) end
+	for _,record in ipairs(state.config.agents) do table.insert(options,{value=record.id,label=agent_label(record,nil,state.config.agents)}) end
 	table.insert(rows,choice_row("managed-existing","Agent",state.managed_existing or "",options,"Update this agent without replacing other saved accounts."))
 	if draft.source_record and draft.source_record.backend=="ssh-command" then table.insert(rows,static_row("managed-local-conversion","Execution machine","Explicit route choice required","The old SSH destination is not verified as this machine, even if its name looks local. Only choose Local terminal or Native agent if this Tern execution machine is the intended target. Preparation checks the existing account here; it never reuses the SSH destination/key.")) end
 	if draft.source_record and not draft.source_record.enabled then table.insert(rows,action_row("managed-enable-agent","Enable agent",action(state,"managed-enable:"..draft.source_record.id),"Explicitly enables this saved launch choice. Preparation has not started; other agent settings remain unchanged.")) end
@@ -1214,7 +1224,7 @@ local function record_sections(state)
 		if record.review_required then
 			table.insert(rows,action_row(settings_review_row(record.id),"Review launch settings",action(state,"settings-review:"..record.id),"Review this agent's saved launch settings before approving."))
 		end
-		table.insert(sections,{id="record-"..record.id,page="agents",title=agent_label(record),rows=rows})
+		table.insert(sections,{id="record-"..record.id,page="agents",title=agent_label(record,nil,state.config.agents),rows=rows})
 	end
 	return sections
 end
@@ -1281,7 +1291,7 @@ local function roster_rows(state)
 		keys[record.id]=key
 		records[key]=record
 		local blocked=launch_blocked(record)
-		local label,provider=agent_label(record)
+		local label,provider=agent_label(record,nil,state.config.agents)
 		table.insert(rows,{id=key,cells={
 			agent={text=label,icon=ProviderIcons.for_provider(provider)},
 			state={badge={text=if blocked then "Blocked" else "Available",tone=if blocked then "warning" else "success"}},
@@ -1390,7 +1400,7 @@ local function spawn_page(state,cx)
 			rows=rows,selectable=true,selected=state.roster_selected}))
 		local record=if state.roster_detail then state.roster_records[state.roster_selected] else nil
 		if record then
-			local label,provider=agent_label(record)
+			local label,provider=agent_label(record,nil,state.config.agents)
 			local blocked=launch_blocked(record)
 			local pending=launch_pending(state,record.id)
 			local ticket=state.start_ticket
@@ -1592,7 +1602,7 @@ local function runtime_sections(state)
 		local target=if a.phase=="Exited" or a.phase=="Failed" or not a.unresolved then history else live
 		local phase=if state.scope_error and a.unresolved then "Unknown (last observed "..a.phase..")" else a.phase
 		local record=record_by_id(state,a.record_id)
-		local label=if record then agent_label(record) else agent_label({id=a.record_id},"Agent no longer configured")
+		local label=if record then agent_label(record,nil,state.config.agents) else agent_label({id=a.record_id},"Agent no longer configured")
 		local detail=phase
 		if state.advanced then
 			detail..=" · "..a.mode

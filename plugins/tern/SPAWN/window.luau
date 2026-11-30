@@ -115,8 +115,8 @@ end
 local function fail(cx: any, message: any)
 	cx:toast("error", "SPAWN", tostring(message))
 end
-local function label(record: any): string
-	return (ProviderIcons.agent_label(record))
+local function label(record: any, roster: { any }?): string
+	return (ProviderIcons.agent_label(record, nil, roster))
 end
 local function retained_label(job: any): string
 	if job.backend == "setup-default" then return "Guided setup" end
@@ -1068,9 +1068,9 @@ local function allocate_ticket(cx: any, origin: any, job: any, attempt: any, rep
 	end
 	await_submission(cx, track, complete)
 end
-local function launch_one(cx: any, origin: any, record: any)
+local function launch_one(cx: any, origin: any, record: any, target_label: string)
 	next_local_id += 1
-	local batch = { id = tostring(next_local_id), origin = origin, config_revision = origin.config_revision, attempts = {}, failed = 0, record_ids = { [record.id] = true }, target = label(record) }
+	local batch = { id = tostring(next_local_id), origin = origin, config_revision = origin.config_revision, attempts = {}, failed = 0, record_ids = { [record.id] = true }, target = target_label }
 	batches[batch.id] = batch
 	local changed = context_error(cx, origin, true)
 	if changed then batch.stopped = true; batch.outcome = "failed"; batch.reason = changed; batch_summary(cx, batch); return end
@@ -1106,8 +1106,9 @@ local function start_saved_agent(cx: any, target: number, record_id: string, rev
 		end
 		for _,record in value.records do
 			if record.id~=record_id then continue end
-			if record.enabled and not record.review_required and (record.backend~="native-agent" or nonempty(record.prompt)) then launch_one(fresh,origin,record);return end
-			launch_feedback(fresh, label(record), "failed", if record.enabled then "Review this agent in Agent settings." else "Enable this agent in Agent settings.")
+			local target_label = label(record, value.records)
+			if record.enabled and not record.review_required and (record.backend~="native-agent" or nonempty(record.prompt)) then launch_one(fresh,origin,record,target_label);return end
+			launch_feedback(fresh, target_label, "failed", if record.enabled then "Review this agent in Agent settings." else "Enable this agent in Agent settings.")
 			return
 		end
 		launch_feedback(fresh, "saved agent", "failed", "This agent is no longer saved. Choose another agent.")
@@ -1238,7 +1239,7 @@ open_running = function(cx: any, advanced: boolean?)
 			local track = tracked[attempt.id .. "@" .. origin.authority_id]
 			local record = records[attempt.record_id]
 			if track==nil then
-				table.insert(items,{kind="info",group="Current agents",label=(if record then label(record) else retained_label(attempt)).." · "..attempt.phase,icon=if record then ICONS[string.lower(record.provider)] or "sparkle" else "sparkle",detail="The original conversation is unavailable in this window."})
+				table.insert(items,{kind="info",group="Current agents",label=(if record then label(record,value.records) else retained_label(attempt)).." · "..attempt.phase,icon=if record then ICONS[string.lower(record.provider)] or "sparkle" else "sparkle",detail="The original conversation is unavailable in this window."})
 				groups["Current agents"]=true
 				continue
 			end
@@ -1249,7 +1250,7 @@ open_running = function(cx: any, advanced: boolean?)
 			if track.association_error ~= nil then detail ..= " · Original pane unavailable" end
 			if active(attempt) and verified and track.native_detail ~= nil then detail ..= " · " .. track.native_detail end
 			groups[group] = true
-			table.insert(items, { kind = "attempt", group = group, label = (if record then label(record) else retained_label(track.job)) .. " · " .. attempt.phase, icon = ICONS[string.lower(track.job.provider)] or "sparkle", detail = detail, attempt = attempt, job = track.job, verified = verified })
+			table.insert(items, { kind = "attempt", group = group, label = (if record then label(record,value.records) else retained_label(track.job)) .. " · " .. attempt.phase, icon = ICONS[string.lower(track.job.provider)] or "sparkle", detail = detail, attempt = attempt, job = track.job, verified = verified })
 		end
 		-- Informational: the host already ended the attempts its restart lost.
 		if value.host_restart_notice ~= nil then

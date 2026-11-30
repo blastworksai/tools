@@ -540,9 +540,10 @@ state.snapshot.attempts[1]=observedAttempt
 -- Single-agent rows follow saved Config order.
 local roster=clone(snapshot().records)
 local argsy=record('argsy');argsy.provider='kimi';argsy.account_label='Work';argsy.arguments={'--model','x y'};argsy.cwd='/srv'
+local sameLabel=record('same-label');sameLabel.provider=argsy.provider;sameLabel.account_label=argsy.account_label
 local off=record('off');off.enabled=false;off.account_label='disabled@example.invalid'
 local needs=record('needs');needs.review_required=true;needs.review_reason='Review the new command';needs.account_label='review@example.invalid'
-table.insert(roster,argsy);table.insert(roster,off);table.insert(roster,needs)
+table.insert(roster,sameLabel);table.insert(roster,argsy);table.insert(roster,off);table.insert(roster,needs)
 check(A.edit(state.binding,snapshot().config_revision,'replace-records',{records=roster}),'seed launchable, disabled and needs-review records')
 refresh()
 definition.event(state,{ev='action',id='main',act='page',value='start'},cx)
@@ -563,20 +564,31 @@ check(failedText:find('Couldn’t load agents',1,true) and failedText:find('Retr
  and failedWithoutError:find('Retry',1,true)
  and not failedText:find(state.snapshot.error,1,true)
  and runtime.json.decode(failedView[2].text:sub(16)).error==state.snapshot.error,'a definitive snapshot failure offers a safe Retry and keeps its hidden error')
-state.snapshot.migration={sources={},choices={}}
+local clientRecord=clone(argsy)
+clientRecord.arguments={'--private-client-fixture'}
+state.snapshot.migration={sources={
+ {label='Execution host',records={argsy}},
+ {label='Client copy 1',records={clientRecord}},
+},choices={}}
 local migrationView=definition.view(state,cx).main.children
 local migrationText=runtime.json.encode(migrationView[1])
 check(migrationText:find('Review saved sources before starting an agent.',1,true) and migrationText:find('Retry',1,true)
  and migrationText:find('Confirm selected migration',1,true) and not migrationText:find(state.snapshot.error,1,true)
- and P.equal(runtime.json.decode(migrationView[2].text:sub(16)).migration,state.snapshot.migration),'migration keeps its review controls, safe next step, and exact hidden review')
+ and migrationText:find('Execution host copy',1,true) and migrationText:find('Client copy 1',1,true)
+ and not migrationText:find(clientRecord.arguments[1],1,true)
+ and P.equal(runtime.json.decode(migrationView[2].text:sub(16)).migration,state.snapshot.migration),
+ 'migration names safe source provenance and keeps private settings in the hidden review only')
 refresh()
 local rows=start_table().rows
 check(#rows==#roster and start_button()==nil,'the saved roster appears with no Start before selection')
 local available=rows[#rows-2]
+local namesake=rows[#rows-3]
 local blocked=rows[#rows-1]
 local review=rows[#rows]
 check(available.cells.agent.text:find('Work',1,true) and available.id~='argsy'
  and available.cells.state.badge.text=='Available','ready agent keeps its safe display label and an opaque key')
+check(namesake.cells.agent.text:find('Work',1,true) and namesake.cells.agent.text~=available.cells.agent.text
+ and not namesake.cells.agent.text:find(sameLabel.id,1,true),'identical safe labels have distinct opaque references')
 check(blocked.cells.state.badge.text=='Blocked' and review.cells.state.badge.text=='Blocked',
  'disabled and review-required records are distinct from available records')
 check(blocked.cells.agent.text~=review.cells.agent.text and not blocked.cells.agent.text:find(off.account_label,1,true)
@@ -593,7 +605,8 @@ check(start_button().p.disabled and not reviewView:find(needs.review_reason,1,tr
 select_agent(available)
 local readyView=runtime.json.encode(definition.view(state,cx).main.children[1])
 check(start_button().p.disabled==false and not readyView:find('ordinary-cli',1,true) and not readyView:find('/srv',1,true)
- and not readyView:find('--model',1,true),'the selected ready view offers Start without its stored command, arguments or folder')
+ and not readyView:find('--model',1,true) and readyView:find(available.cells.agent.text,1,true),
+ 'the selected ready view keeps the distinct row label and withholds its stored command, arguments and folder')
 check(definition.key(state,{name='escape'},cx) and start_button()==nil and start_table().selected==available.id,
  'Escape closes details and retains the same row selection')
 end
