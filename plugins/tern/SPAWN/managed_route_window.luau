@@ -72,7 +72,7 @@ local function drive(cx,source,route,hooks,start,completed)
    local source_visible=hooks.member(fresh,origin,source)
    if not source_visible then track.cleanup=true;track.error=track.error or 'Diagnostic Config closed; owned worker cleanup only' end
    if route.cleanup_blocked then
-    fresh:toast('error','SPAWN',route.error or 'Native incarnation is unavailable; cleanup obligation preserved')
+    fresh:toast('error','SPAWN','Could not verify the diagnostic window. Cleanup is still pending.')
     active[route.nonce]=nil;return
    end
    if track.awaiting_launch then
@@ -101,7 +101,7 @@ local function drive(cx,source,route,hooks,start,completed)
    local pane,identity_error=owned(fresh,route,origin,hooks,track.pane,track.stopped)
    if identity_error then
     -- A failed/parked/ambiguous observation is a durable hold, never broad cleanup.
-    if tern.now()>track.deadline+15000 then fresh:toast('error','SPAWN',identity_error..'; cleanup obligation preserved');active[route.nonce]=nil;return end
+    if tern.now()>track.deadline+15000 then fresh:toast('error','SPAWN','Could not verify the diagnostic pane. Cleanup is still pending.');active[route.nonce]=nil;return end
     pcall(function() fresh.session:event(source,{ev='action',id='main',act='refresh'}) end)
     return
    end
@@ -256,8 +256,8 @@ prepare_consent=function(cx,link,hooks,captured)
   local input={nonce=nonce,config_revision=revision,window=binding.window,native_namespace=binding.native_namespace,native_conn=binding.native_conn,native_since=binding.native_since,consents=request.consents}
   if captured then input.reviewed=captured.reference;input.entries=manifest.entries end
   request.started=true
-  local sent,why=pcall(function()fresh.session:event(source,{ev='action',id='main',act=if captured then 'managed-reviewed-prepare' else 'managed-prepare-consent',value=tern.json.encode(input)})end)
-  if not sent then finish();fresh:toast('error','SPAWN','Preparation approval could not be delivered: '..tostring(why));return end
+  local sent=pcall(function()fresh.session:event(source,{ev='action',id='main',act=if captured then 'managed-reviewed-prepare' else 'managed-prepare-consent',value=tern.json.encode(input)})end)
+  if not sent then finish();fresh:toast('error','SPAWN','Could not confirm delivery of the preparation approval. Check Setup.');return end
   -- Approval delivery keeps its original 30s bound. Each resource phase gets
   -- 180s; only drive starts the independent, unchanged 45s diagnostic clock.
   request.preparation_deadline=tern.now()+180000
@@ -335,13 +335,13 @@ function M.consent(cx,link,hooks)
   local current=if fresh then hooks.capture(fresh) else nil
   local recipient=hooks.recipient()
   if err or not current or current.host~=origin.host or current.session~=origin.session or not hooks.member(fresh,origin,source) or type(recipient)~='table' or type(recipient.namespace)~='string' or recipient.window_key~=fresh:window_key() or tern.now()>request.deadline then
-   pending[nonce]=nil;if fresh then fresh:toast('error','SPAWN',err or 'The clicked window changed; no diagnostic was launched.') end;return
+   pending[nonce]=nil;if fresh then fresh:toast('error','SPAWN','Could not verify the clicked window. The diagnostic did not start.') end;return
   end
   local binding={window=recipient.window_key,native_namespace=recipient.namespace,native_conn=recipient.conn,native_since=recipient.since}
-  local sent,why=pcall(function()
+  local sent=pcall(function()
    fresh.session:event(source,{ev='action',id='main',act='managed-route-consent',value=tern.json.encode({nonce=nonce,config_revision=revision,window=binding.window,native_namespace=binding.native_namespace,native_conn=binding.native_conn,native_since=binding.native_since,window_consent=request.token})})
   end)
-  if not sent then pending[nonce]=nil;fresh:toast('error','SPAWN','Diagnostic consent could not be delivered: '..tostring(why));return end
+  if not sent then pending[nonce]=nil;fresh:toast('error','SPAWN','Could not confirm delivery of the diagnostic consent. Check Setup.');return end
   local function wait_route(nextcx)
    if pending[nonce]~=request then return end
    if not nextcx or not recipient_matches(nextcx,binding,hooks) then pending[nonce]=nil;return end

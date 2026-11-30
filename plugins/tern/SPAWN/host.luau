@@ -15,6 +15,7 @@ local Resolution = require("./launch_resolution")
 local PageNavigation = require("./page_navigation")
 local WindowJournal = require("./window_journal")
 local SetupDiscovery = require("./setup_discovery")
+local ProviderIcons = require("./provider_icons")
 -- The status-bar prompt claim is serialised on this single host thread (see status/status_prompt.luau).
 require("./status/status_prompt").host_serve()
 local observer_namespace, observer_migration_error = WindowJournal.host_initialize(function()
@@ -27,6 +28,12 @@ local MAX_INSPECTIONS = 64 -- Active scan plus FIFO waiters, per visible panel.
 local INSPECTION_DEADLINE_MS = 54000
 
 local function text(value) return if type(value)=="string" then value else "" end
+local safe_label=ProviderIcons.safe_label
+local agent_label=ProviderIcons.agent_label
+local function model_label(value)
+	if type(value)=="string" and safe_label((value:gsub("(%d)%.","%1-")),{}) then return value end
+	return nil
+end
 local function host_key(discovery)
 	local host=if type(discovery)=="table" and type(discovery.host)=="table" then discovery.host else {}
 	for _,key in ipairs({"name","address","id","kind"}) do
@@ -417,18 +424,21 @@ tern.on("pane_exited",function(event)
 	local block=live_blocks[event.pane]
 	if block then block.state.closed=true;block.state.inspect_queue={};live_blocks[event.pane]=nil end
 end)
-local function mutate(state,cx,expected,op,data)
+local function mutate(state,cx,expected,op,data,before_write)
 	local binding=state.binding
 	verify(state,cx,function(session,err)
-		if not session then state.notice=err;return end
-		if state.binding~=binding then state.notice="stale-authority: review the refreshed settings and repeat your action";return end
-		if not state.binding or not reload(state) then return end
-		local ok,why=Authority.edit(state.binding,expected,op,data)
-		reload(state);state.notice=if ok then "Saved. No agents were launched." else why
-		state.editing=nil
+		if not session then state.notice=err
+		elseif state.binding~=binding then state.notice="stale-authority: review the refreshed settings and repeat your action"
+		elseif state.binding and reload(state) then
+			if before_write and not before_write(true) then return end
+			local ok,why=Authority.edit(state.binding,expected,op,data)
+			reload(state);state.notice=if ok then "Saved. No agents were launched." else why
+			state.editing=nil
+			return
+		end
+		if before_write then before_write(false) end
 	end)
 end
-local ProviderIcons=require("./provider_icons")
 local function action(state,name) return name.."@"..tostring(if state.snapshot then state.snapshot.config_revision else -1) end
 local function switch_row(id,label,on,hint) return {id=id,label=label,hint=hint,control={k="switch",on=on}} end
 local function text_row(id,label,value,hint,disabled) return {id=id,label=label,hint=hint,disabled=disabled,control={k="text",value=value,mono=true}} end
@@ -466,32 +476,148 @@ local function unprepared_ids(state)
 end
 local SETUP_RESULT_NOTICE="Setup result received. SPAWN saves, prepares and verifies the approved agents automatically."
 local GUIDED_HELP="Guided setup opens a helper beside SPAWN that finds your agents and asks you to approve the exact roster once. SPAWN then saves, prepares and verifies them automatically; there is no second approval. Choose the devices below, then start."
-local function readable_fields(rows,prefix,label,value)
+local SAFE_NOTICES={
+	[SETUP_RESULT_NOTICE]=SETUP_RESULT_NOTICE,
+	["Saved. No agents were launched."]="Settings saved.",
+	["Record unchanged. No agents were launched."]="Settings already match.",
+	["Agent enabled. Review its settings before preparing; no agent has started."]="Agent enabled. Review its settings before preparation.",
+	["Setup dismissed. Saved agents and resources are unchanged."]="Setup dismissed.",
+	["Guided setup requested; the SPAWN window starts it."]="Guided setup requested.",
+	["Guided setup is already queued."]="Guided setup is already queued.",
+	["Review pasted JSON first"]="Review the pasted settings before saving.",
+}
+local function public_notice(state)
+	local notice=text(state.notice)
+	if notice=="" then return nil end
+	local saved=notice:match("^SPAWN SETUP SUCCESSFUL — saved and verified (%d+) agents%.")
+	if saved then return "Saved and verified "..saved.." agents." end
+	if notice:find("^SPAWN Setup failed") then return "Setup failed. Check the setup controls before retrying." end
+	if notice:find("^stale%-%w+") then return "Settings changed. Select the agent or reopen the current settings." end
+	return SAFE_NOTICES[notice] or "Check the result in this view before trying again."
+end
+local RETAINED_FIELDS={
+	authorization=true,bytes=true,claim=true,error=true,fenced=true,job=true,ok=true,op=true,
+	outcomes=true,phase=true,result=true,retained_result=true,revision=true,state=true,status=true,wake=true,
+}
+local RETAINED_COUNTS={bytes=true,revision=true}
+local RETAINED_STATES={
+	Pending=true,Starting=true,Running=true,Exited=true,Failed=true,Unknown=true,["Waiting for input"]=true,
+	accepted=true,completed=true,failed=true,pending=true,refused=true,rejected=true,retired=true,
+	retained_unapplied=true,started=true,uncertain=true,
+}
+-- Data can appear in map keys as well as values. Show only known field names and state facts.
+local function readable_fields(rows,prefix,label,value,field)
 	if type(value)~="table" then
-		table.insert(rows,static_row(prefix,label,tostring(value),"Retained observation; not permission to launch."))
+		local shown=if field and type(value)=="boolean" then tostring(value)
+			elseif RETAINED_COUNTS[field] and type(value)=="number" then tostring(value)
+			elseif (field=="state" or field=="status" or field=="phase") and RETAINED_STATES[value] then value
+			else "Withheld"
+		table.insert(rows,static_row(prefix,label,shown,"Retained observation."))
 		return
 	end
-	local keys={};for key in pairs(value) do table.insert(keys,key) end
+	local keys={}
+	for key in pairs(value) do table.insert(keys,key) end
 	table.sort(keys,function(a,b)if type(a)=="number" and type(b)=="number" then return a<b end;return tostring(a)<tostring(b) end)
 	if #keys==0 then table.insert(rows,static_row(prefix,label,"None","No retained entries.")) end
-	for _,key in ipairs(keys) do
-		if key=="initial_prompt" and type(value[key])=="string" then
-			table.insert(rows,static_row(prefix.."-"..key,label.." · Initial prompt",tostring(#value[key]).." bytes","Open Advanced for raw prompt diagnostics; the original bytes remain in the machine channel."))
-		else readable_fields(rows,prefix.."-"..tostring(key),label.." · "..tostring(key),value[key]) end
+	for index,key in ipairs(keys) do
+		local known=if RETAINED_FIELDS[key] then key else nil
+		local name=known or "Item "..tostring(index)
+		readable_fields(rows,prefix.."-"..tostring(index),label.." · "..name,value[key],known)
 	end
 end
+local REVIEW_FACTS={
+	Backend=true,Enabled=true,Placement=true,["Review required"]=true,["Fresh native default"]=true,
+	["Task argument index"]=true,["Mailbox verified"]=true,["Capacity limit"]=true,
+}
 local function review_rows(rows,prefix,records,hint)
-	local review,why=Review.prepare({schema=2,setup_run_id="config-display",confirmed=true,agents=records},"config-display")
-	if not review then table.insert(rows,static_row(prefix,"Record review unavailable",tostring(why),"Preserved source was not changed."));return end
-	for _,record in ipairs(review.rows) do
+	local review=Review.prepare({schema=2,setup_run_id="config-display",confirmed=true,agents=records},"config-display")
+	if not review then
+		table.insert(rows,static_row(prefix,"Record review unavailable","Check the submitted settings","The saved roster is unchanged."))
+		return
+	end
+	for i,record in ipairs(review.rows) do
+		local label=agent_label(records[i])
 		for index,field in ipairs(record.fields) do
-			table.insert(rows,static_row(prefix.."-"..record.id.."-"..tostring(index),record.label.." · "..field.label,field.value,hint))
+			local shown=if REVIEW_FACTS[field.label] then field.value elseif field.value=="(empty string)" then "Empty" else "Withheld"
+			table.insert(rows,static_row(prefix.."-"..tostring(i).."-"..tostring(index),label.." · "..field.label,shown,hint))
 		end
 	end
 end
 local function record_by_id(state,id)
 	for index,record in ipairs(state.config.agents) do if record.id==id then return record,index end end
 	return nil,nil
+end
+local REVIEW_PLACEMENT={tab="New tab",split="Split",replace_if_alone="Replace if alone"}
+local REVIEW_BACKEND={["local-terminal"]="Terminal",["native-agent"]="Native agent",["ssh-command"]="SSH terminal"}
+local REVIEWABLE_FIELDS={
+	id=true,provider=true,account_label=true,enabled=true,placement=true,backend=true,command=true,
+	arguments=true,effort=true,review_required=true,review_reason=true,
+}
+local function reviewable_launch(record)
+	-- Only a bare, exact CLI name is a displayable command. Provider detection alone
+	-- also accepts paths and wrappers, and cannot establish the executable.
+	local cli=Config.record_cli(record)
+	if cli==nil or record.command~=cli or record.provider:lower()~=cli
+		or record.backend~="local-terminal" or REVIEW_PLACEMENT[record.placement]==nil
+		or next(record.arguments)~=nil then return nil end
+	for field,value in pairs(record) do
+		if not REVIEWABLE_FIELDS[field] and not (field=="fresh_native_default" and value==false) then return nil end
+	end
+	if record.effort~=nil and Selectors.effort_error(cli,record.effort) then return nil end
+	local candidate=Authority.clone(record)
+	candidate.review_required=nil;candidate.review_reason=nil
+	local validated=Config.validate_record(candidate)
+	if not validated or not Dispatch.protocol.equal(validated,candidate) or Config.selector_error(validated) then return nil end
+	return validated
+end
+local function settings_review_row(id) return "settings-review:"..id end
+local function clear_settings_review(state,restore_focus)
+	local review=state.settings_review
+	if not review then return end
+	if state.prefs_actions then state.prefs_actions[review.token]=nil end
+	state.settings_review=nil
+	state.focus=if restore_focus then settings_review_row(review.record.id) else nil
+end
+local function settings_review_ready(state)
+	return state.page=="agents" and state.binding and state.snapshot and state.snapshot.ready
+		and not (state.scope_error or state.reload_error or state.queue_error or state.transport_error or observer_migration_error)
+end
+local function settings_review_matches(state,review)
+	return review and settings_review_ready(state) and state.settings_review==review
+		and state.binding==review.binding and state.snapshot.authority_id==review.authority
+		and state.snapshot.config_revision==review.revision
+		and Dispatch.protocol.equal(record_by_id(state,review.record.id),review.record)
+end
+local settings_review_sequence=0
+local function begin_settings_review(state,id,revision)
+	if not settings_review_ready(state) then return end
+	local record=record_by_id(state,id)
+	if not record or not record.review_required then return end
+	clear_settings_review(state,false)
+	settings_review_sequence+=1
+	state.settings_review={
+		record=Authority.clone(record),binding=state.binding,authority=state.snapshot.authority_id,revision=revision,
+		token=string.format("review-%d-%08x-%08x",settings_review_sequence,math.random(0,2147483647),math.random(0,2147483647)),
+	}
+	state.editing=nil;state.focus=nil;state.notice=nil
+end
+local function confirm_settings_review(state,cx,id,revision,token)
+	local review=state.settings_review
+	if not token or not review or review.pending or review.token~=token or review.record.id~=id or review.revision~=revision
+		or not settings_review_matches(state,review) then return end
+	local validated=reviewable_launch(review.record)
+	if not validated then return end
+	local _,index=record_by_id(state,id)
+	local records=Authority.clone(state.config.agents);records[index]=validated
+	review.pending=true
+	state.prefs_actions[token]=nil
+	mutate(state,cx,revision,"replace-records",{records=records},function(verified)
+		if state.settings_review~=review then return false end
+		local current=verified and settings_review_matches(state,review)
+		clear_settings_review(state,false)
+		if verified and not current then state.notice="stale-config: review the refreshed settings and repeat your action" end
+		return current
+	end)
 end
 local function record_row_id(state,id,field) return "agent:"..id..":"..field..":"..tostring(state.snapshot.config_revision) end
 local function parse_record_row(item)
@@ -500,14 +626,18 @@ local function parse_record_row(item)
 	return id,field,tonumber(revision)
 end
 local function provider_options(state)
-	local providers={};local seen={}
+	local providers,seen={},{}
 	for _,record in ipairs(state.config.agents) do
 		local key=string.lower(record.provider)
-		if not seen[key] then seen[key]=true;table.insert(providers,record.provider) end
+		if not seen[key] then
+			seen[key]=true
+			local _,provider=agent_label(record)
+			table.insert(providers,{value=record.provider,label=provider})
+		end
 	end
-	table.sort(providers,function(a,b)return string.lower(a)<string.lower(b) end)
+	table.sort(providers,function(a,b)return string.lower(a.label)<string.lower(b.label) end)
 	local options={{value="",label="All providers"}}
-	for _,provider in ipairs(providers) do table.insert(options,{value=provider,label=provider}) end
+	for _,provider in ipairs(providers) do table.insert(options,provider) end
 	return options
 end
 local function filtered_records(state)
@@ -524,6 +654,15 @@ local function filtered_records(state)
 	end)
 	return matches
 end
+local function migration_source_label(source,index)
+	local label=source.label
+	if label=="Execution host" or label=="Execution host host" then return "Execution host copy" end
+	if label=="Execution host original" then return "Original execution host copy" end
+	local client,index_text=text(label):match("^Client copy(.-) (%d+)$")
+	if client=="" or client==" host" then return "Client copy "..index_text end
+	if client==" original" then return "Original client copy "..index_text end
+	return "Source "..tostring(index)
+end
 local function review_sections(state)
 	local review=state.snapshot.migration;local rows={};local ids={}
 	for _,source in ipairs(review.sources) do for _,record in ipairs(source.records) do ids[record.id]=true end end
@@ -533,14 +672,15 @@ local function review_sections(state)
 		for index,source in ipairs(review.sources) do
 			for _,record in ipairs(source.records) do
 				if record.id==id then
-					table.insert(options,{value=tostring(index),label=source.label})
-					review_rows(rows,"source-"..id.."-"..tostring(index),{record},"Source: "..source.label..". Preserved candidate; choose one source below.")
+					local label=migration_source_label(source,index)
+					table.insert(options,{value=tostring(index),label=label})
+					review_rows(rows,"source-"..id.."-"..tostring(index),{record},label.." · Preserved candidate.")
 				end
 			end
 		end
-		table.insert(rows,choice_row("review:"..id..":"..tostring(state.snapshot.config_revision),id.." · source",if review.choices[id]~=nil then tostring(review.choices[id]) else "",options,"Every record needs an explicit choice. Originals remain preserved."))
+		table.insert(rows,choice_row("review:"..id..":"..tostring(state.snapshot.config_revision),"Agent "..tostring(table.find(sorted,id)).." · source",if review.choices[id]~=nil then tostring(review.choices[id]) else "",options,"Every record needs an explicit choice. Originals remain preserved."))
 	end
-	table.insert(rows,action_row("review-confirm","Confirm selected migration",action(state,"review-confirm"),review.reason))
+	table.insert(rows,action_row("review-confirm","Confirm selected migration",action(state,"review-confirm"),"Choose a saved source for each agent."))
 	return {{id="migration",page=state.page,title="Review saved sources",rows=rows}}
 end
 -- An active setup run is a setup helper attempt that has not ended.
@@ -590,7 +730,11 @@ local function setup_sections(state)
 	table.insert(guided,find)
 	if topology.observation then
 		local options={}
-		for _,device in ipairs(topology.observation.devices) do table.insert(options,{value=tostring(device.id),label=device.name..(if device.id==topology.observation.current then " — current execution machine" else "")..(if device.state~="connected" then " — "..device.state else "")}) end
+		for _,device in ipairs(topology.observation.devices) do
+			local label=if device.id==topology.observation.current then "This execution machine"
+				else safe_label(device.name,{host=device.address}) or "Execution machine "..tostring(device.id)
+			table.insert(options,{value=tostring(device.id),label=label..(if device.state~="connected" then " — "..device.state else "")})
+		end
 		table.insert(guided,child(choice_row("setup-primary","Which Device is the primary execution machine?",tostring(topology.selected),options,"Discovery and preparation will run there, under the selected existing account. Other machines keep their own saved agents; no cross-host federation is configured.")))
 	end
 	local launch=child(action_row("setup-start-helper","Start Guided setup — may use model credits",action(state,"setup-start-helper"),"Uses your current Tern default agent on the selected machine, on the left of SPAWN. It discovers commands and asks for your settings approval once; it does not start orchestration work."))
@@ -599,12 +743,12 @@ local function setup_sections(state)
 	elseif topology.request then launch.disabled="Wait for the current discovery."
 	elseif topology.mode=="multi" and not topology.observation then launch.disabled="Find execution machine(s) first, then choose the primary machine." end
 	table.insert(guided,launch)
-	if topology.error then table.insert(guided,static_row("setup-device-error","Execution machine","Setup required",topology.error)) end
+	if topology.error then table.insert(guided,static_row("setup-device-error","Execution machine","Setup required","Find execution machines again before continuing.")) end
 	if busy then
 		table.insert(guided,child(action_row("setup-result","Recover setup result",action(state,"launch-result"),"Recovery only: SPAWN normally saves the approved result by itself. This asks the SPAWN window that started the run to process it once; nothing is saved twice.")))
 	end
 	local rows={
-		action_row("setup-add-local","Add agent on "..tostring(state.host and state.host.name or state.host_key or "this machine"),action(state,"add-local"),"Choose a provider and account, then review its launch settings."),
+		action_row("setup-add-local","Add agent on this machine",action(state,"add-local"),"Choose a provider and account, then review its launch settings."),
 	}
 	-- Preparation follows installation order: saved agents that ORCH+ still needs
 	-- prepared get ONE action for the missing work; prepared agents are reused.
@@ -620,7 +764,7 @@ local function setup_sections(state)
 				end
 			end
 			if not candidates then
-				table.insert(rows,static_row("setup-managed","Prepare agents for ORCH+","Setup required",tostring(blocked)))
+				table.insert(rows,static_row("setup-managed","Prepare agents for ORCH+","Setup required","Review the enabled agents and their launch settings."))
 			else
 				local label="Prepare agents for ORCH+"
 				local hint=tostring(#missing).." saved agent(s) still need preparation. Already prepared agents are reused, not repeated."
@@ -644,31 +788,31 @@ local function setup_sections(state)
 	for _,job in ipairs(state.snapshot.jobs or {}) do
 		if job.setup and (state.advanced or not job.setup_consumed) then
 			local status=if job.setup_discarded then "Discarded without saving" elseif job.setup_consumed then "Agents saved" elseif job.pending_bytes and job.pending_bytes>0 then "Ready to save your agents" else "Answer the setup questions"
-			table.insert(rows,static_row("setup-submission-"..job.attempt_id,"Guided setup result",status,if state.advanced then "Run "..tostring(job.setup_run_id)..". Review the exact retained settings; saving does not launch agents." else "The helper holds your one approval. SPAWN saves, prepares and verifies the roster by itself; if that did not finish, choose Recover setup result."))
+			table.insert(rows,static_row("setup-submission-"..job.attempt_id,"Guided setup result",status,if state.advanced then "Review the retained result before saving." else "The helper holds your one approval. SPAWN saves, prepares and verifies the roster by itself; if that did not finish, choose Recover setup result."))
 			if job.pending_bytes and job.pending_bytes>0 and not job.setup_consumed then
 				table.insert(rows,action_row("discard-setup-"..job.attempt_id,"Discard this setup result",action(state,"discard-setup:"..job.attempt_id),"Opens an explicit native decision for this exact pending submission. Saved records, helper conversations, other results and history remain unchanged."))
 			end
 		end
 	end
 	if state.advanced then
-		table.insert(rows,static_row("setup-host","Execution host",state.host_key or "Unknown","Settings belong to this host; labels do not isolate accounts."))
+		table.insert(rows,static_row("setup-host","Execution host","Current execution machine","Settings belong to this host; labels do not isolate accounts."))
 		table.insert(rows,action_row("setup-add-ssh","Add SSH record manually",action(state,"add-ssh"),"Review the SSH destination, command and account before launch."))
 		table.insert(rows,action_row("setup-reset",if state.armed=="reset-roster" then "Confirm delete saved roster" else "Delete saved roster",action(state,"reset-roster"),"Two deliberate clicks; installations, logins and launch history are unchanged."))
 		table.insert(rows,text_row("manual-json","Paste setup JSON",state.import_text,"Advanced manual recovery: use the original captured host and session. Pasted run IDs do not prove original automatic-source provenance; nothing starts."))
 		table.insert(rows,action_row("bridge-import","Allow roster import","bridge-import-open","Paste the complete migration preview JSON above. Opens an exact one-use host gate; no import or launch."))
 		table.insert(rows,action_row("bridge-import-cancel","Cancel pending roster import","bridge-import-cancel","Invalidates this panel's unconsumed migration gate."))
-		table.insert(rows,static_row("bridge-import-gate","Migration gate",state.bridge_import_gate or "Closed","Only an explicit owner action opens this gate. Runtime reload invalidates an unused gate."))
+		table.insert(rows,static_row("bridge-import-gate","Migration gate",if state.bridge_import_gate then "Open" else "Closed","Only an explicit owner action opens this gate. Runtime reload invalidates an unused gate."))
 		table.insert(rows,action_row("manual-review","Review pasted JSON",action(state,"manual-review"),"Validate every record, argument and existing ID before confirmation."))
 		for _,job in ipairs(state.snapshot.jobs or {}) do
 			if job.setup and job.pending_bytes and job.pending_bytes>0 and not job.setup_consumed then
-				table.insert(rows,action_row("manual-recover-"..job.attempt_id,"Recover retained setup "..tostring(job.setup_run_id),action(state,"manual-recover:"..job.attempt_id),"Review immutable accepted bytes from this original host/session, even if the original conversation or Config pane has closed. No file reread. Manual recovery does not prove original automatic-source provenance."))
+				table.insert(rows,action_row("manual-recover-"..job.attempt_id,"Recover retained setup result",action(state,"manual-recover:"..job.attempt_id),"Review immutable accepted bytes from this original host/session, even if the original conversation or Config pane has closed. No file reread. Manual recovery does not prove original automatic-source provenance."))
 			end
 		end
 	end
 	local preview,records=DispatchState.import_decode(state.import_text,true)
 	if preview and state.advanced then
-		table.insert(rows,static_row("bridge-import-source","Migration source",preview.source_client,"Source revision "..tostring(preview.source_revision).." · SHA256 "..preview.source_sha256))
-		table.insert(rows,static_row("bridge-import-target","Migration target",preview.target_host,"Must match this Config host before the one-use gate can open."))
+		table.insert(rows,static_row("bridge-import-source","Migration source","Captured client","Source revision "..tostring(preview.source_revision)))
+		table.insert(rows,static_row("bridge-import-target","Migration target","Captured host","Must match this Config host before the one-use gate can open."))
 		review_rows(rows,"bridge-import-record",records,"Non-secret configuration snapshot; divergent existing IDs remain a conflict.")
 	end
 	if state.import_review and state.advanced then
@@ -767,7 +911,9 @@ function managed_candidates(state,all,selected)
 end
 function native_check_scope(draft)
 	local source=draft.source_record or {}
-	return draft.provider.." — "..draft.account_label.." (model: "..tostring((if draft.model~=nil and draft.model~="" then draft.model else source.model) or "saved CLI settings/default")..(if draft.effort~=nil and draft.effort~="" then "; effort: "..draft.effort elseif source.effort then "; effort: "..source.effort else "")..(if source.profile then "; profile: "..source.profile else "").."; existing account: "..(if draft.user~="" then draft.user else "current OS account").."; arguments: "..(if draft.arguments~="" then draft.arguments else "none")..")"
+	local model=model_label(draft.model) or model_label(source.model) or "saved model or provider default"
+	local effort=safe_label(draft.effort,{}) or safe_label(source.effort,{})
+	return agent_label(draft).." (model: "..model..(if effort then "; effort: "..effort else "").."; uses saved permissions)"
 end
 local function managed_batch_offer(state,cx,expected,all,plan,missing)
 	if state.managed_busy or (state.managed_batch and state.managed_batch.status~="failed" and state.managed_batch.status~="completed") then state.notice="Setup is already running; no second preparation was requested.";return end
@@ -866,7 +1012,7 @@ local function managed_sections(state)
 	if candidates then
 		local names,native={},{}
 		for _,candidate in ipairs(candidates) do
-			local label=candidate.draft.provider.." — "..candidate.draft.account_label
+			local label=agent_label(candidate.draft)
 			table.insert(names,label)
 			if candidate.draft.backend=="native-agent" then table.insert(native,native_check_scope(candidate.draft)) end
 		end
@@ -875,29 +1021,31 @@ local function managed_sections(state)
 		table.insert(rows,batch_action)
 	elseif blocked and #state.config.agents>0 then table.insert(rows,static_row("managed-batch-prerequisite","Prepare saved agents","Setup required",blocked)) end
 	if #state.config.agents>0 and not state.managed_edit_one and not state.advanced then
-		if state.notice then table.insert(rows,static_row("managed-notice","Setup status","Review",state.notice)) end
+		local notice=public_notice(state)
+		if notice then table.insert(rows,static_row("managed-notice","Setup status","Review",notice)) end
 		table.insert(rows,action_row("managed-exercise","Check provider readiness…",action(state,"managed-exercise"),"Optional paid provider exercise, with separate consent. Required terminal setup above is offline."))
 		return {{id="managed-setup",page="managed",title="Prepare agents for ORCH+",rows=rows}}
 	end
 	if state.snapshot.host_os=="macos" and draft.backend=="local-terminal" then
 		local capability=state.terminal_capability
-		table.insert(rows,static_row("terminal-capability","Automatic terminal continuation",if state.terminal_capability_busy then "Checking" elseif capability then (if capability.available then "Available" else "Setup required") else "Not checked",if capability then capability.summary else "This optional macOS capability uses an existing Python 3 interpreter, standard-library ctypes and native libproc. It does not gate ordinary launches or native OMP, and SPAWN never installs Python automatically."))
+		table.insert(rows,static_row("terminal-capability","Automatic terminal continuation",if state.terminal_capability_busy then "Checking" elseif capability then (if capability.available then "Available" else "Setup required") else "Not checked",if capability then "Capability observation finished." else "This optional macOS capability uses an existing Python 3 interpreter, standard-library ctypes and native libproc. It does not gate ordinary launches or native OMP, and SPAWN never installs Python automatically."))
 		local check=action_row("terminal-capability-check","Check terminal continuation capability",action(state,"terminal-capability-check"),"Observe the execution host's real Python/libproc capability. If missing, use your approved macOS Python 3 installer, then check again; no credentials or permissions are changed.")
 		if state.terminal_capability_busy then check.disabled="Capability observation is already running" end
 		table.insert(rows,check)
 	end
-	if state.notice then table.insert(rows,static_row("managed-notice","Setup status","Review",state.notice)) end
+	local notice=public_notice(state)
+	if notice then table.insert(rows,static_row("managed-notice","Setup status","Review",notice)) end
 	local options={{value="",label="Create a new managed record"}}
-	for _,record in ipairs(state.config.agents) do table.insert(options,{value=record.id,label=record.provider.." — "..record.account_label}) end
+	for _,record in ipairs(state.config.agents) do table.insert(options,{value=record.id,label=agent_label(record,nil,state.config.agents)}) end
 	table.insert(rows,choice_row("managed-existing","Agent",state.managed_existing or "",options,"Update this agent without replacing other saved accounts."))
 	if draft.source_record and draft.source_record.backend=="ssh-command" then table.insert(rows,static_row("managed-local-conversion","Execution machine","Explicit route choice required","The old SSH destination is not verified as this machine, even if its name looks local. Only choose Local terminal or Native agent if this Tern execution machine is the intended target. Preparation checks the existing account here; it never reuses the SSH destination/key.")) end
 	if draft.source_record and not draft.source_record.enabled then table.insert(rows,action_row("managed-enable-agent","Enable agent",action(state,"managed-enable:"..draft.source_record.id),"Explicitly enables this saved launch choice. Preparation has not started; other agent settings remain unchanged.")) end
 	if draft.source_record and draft.source_record.review_required then table.insert(rows,action_row("managed-review-agent","Review agent settings",action(state,"managed-review:"..draft.source_record.id),"Review and approve its saved launch settings before resource or model checks.")) end
 	if state.snapshot.host_os~="windows" then
 		local native_options={{value="",label="Choose a discovered native route"}}
-		for index,route in ipairs(state.managed_native_choices or {}) do table.insert(native_options,{value=tostring(index),label=route.label.." — "..route.command}) end
+		for index,route in ipairs(state.managed_native_choices or {}) do table.insert(native_options,{value=tostring(index),label=safe_label(route.label,route) or "Native route "..tostring(index)}) end
 		table.insert(rows,choice_row("managed-native","Native account",state.managed_native_selected or "",native_options,"Actual Tern default and native agent routes on this execution host. Selecting a route never launches it; labels are not OS users. Existing matching SPAWN records keep their identity."))
-		if state.managed_native_error then table.insert(rows,static_row("managed-native-error","Native discovery","Review",state.managed_native_error)) end
+		if state.managed_native_error then table.insert(rows,static_row("managed-native-error","Native discovery","Review","Refresh to discover native accounts again.")) end
 	end
 	for _,field in ipairs(if state.advanced then {"id","provider","provider_family","account_label","executable","arguments","task_argument_index","cwd","root","user"} else {"provider","account_label","executable","cwd","user"}) do
 		if field=="user" and state.snapshot.host_os=="windows" then continue end
@@ -928,30 +1076,30 @@ local function managed_sections(state)
 	if state.managed_busy then table.insert(rows,static_row("managed-busy","Probe","Running","Wait for actual host/account/dependency/argv/helper observations.")) end
 	if state.managed_probe then
 		for index,observation in ipairs(state.managed_probe.observations) do
-			if state.advanced or observation.state~="passed" then table.insert(rows,static_row("managed-observation-"..index,observation.id,observation.state,observation.summary)) end
+			if state.advanced or observation.state~="passed" then table.insert(rows,static_row("managed-observation-"..index,observation.id,observation.state,"Resource check finished.")) end
 		end
 		local candidate=state.managed_record
 		if candidate and state.advanced then
-			table.insert(rows,static_row("managed-identity","Actual worker identity",candidate.mailbox.worker_identity,"One OS account does not isolate provider identities."))
-			table.insert(rows,static_row("managed-helper","Reviewed target helper",candidate.mailbox.helper_path,"Exact packaged bytes in a stable, digest-specific bundle."))
-			table.insert(rows,static_row("managed-producer","Verified producer helper",candidate.mailbox.producer_helper_path,"Packaged helper access is machine-observed, not a human attestation."))
+			table.insert(rows,static_row("managed-identity","Actual worker identity","Observed","One OS account does not isolate provider identities."))
+			table.insert(rows,static_row("managed-helper","Reviewed target helper","Verified","Exact packaged bytes in a stable, digest-specific bundle."))
+			table.insert(rows,static_row("managed-producer","Verified producer helper","Verified","Packaged helper access is machine-observed, not a human attestation."))
 			table.insert(rows,static_row("managed-capabilities","Managed capabilities",table.concat(candidate.mailbox.capabilities,", "),"Enabled record; "..candidate.mailbox.wake..". Provider authentication and task readiness are not inferred."))
-			table.insert(rows,static_row("managed-fresh","Fresh launch argv",candidate.fresh_executable.." "..Config.render_arguments(candidate.fresh_arguments),"Review provider fresh-session and permission flags explicitly; labels and role text grant no isolation."))
+			table.insert(rows,static_row("managed-fresh","Fresh launch argv","Configured","Review provider fresh-session and permission flags explicitly; labels and role text grant no isolation."))
 			table.insert(rows,static_row("managed-cli-proof","Provider CLI semantics","Not verified","A route diagnostic verifies only its observed boundary, not custom CLI flag meanings, authentication or task readiness."))
 		end
 		if state.managed_probe.passed then
-			table.insert(rows,static_row("managed-route-status","Launch verification",if state.managed_route then state.managed_route.status else "Ready to verify",if state.managed_route then state.managed_route.error or state.managed_route.summary or "Verification is running; successful cleanup saves setup automatically." else "The final check opens a temporary diagnostic and closes only that diagnostic before saving."))
+			table.insert(rows,static_row("managed-route-status","Launch verification",if state.managed_route then state.managed_route.status else "Ready to verify",if state.managed_route then if state.managed_route.error then "Verification needs attention. Check the current setup state." else "Successful verification saves setup automatically." else "The final check opens a temporary diagnostic and closes only that diagnostic before saving."))
 			if not state.managed_route and state.advanced then
 				table.insert(rows,action_row("managed-route-probe",if candidate and candidate.backend=="native-agent" then "Verify and save — uses model credits" else "Verify and save",action(state,"managed-route-probe"),"Native OMP sends one harmless startup body with your selected permissions and may use model credits. This is not a sandbox. Terminal uses an offline packaged helper. Neither certifies provider readiness."))
 			end
 		end
 	end
 	if state.managed_route and state.managed_route.cleanup_only and not state.managed_probe then
-		table.insert(rows,static_row("managed-route-status","Interrupted diagnostic",state.managed_route.status,state.managed_route.error or "The owning native window must positively identify and close its diagnostic. No launch is replayed. Another probe remains blocked until native cleanup is observed."))
+		table.insert(rows,static_row("managed-route-status","Interrupted diagnostic",state.managed_route.status,"The owning native window must identify and close its diagnostic before another probe can run."))
 	end
 	if state.advanced then table.insert(rows,action_row("managed-dismiss","Dismiss setup",action(state,"managed-dismiss"),"Preserves records/resources without claiming verification.")) end
 	local readiness=setup.readiness
-	table.insert(rows,static_row("managed-readiness","Provider readiness",(({not_run="Not checked",running="Checking",passed="Passed",failed="Needs attention"})[readiness.state] or readiness.state)..(if readiness.config_revision~=state.snapshot.config_revision then " (stale)" else ""),readiness.summary.." Setup does not certify provider readiness."))
+	table.insert(rows,static_row("managed-readiness","Provider readiness",(({not_run="Not checked",running="Checking",passed="Passed",failed="Needs attention"})[readiness.state] or readiness.state)..(if readiness.config_revision~=state.snapshot.config_revision then " (stale)" else ""),"Check provider readiness to get a current result."))
 	table.insert(rows,action_row("managed-exercise","Check provider readiness…",action(state,"managed-exercise"),"Optional real task/report/check exercise in ORCH+, with separate consent."))
 	return {{id="managed-setup",page="managed",title="Prepare agents for ORCH+",rows=rows}}
 end
@@ -985,26 +1133,43 @@ end
 local function can_list_models(state,record,key)
 	return listing_route(state,record,key)~=nil
 end
+local function model_choice_label(value,record,ordinal,saved)
+	-- Display simple IDs and dotted numeric versions. Other spellings can be
+	-- valid selectors without being safe to show, such as a path.
+	local safe=#value<=48 and value:match("^[%a%d][%a%d._%-]*$")
+		and not (value:find("[^%d]%.") or value:find("%.[^%d]") or value:sub(-1)==".")
+		and value~=record.id and not ProviderIcons.is_private_label(value,record,"model")
+	local label=if safe then value else "Model "..tostring(ordinal)
+	return label..(if saved then " (saved)" else "")
+end
 local function model_rows(state,record,id,key)
 	local current=if record.model_selector then text(record.model) else ""
 	local legacy=record.model~=nil and record.model_selector~=true
+	local legacy_hint=""
+	if legacy then
+		local shown=model_label(record.model)
+		legacy_hint=if shown then "Saved label, display only: "..shown..". " else "The saved display label does not set a model. "
+	end
 	local listed=if state.model_lists then state.model_lists[model_list_key(state,record,key)] else nil
 	local helper=Selectors.helper(key) or ""
 	local rows={}
 	if listed and #listed>0 then
 		local options={{value="",label="CLI default"}}
 		local seen={}
-		for _,value in ipairs(listed) do seen[value]=true;table.insert(options,{value=value,label=value}) end
-		if current~="" and not seen[current] then table.insert(options,{value=current,label=current.." (saved)"}) end
-		table.insert(rows,choice_row(id,"Model",current,options,"Models the CLI itself lists. CLI default adds no model flag. "..(if legacy then "Saved label, display only, not sent to the CLI: "..record.model.."." else "")))
+		for _,value in ipairs(listed) do
+			seen[value]=true
+			table.insert(options,{value=value,label=model_choice_label(value,record,#options,false)})
+		end
+		if current~="" and not seen[current] then
+			table.insert(options,{value=current,label=model_choice_label(current,record,#options,true)})
+		end
+		table.insert(rows,choice_row(id,"Model",current,options,"Models the CLI itself lists. CLI default adds no model flag. "..legacy_hint))
 	else
-		table.insert(rows,text_row(id,"Model",current,(if legacy then "Saved label, display only, not sent to the CLI: "..record.model..". Type an exact model id here to send it as the CLI's model flag. " else "Exact model id, never an alias SPAWN invents. ")..helper.." Do not also type the model flag in Arguments."))
+		table.insert(rows,text_row(id,"Model",current,legacy_hint.."Type an exact model id. "..helper.." Do not also type the model flag in Arguments."))
 	end
 	if can_list_models(state,record,key) then
 		local busy=state.model_list_busy~=nil and state.model_list_busy[record.id]
-		local shown=listing_route(state,record,key)
-		local shown_argv,shown_user=shown.argv,shown.user
-		table.insert(rows,action_row("model-list-"..record.id,if busy then "Listing models..." else "List models",action(state,"model-list:"..record.id),"Runs "..table.concat(shown_argv," ").." read-only as "..(if shown_user~="" then shown_user else "the current account")..". It starts no agent and saves nothing; if the CLI cannot list (not signed in, no listing) the Model field stays free text."..(if state.model_list_notes and state.model_list_notes[record.id] then " Last result: "..state.model_list_notes[record.id] else "")))
+		table.insert(rows,action_row("model-list-"..record.id,if busy then "Listing models..." else "List models",action(state,"model-list:"..record.id),"Asks the saved CLI for models without starting an agent. If the CLI cannot list models, enter a model in settings."..(if state.model_list_notes and state.model_list_notes[record.id] then " Last result: "..state.model_list_notes[record.id] else "")))
 	end
 	return rows
 end
@@ -1034,7 +1199,7 @@ local function record_sections(state)
 			table.insert(rows,text_row(prefix("provider_family"),"Underlying AI provider",text(record.provider_family),"For OMP and wrappers, declare the real underlying provider. This is configuration, not verified runtime identity."))
 			table.insert(rows,text_row(prefix("id"),"Stable id",record.id,"Launch-history identity.","Stable ids are immutable"))
 			table.insert(rows,text_row(prefix("user"),"Unix user",text(record.user),"Non-secret account routing; labels do not create users."))
-			table.insert(rows,text_row(prefix("json"),"Full record JSON","","Advanced: load this complete record including mailbox, fresh-launch and model/profile fields. Keep its stable ID; saving requires explicit settings approval before launch."))
+			table.insert(rows,text_row(prefix("json"),"Full record JSON","","Advanced: paste one complete replacement record, including mailbox, fresh-launch and model/profile fields. Keep its stable ID and review its settings before launch."))
 		end
 		if state.advanced then
 			if record.backend=="native-agent" or record.backend=="ssh-command" or record.host then table.insert(rows,text_row(prefix("host"),"Host",text(record.host),"Native host identity or explicit SSH destination.")) end
@@ -1057,14 +1222,13 @@ local function record_sections(state)
 			table.insert(rows,text_row(prefix("prompt"),"Approved startup prompt",text(record.prompt),"Delivered once per new Native OMP launch; never on reload. A custom nonempty prompt is preserved."))
 		end
 		if record.review_required then
-			table.insert(rows,static_row("review-reason-"..record.id,"Needs settings review",text(record.review_reason),"Edit the launch settings, then explicitly approve them."))
-			table.insert(rows,action_row("approve-"..record.id,"Approve reviewed command and settings",action(state,"approve:"..record.id),"Clears the review block only if the full canonical record validates."))
+			table.insert(rows,action_row(settings_review_row(record.id),"Review launch settings",action(state,"settings-review:"..record.id),"Review this agent's saved launch settings before approving."))
 		end
-		table.insert(sections,{id="record-"..record.id,page="agents",title=record.provider.." — "..record.account_label..(if state.advanced then " · "..record.id else ""),rows=rows})
+		table.insert(sections,{id="record-"..record.id,page="agents",title=agent_label(record,nil,state.config.agents),rows=rows})
 	end
 	return sections
 end
--- Each row publishes one saved-agent launch intent; orchestration belongs to ORCH+.
+-- Only the selected detail can publish a saved-agent launch intent.
 local PAGES={{id="runtime",label="Current agents",icon="sparkle"},{id="spawn",label="Start an agent",icon="sparkle"},{id="agents",label="Agent settings",icon="sparkle"},{id="managed",label="Prepare for ORCH+",icon="sparkle"},{id="setup",label="Setup",icon="sparkle"}}
 local PAGE_IDS={};for _,page in ipairs(PAGES) do PAGE_IDS[page.id]=true end
 local INTENT_KEY,INTENT_ROLE="spawn-launch-intent","spawn.launch.intent"
@@ -1091,82 +1255,208 @@ local function publish_intent(state,cx,kind,revision,record_id)
 		else "Spawn requested; the SPAWN window launches it."
 	cx:save()
 end
-local LAUNCH_LINE_MAX=160
-local function provider_key(record)
-	local key=string.lower(record.provider)
-	return if key:match("^[a-z0-9-]+$") then key else "other"
-end
-local function launch_line(record)
-	local command=text(record.command)
-	if command=="" and record.backend=="native-agent" then command="Native OMP" end
-	local arguments=Config.render_arguments(record.arguments)
-	local line=command..(if arguments~="" then " "..arguments else "").." · "..(if text(record.cwd)~="" then record.cwd else "default folder")
-	if #line>LAUNCH_LINE_MAX then
-		-- Cut before a UTF-8 continuation byte so the line stays valid text.
-		local cut=LAUNCH_LINE_MAX-3
-		while cut>0 and (string.byte(line,cut+1) or 0)>=0x80 and (string.byte(line,cut+1) or 0)<0xC0 do cut-=1 end
-		line=line:sub(1,cut).."…"
-	end
-	return line
-end
+local START_CONTENT="main.spawn-page.spawn-content"
+local START_TABLE=START_CONTENT..".spawn-roster"
+local START_BUTTON_MIN={h="2lines"}
 local function launch_blocked(record)
-	if not record.enabled then return "Disabled in Config" end
-	if record.review_required then return "Needs settings review: "..(if text(record.review_reason)~="" then record.review_reason else "approve its launch settings in Configured agents") end
-	if record.backend=="native-agent" and not text(record.prompt):find("%S") then return "Needs an approved startup prompt in Configured agents" end
+	if not record.enabled then return "Disabled in Agent settings." end
+	if record.review_required then return "Review and approve the launch settings in Agent settings." end
+	if record.backend=="native-agent" and not text(record.prompt):find("%S") then return "Set an approved startup prompt in Agent settings." end
+	if not text(record.command):find("%S") then return "Set a launch command in Agent settings." end
 	return nil
 end
--- Start an agent is SPAWN's own page: Tern's prefs rows have no icon slot (Tern 0.9.22),
--- so this one page draws a documented table (provider icon cell, command cell, Spawn button cell)
--- beside the same page navigation. Every other page stays on the prefs layout.
--- One bordered card per row: icon and bold title in the head; the detail and the button share the body line.
-local function spawn_card(key,icon,title,detail,button,mono)
-	local line={ui.node("col",{grow=1},{ui.text(ui.span(detail or "",if mono then "muted mono" else "muted"))}),button}
-	local props={role="spawn-card",key=key}
-	if icon then props.icon=icon end
-	return ui.card(title,{ui.node("row",{role="spawn-line",gap="sm"},line)},props)
+local function launch_pending(state,id)
+	for _,pending in ipairs(state.intents or {}) do
+		if pending.kind=="record" and pending.record_id==id then return true end
+	end
+	return false
 end
-local function spawn_agent_rows(state)
-	local rows={}
+local function roster_failed(state)
+	return state.scope_error or state.reload_error or state.queue_error or state.transport_error or state.presentation_error or observer_migration_error
+		or (state.snapshot and state.snapshot.ready==false)
+end
+local function roster_ready(state)
+	return state.snapshot and state.snapshot.ready and not roster_failed(state)
+end
+local function roster_rows(state)
+	state.roster_keys=state.roster_keys or {}
+	state.roster_sequence=state.roster_sequence or 0
+	local rows,records,keys={},{},{}
 	for _,record in ipairs(state.config.agents) do
+		local key=state.roster_keys[record.id]
+		if not key then
+			state.roster_sequence+=1
+			key="agent-"..tostring(state.roster_sequence)
+		end
+		keys[record.id]=key
+		records[key]=record
 		local blocked=launch_blocked(record)
-		local title={ui.span(record.provider.." — "..record.account_label,"strong")}
-		-- The reason stays on the row so a blocked agent is never silently dimmed.
-		if blocked then table.insert(title,ui.span("  · "..blocked,"muted")) end
-		table.insert(rows,spawn_card("spawn-launch:"..provider_key(record)..":"..record.id,ProviderIcons.for_provider(record.provider),title,launch_line(record),
-			ui.button("Spawn",{size="sm",title=blocked,disabled=blocked or false,actions={click=action(state,"launch:"..record.id)}}),true))
+		local label,provider=agent_label(record,nil,state.config.agents)
+		table.insert(rows,{id=key,cells={
+			agent={text=label,icon=ProviderIcons.for_provider(provider)},
+			state={badge={text=if blocked then "Blocked" else "Available",tone=if blocked then "warning" else "success"}},
+		}})
+	end
+	state.roster_keys=keys
+	state.roster_records=records
+	if state.roster_selected and not records[state.roster_selected] then
+		state.roster_selected=nil;state.roster_detail=nil
 	end
 	return rows
 end
-local function spawn_page(state,lead)
-	local nav={}
+local function select_start(state,key,detail)
+	if not roster_ready(state) or type(key)~="string" or not (state.roster_records and state.roster_records[key]) then return end
+	state.roster_selected=key
+	state.roster_detail=detail
+	state.start_ticket=nil
+	state.roster_submitted=nil
+	state.intent_refused=nil
+end
+local function start_selection(state,cx,ticket)
+	local selected=state.start_ticket
+	if state.page~="spawn" or not state.roster_detail or not selected or selected.token~=ticket
+		or selected.key~=state.roster_selected or not roster_ready(state) then return end
+	if selected.authority~=state.snapshot.authority_id or selected.revision~=state.snapshot.config_revision then
+		state.start_ticket=nil
+		state.roster_detail=nil
+		cx:toast("error","Couldn’t start "..selected.label,"Settings changed. Select the agent again.")
+		return
+	end
+	local record=record_by_id(state,selected.record_id)
+	if not record or launch_blocked(record) or launch_pending(state,selected.record_id) then return end
+	if #(state.intents or {})>=MAX_INTENTS then
+		state.intent_refused=true
+		cx:toast("error","Couldn’t start "..selected.label,QUEUE_FULL)
+		return
+	end
+	state.start_ticket=nil
+	state.roster_submitted=true
+	publish_intent(state,cx,"record",selected.revision,record.id)
+end
+local function page_nav(state)
+	local pages={}
 	for _,page in ipairs(PAGES) do
-		table.insert(nav,ui.button("",{icon=page.icon,title=page.label,aria={label=page.label},variant="quiet",on=page.id==state.page,
-			actions={click="page-go:"..page.id},key="spawn-nav:"..page.id}))
+		table.insert(pages,{id=page.id,label=if page.id=="spawn" then "Start" else page.label})
+	end
+	return ui.node("nav",{key="spawn-nav",variant="links",active=state.page,items=pages})
+end
+local function settings_review_page(state,review)
+	state.prefs_keys={};state.prefs_items={};state.prefs_actions={};state.prefs_values={}
+	local record=review.record
+	local label=agent_label({id=record.id,provider=Config.record_cli(record)})
+	local items={
+		{k="Agent",v=label},
+		{k="Launch mode",v=REVIEW_BACKEND[record.backend]},
+	}
+	local buttons={ui.button("Cancel",{key="settings-review-cancel",variant="quiet",min=START_BUTTON_MIN,actions={click="settings-review-cancel"}})}
+	local note
+	if review.pending then
+		note="Checking approval with the execution host."
+	elseif reviewable_launch(record) then
+		table.insert(items,{k="Command",v=record.command})
+		table.insert(items,{k="Arguments",v="None saved"})
+		table.insert(items,{k="Working directory",v="Inherited launch directory"})
+		table.insert(items,{k="Execution account",v="Current account on the execution host"})
+		table.insert(items,{k="Placement",v=REVIEW_PLACEMENT[record.placement]})
+		table.insert(items,{k="Model",v="CLI default"})
+		table.insert(items,{k="Effort",v=record.effort or "CLI default"})
+		note="Account details are masked. The command uses PATH. Saving approval starts no agent."
+		state.prefs_actions[review.token]=action(state,"approve:"..record.id)
+		table.insert(buttons,ui.button("Confirm approval",{key="settings-review-confirm",variant="primary",min=START_BUTTON_MIN,
+			actions={click="prefs-action="..review.token}}))
+	else
+		note="Approval blocked. A required launch detail cannot be shown safely. Edit the launch settings before reviewing again."
 	end
 	local body={
-		ui.node("row",{role="spawn-top"},{
-			ui.node("col",{grow=1},{ui.text(ui.span("02 · Start an agent","muted"))}),
-			ui.button("Close",{size="sm",variant="quiet",actions={click="close"},key="spawn-close"}),
-		}),
-		-- Plain bold text, not Markdown: some Tern builds draw a Markdown heading as its raw "#" source.
-		ui.node("row",{role="spawn-title"},{ui.text(ui.span("Start an agent","strong"))}),
-		ui.text(ui.span(lead,"muted")),
+		ui.node("kv",{key="settings-review-facts",items=items}),
+		ui.text(note),
+		ui.node("row",{key="settings-review-actions",gap="sm",wrap=true},buttons),
 	}
-	local agents=spawn_agent_rows(state)
-	if #agents==0 then
-		table.insert(body,ui.card(ui.span("Saved agents","strong"),{ui.text(ui.span("None. Add agents in Setup first.","muted"))},{role="spawn-card",key="spawn-launch-empty"}))
-	else for _,card in ipairs(agents) do table.insert(body,card) end end
-	if state.intent_refused then
-		table.insert(body,ui.card(ui.span(QUEUE_FULL,"strong"),{ui.text(ui.span("This click was not queued. Wait for the pending launch, then choose the agent again.","muted"))},{role="spawn-card",key="spawn-queue-full"}))
-	end
-	table.insert(body,ui.text(ui.span("Options","muted")))
-	table.insert(body,spawn_card("spawn-refresh",nil,ui.span("Refresh","strong"),"Reload saved settings and current agents.",ui.button("Refresh",{size="sm",actions={click="refresh"}})))
-	table.insert(body,spawn_card("spawn-advanced",nil,ui.span(if state.advanced then "Close Advanced" else "Advanced","strong"),"Raw diagnostics, full-record JSON and manual recovery.",
-		ui.button(if state.advanced then "Close Advanced" else "Advanced",{size="sm",actions={click=if state.advanced then "advanced-close" else "advanced-open"}})))
-	return ui.node("row",{role="spawn-start-page",gap="md",align="start"},{
-		ui.node("col",{role="spawn-nav",gap="xs"},nav),
-		ui.node("col",{role="spawn-page",gap="sm",grow=1,flex=1,fill=true},body),
+	return ui.node("col",{key="spawn-settings-review",gap="sm"},{
+		page_nav(state),
+		ui.card("Review launch settings",body,{key="settings-review",basis=1}),
 	})
+end
+local function spawn_page(state,cx)
+	local rows=if roster_ready(state) then roster_rows(state) else nil
+	local legend
+	local body={}
+	local wide=(cx.cols or 0)>=112
+	if not rows then
+		state.start_ticket=nil
+		if roster_failed(state) then
+			table.insert(body,ui.card("Couldn’t load agents",{ui.button("Retry",{min=START_BUTTON_MIN,actions={click="refresh"}})},{key="spawn-roster",basis=1,tone="error"}))
+		else
+			table.insert(body,ui.node("shimmer",{text="Loading agents…",basis=1}))
+			table.insert(body,ui.node("skeleton",{key="spawn-roster",basis=1,shape="rows",rows=5}))
+		end
+	elseif #rows==0 then
+		table.insert(body,ui.node("empty",{key="spawn-roster",basis=1,title="No agents configured",text="Add an agent in Setup."},{
+			ui.button("Open Setup",{min=START_BUTTON_MIN,actions={click="page-go:setup"}}),
+		}))
+	else
+		table.insert(body,ui.node("table",{key="spawn-roster",basis=if wide and state.roster_detail then 0.55 else 1,grow=1,
+			cols={{id="agent",head="Agent",grow=1,priority=1},{id="state",head="Status"}},
+			rows=rows,selectable=true,selected=state.roster_selected}))
+		local record=if state.roster_detail then state.roster_records[state.roster_selected] else nil
+		if record then
+			local label,provider=agent_label(record,nil,state.config.agents)
+			local blocked=launch_blocked(record)
+			local pending=launch_pending(state,record.id)
+			local ticket=state.start_ticket
+			local inert=blocked or (state.roster_submitted and "Choose the agent again for a new request.") or false
+			if pending or inert then
+				ticket=nil
+				state.start_ticket=nil
+			elseif not ticket or ticket.key~=state.roster_selected or ticket.authority~=state.snapshot.authority_id or ticket.revision~=state.snapshot.config_revision then
+				state.start_sequence=(state.start_sequence or 0)+1
+				state.start_epoch=state.start_epoch or string.format("%08x%08x",math.random(1,2147483647),math.random(1,2147483647))
+				ticket={token="start-"..state.start_epoch.."-"..tostring(state.start_sequence),key=state.roster_selected,
+					record_id=record.id,authority=state.snapshot.authority_id,revision=state.snapshot.config_revision,label=label}
+				state.start_ticket=ticket
+			end
+			local state_label=if blocked then "Blocked" elseif pending then "Starting…" else "Available"
+			local tone=if blocked then "warning" elseif pending then "pending" else "success"
+			local detail={
+				ui.node("kv",{items={{k="Provider",v=provider}}}),
+				ui.node("badge",{text=state_label,tone=tone}),
+			}
+			if blocked then table.insert(detail,ui.text(blocked)) end
+			if state.roster_submitted and not pending then table.insert(detail,ui.text("Choose the agent again for a new request.")) end
+			if state.intent_refused then table.insert(detail,ui.text(QUEUE_FULL)) end
+			table.insert(detail,ui.node("row",{gap="sm",wrap=true},{
+				ui.button("Start",{key="spawn-start",variant="primary",min=START_BUTTON_MIN,disabled=inert,busy=pending,
+					actions=if ticket then {click="spawn-start="..ticket.token} else nil}),
+				ui.button("Back",{variant="quiet",min=START_BUTTON_MIN,actions={click="spawn-back"}}),
+			}))
+			local keys={ui.span("Esc","key"),ui.span(" Back","muted")}
+			if ticket then
+				table.insert(keys,1,ui.span(" Start   ","muted"))
+				table.insert(keys,1,ui.span("S","key"))
+			end
+			table.insert(detail,ui.text(keys))
+			table.insert(body,ui.card(label,detail,{key="spawn-detail",basis=if wide then 0.35 else 1,grow=1,icon=ProviderIcons.for_provider(provider)}))
+		else
+			state.start_ticket=nil
+			legend=ui.text({ui.span("↑ / ↓","key"),ui.span(" Select   ","muted"),ui.span("Enter","key"),ui.span(" Open details","muted")})
+		end
+	end
+	local children={
+		ui.node("row",{justify="between",align="center",wrap=true},{
+			ui.text(ui.span("SPAWN","title")),
+			ui.node("row",{gap="xs"},{
+				ui.button("Refresh",{variant="quiet",min=START_BUTTON_MIN,actions={click="refresh"}}),
+				ui.button(if state.advanced then "Close Advanced" else "Advanced",{variant="quiet",
+					min=START_BUTTON_MIN,actions={click=if state.advanced then "advanced-close" else "advanced-open"}}),
+				ui.button("Close",{variant="quiet",min=START_BUTTON_MIN,actions={click="close"}}),
+			}),
+		}),
+		page_nav(state),
+		ui.text(ui.span("Start an agent","strong")),
+		ui.node("row",{key="spawn-content",gap="md",align="start",wrap=true},body),
+	}
+	if legend then table.insert(children,legend) end
+	return ui.node("col",{key="spawn-page",gap="sm"},children)
 end
 local function migration_hold(state,problem)
 	if type(problem)=="table" then problem=problem.message or problem.code end
@@ -1312,31 +1602,31 @@ local function runtime_sections(state)
 		local target=if a.phase=="Exited" or a.phase=="Failed" or not a.unresolved then history else live
 		local phase=if state.scope_error and a.unresolved then "Unknown (last observed "..a.phase..")" else a.phase
 		local record=record_by_id(state,a.record_id)
-		local label=if record then record.provider.." — "..record.account_label elseif state.advanced then a.record_id else "Agent no longer configured"
+		local label=if record then agent_label(record,nil,state.config.agents) else agent_label({id=a.record_id},"Agent no longer configured")
 		local detail=phase
 		if state.advanced then
-			detail..=" · "..a.mode.." · observer "..a.observer_id.." · pane "..tostring(a.pane or "unbound")
+			detail..=" · "..a.mode
 			if a.exit_status~=nil then detail..=" · exit "..tostring(a.exit_status) end
 			if a.error_category then detail..=" · "..a.error_category end
 		end
-		if a.diagnostic then detail..=" · "..a.diagnostic end
-		table.insert(target,static_row("attempt-"..a.id,label,detail,if state.advanced then "Observation scope "..a.scope..". Liveness is observer-reported, not authentication or readiness." else "This Tern session"))
+		if a.diagnostic then detail..=" · Diagnostic recorded" end
+		table.insert(target,static_row("attempt-"..a.id,label,detail,if state.advanced then "Liveness is observer-reported." else "This Tern session"))
 	end
 	if #live==0 then table.insert(live,static_row("live-empty","SPAWN launches","None","No live SPAWN launches in this native session.")) end
 	if #history==0 then table.insert(history,static_row("history-empty","Failed/exited history","None","Failed terminal output stays in its original shell pane.")) end
 	table.insert(history,action_row("clear-history",if state.armed=="clear-history" then "Confirm clear reviewed terminal history" else "Clear reviewed terminal history",action(state,"clear-history"),"Only terminal metadata is removed; panes and live attempts remain."))
 	if state.scope_error or not state.inventory then
-		table.insert(other,static_row("other-unknown","Observation scope","Unknown",state.scope_error or "Refresh to inspect visible host sessions."))
+		table.insert(other,static_row("other-unknown","Observation scope","Unknown","Refresh to inspect visible host sessions."))
 	else
 		local seen={}
 		for _,session in ipairs(state.inventory.sessions) do
-			if session.id~=state.origin_session and not seen[session.id] then seen[session.id]=true;table.insert(other,static_row("other-"..tostring(session.id),text(session.name),"Native session "..tostring(session.id),"Read-only visible host inventory; never imported as a configured account. Parked membership is unknown.")) end
+			if session.id~=state.origin_session and not seen[session.id] then seen[session.id]=true;table.insert(other,static_row("other-"..tostring(session.id),"Tern session","Session "..tostring(session.id),"Read-only visible host inventory; never imported as a configured account. Parked membership is unknown.")) end
 		end
 		if #other==0 then table.insert(other,static_row("other-empty","Other Tern sessions","None visible","Read-only scope: this authority's owning native window inventory. Other client views are available through Running agents.")) end
 		local forget=state.forget
 		local kept=if forget and forget.kept>0 then string.format(" %d absent sessions retained because obligations or captured state still require them.",forget.kept) else ""
 		local last=if forget then string.format("last run: %d sessions / %d attempts",forget.sessions,forget.attempts) else "not run yet"
-		local held=if state.forget_hold then " Cleanup held: "..state.forget_hold.."; saved histories retained." else ""
+		local held=if state.forget_hold then " Cleanup held. Saved histories are retained." else ""
 		if state.advanced or state.forget_hold then table.insert(other,static_row("forget-status","Ended sessions","Automatic cleanup"..(if state.advanced then " · "..last else ""),"Settled sessions are cleaned up automatically."..kept..held)) end
 	end
 	if not state.advanced then
@@ -1344,13 +1634,12 @@ local function runtime_sections(state)
 		return {{id="running",page="runtime",title="Current agents",rows=live},{id="other",page="runtime",title="Other Tern sessions",rows=other}}
 	end
 	for id,reply in pairs(state.snapshot.replies) do
-		readable_fields(transport,"reply-"..id,"Result "..id,reply)
-		if state.advanced then table.insert(transport,static_row("reply-raw-"..id,"Raw result",tern.json.encode(reply),"Advanced diagnostic; retained until acknowledged or explicitly reviewed.")) end
+		readable_fields(transport,"reply-"..id,"Result",reply)
 		table.insert(transport,action_row("review-reply-"..id,if state.armed=="review-reply:"..id then "Confirm reviewed result" else "Mark result reviewed",action(state,"review-reply:"..id),"The observer may no longer receive this result; inspect its exact outcome before confirmation."))
 	end
 	table.insert(transport,action_row("reset-transport",if state.armed=="reset-transport" then "Confirm transport identity reset" else "Reset reviewed transport",action(state,"reset-transport"),"Requires no pending requests and every result acknowledged or reviewed. Preserves roster and attempts; old clients must reopen Config."))
 	table.insert(transport,action_row("managed-migration-inspect","Inspect paired managed sources","managed-migration-inspect","Explicit HOST inspection publishes this source for ORCH+ without changing the read-only setup catalog. Incomplete peers remain visibly held."))
-	table.insert(transport,static_row("managed-migration-status","Paired managed migration",state.admin_status or "Not inspected",state.admin_error or "Inspect the exact current sources before any migration transition. Ordinary SPAWN remains independent."))
+	table.insert(transport,static_row("managed-migration-status","Paired managed migration",if state.admin_error then "Needs attention" elseif state.admin_status then "Observed" else "Not inspected","Inspect the current sources before a migration transition."))
 	if state.admin_qualification then readable_fields(transport,"managed-migration-source","Captured SPAWN source",state.admin_qualification.proof) end
 	if state.admin_observation and not state.admin_pending then
 		local nonce=state.admin_observation.nonce
@@ -1359,20 +1648,92 @@ local function runtime_sections(state)
 	end
 	if state.binding then
 		local owners,why=Dispatch.recovery_view(state.binding)
-		if not owners then table.insert(transport,static_row("bridge-recovery-error","Managed dispatch",tostring(why),"Preserve the transport registry; no automatic reset."))
+		if not owners then table.insert(transport,static_row("bridge-recovery-error","Managed dispatch","Unavailable","Retry the retained transport review."))
 		else for _,owner in ipairs(owners) do
 			local id=owner.logical_session_id
-			readable_fields(transport,"bridge-owner-"..id,"Managed controller "..id,owner)
+			readable_fields(transport,"bridge-owner-"..id,"Managed controller",owner)
 			table.insert(transport,action_row("bridge-recover-"..id,if owner.fenced then "I verified previous controller and pending launch executors stopped or retired" else "Fence managed controller for recovery","bridge-recover:"..id..":"..tostring(owner.revision)..":"..(if owner.fenced then "confirm" else "fence"),"Confirmation records operator attestation, not machine proof. Stop known-active executors first. It never starts a replacement or clears worker reservations."))
 		end end
 	end
 	return {{id="running",page="runtime",title="SPAWN launches",rows=live},{id="history",page="runtime",title="Failed/exited history",rows=history},{id="other",page="runtime",title="Other Tern sessions",rows=other},{id="transport",page="runtime",title="Transport review",rows=transport}}
 end
 local function request_page_context(state,entry)
+	clear_settings_review(state,false)
 	state.page_only=true;state.page_entry=entry;state.page=entry.page;state.native_window=entry.native_window
 	state.page_context_active=nil
 	state.page_context_request={entry=entry,nonce=string.format("page-%d-%08x-%08x",os.time(),math.random(1,2147483647),math.random(1,2147483647))}
 	state.notice="Waiting for SPAWN's own native context. Navigation has not created resources or completed setup."
+end
+local function private_row(field)
+	return field~="provider" and field~="provider_family" and field~="account_label"
+end
+local function prefs_view(state,sections,lead)
+	local previous=state.prefs_keys or {}
+	local keys,items,actions,values={},{},{},{}
+	state.prefs_sequence=state.prefs_sequence or 0
+	local function alias(kind,raw,binding)
+		local identity=kind..":"..raw
+		local key=previous[identity]
+		if not key then
+			state.prefs_sequence+=1
+			key=kind.."-"..tostring(state.prefs_sequence)
+		end
+		keys[identity]=key
+		binding[key]=raw
+		return key
+	end
+	for _,section in ipairs(sections) do
+		local record_id=section.id:match("^record%-(.+)$")
+		local record=if record_id then record_by_id(state,record_id) else state.managed_draft
+		if record_id then section.id=alias("section",section.id,{}) end
+		for _,row in ipairs(section.rows) do
+			local control=row.control
+			local id=row.id
+			local field=id:match("^agent:.+:([^:]+):%d+$") or id:match("^managed:(.+)$")
+			if field and control.k=="text" then
+				if control.value~="" then
+					if private_row(field) then
+						control.value="Configured"
+					else
+						control.value=safe_label(control.value,record or {}) or "Configured"
+					end
+					if not row.disabled then row.hint=(row.hint or "").." Type or paste a replacement." end
+				end
+			elseif control.k=="text" and (id=="manual-json" or id=="agents-filter-label") and control.value~="" then
+				control.value="Configured"
+			end
+			if id:find(":",1,true) or id:match("^approve%-") or id:match("^model%-list%-") or id:match("^review%-reason%-")
+				or id:match("^attempt%-") or id:match("^setup%-submission%-") or id:match("^discard%-setup%-") or id:match("^manual%-recover%-")
+				or id:match("^source%-") or id:match("^reply%-") or id:match("^review%-reply%-") or id:match("^bridge%-recover%-") or id:match("^bridge%-owner%-") then
+				row.id=alias("row",id,items)
+			end
+			if control.k=="action" and control.act:find(":",1,true) then
+				control.act="prefs-action="..alias("action",control.act,actions)
+			elseif control.k=="choice" and (id=="managed-existing" or id=="agents-filter-provider" or field=="model") then
+				for _,option in ipairs(control.options) do
+					if option.value~="" then
+						local raw=option.value
+						local value_key=alias("choice",raw,values)
+						option.value=value_key
+						if control.value==raw then control.value=value_key end
+					end
+				end
+			end
+		end
+	end
+	state.prefs_keys=keys;state.prefs_items=items;state.prefs_actions=actions;state.prefs_values=values
+	local editing=if state.editing then table.clone(state.editing) else nil
+	if editing then
+		editing.row=keys["row:"..editing.row] or editing.row
+		if type(editing.draft)=="string" then
+			-- Preserve the native editor's UTF-16 caret position without publishing its draft.
+			local _,non_bmp=editing.draft:gsub("[\240-\244]","")
+			editing.draft=string.rep("•",math.min(MAX_TEXT,(utf8.len(editing.draft) or #editing.draft)+non_bmp))
+		end
+		if type(editing.option)=="string" then editing.option=keys["choice:"..editing.option] or editing.option end
+	end
+	local focus=if state.focus then keys["row:"..state.focus] or state.focus else nil
+	return ui.node("prefs",{title="SPAWN",lead=lead,pages=PAGES,page=state.page,sections=sections,focus=focus,editing=editing})
 end
 local function view(state,cx)
 	local snapshot=if state.snapshot then Authority.clone(state.snapshot) else {version=2,host_key=state.host_key or "unknown",authority_id="unavailable",session_key="unknown",config_revision=0,records={},attempt_revision=0,attempts={},jobs={},replies={},request_sequences={},host_os=tern.runtime.os,host_shell=tern.getenv("SHELL") or tern.getenv("ComSpec") or "unknown",ready=false}
@@ -1387,12 +1748,20 @@ local function view(state,cx)
 	local failure=observer_migration_error or state.reload_error or state.queue_error or state.transport_error
 	if failure then snapshot.ready=false;snapshot.error=failure end
 	local lead="Choose an agent, start a conversation, or manage its settings."
+	local migration=state.snapshot and state.snapshot.migration
 	if state.notice==SETUP_RESULT_NOTICE and not (state.snapshot and setup_active(state)) then state.notice=nil end
-	if state.notice then lead..=" "..state.notice end
-	if snapshot.error then lead..=" "..snapshot.error end
+	if snapshot.error and (state.scope_error or state.reload_error or state.queue_error or state.transport_error or observer_migration_error) then
+		lead..=" Couldn’t load agents. Retry with Refresh."
+	elseif migration then
+		lead="Review saved sources before starting an agent."
+	else
+		local notice=public_notice(state)
+		if notice then lead..=" "..notice end
+	end
 	local sections={}
-	if state.snapshot then
-		if state.snapshot.migration then sections=review_sections(state)
+	if state.settings_review and not settings_review_matches(state,state.settings_review) then clear_settings_review(state,false) end
+	if not state.settings_review and state.snapshot then
+		if migration then sections=review_sections(state)
 		elseif state.page=="managed" then sections=managed_sections(state)
 		elseif state.page=="setup" then sections=setup_sections(state)
 		elseif state.page=="spawn" then sections={}
@@ -1400,21 +1769,26 @@ local function view(state,cx)
 		else sections=record_sections(state) end
 	end
 	if not state.binding and state.page_only then
-		table.insert(sections,{id="managed-page-entry",page=state.page,title="Prepare agents for ORCH+",rows={static_row("managed-page-context","Connecting to SPAWN",if state.page_context_request then "Waiting" else "Setup required",state.notice or "Refresh to reopen SPAWN on this execution machine. No resources have been prepared.")}})
+		table.insert(sections,{id="managed-page-entry",page=state.page,title="Prepare agents for ORCH+",rows={static_row("managed-page-context","Connecting to SPAWN",if state.page_context_request then "Waiting" else "Setup required","Refresh to reopen SPAWN on this execution machine.")}})
 	end
-	table.insert(sections,{id="refresh",page=state.page,title="Options",rows={
-		action_row("refresh","Refresh","refresh","Reload saved settings and current agents."),
-		action_row("advanced",if state.advanced then "Close Advanced" else "Advanced",if state.advanced then "advanced-close" else "advanced-open","Raw diagnostics, full-record JSON and manual recovery.\nNot required for Guided setup."),
-	}})
+	if not state.settings_review then
+		table.insert(sections,{id="refresh",page=state.page,title="Options",rows={
+			action_row("refresh",if migration then "Retry" else "Refresh","refresh","Reload saved settings and current agents."),
+			action_row("advanced",if state.advanced then "Close Advanced" else "Advanced",if state.advanced then "advanced-close" else "advanced-open","Additional settings and manual recovery.\nNot required for Guided setup."),
+		}})
+	end
 	local payload="SPAWN_STATE_V2 "..tern.json.encode(snapshot)
-	if #payload>120000 then
+	state.presentation_error=#payload>120000
+	if state.presentation_error then
 		lead..=" Snapshot exceeds capacity; preserved state was not truncated or reset."
 		payload="SPAWN_STATE_V2 "..tern.json.encode({version=2,host_key=snapshot.host_key,authority_id=snapshot.authority_id,session_key=snapshot.session_key,config_revision=snapshot.config_revision,records={},attempt_revision=snapshot.attempt_revision,attempts={},jobs={},replies={},request_sequences={},host_os=snapshot.host_os,host_shell=snapshot.host_shell,ready=false,error="Snapshot exceeds capacity; preserved state was not truncated or reset"})
 	end
 	local diagnostic=ui.text(payload);diagnostic.p=diagnostic.p or {};diagnostic.p.key="spawn-state";diagnostic.p.hidden=true
-	local own_page=state.snapshot~=nil and not state.snapshot.migration and state.page=="spawn"
-	local children={if own_page then spawn_page(state,lead) else ui.node("prefs",{title="SPAWN",lead=lead,pages=PAGES,page=state.page,sections=sections,focus=state.focus,editing=state.editing}),diagnostic}
-	if state.advanced then table.insert(children,ui.text("Advanced raw diagnostics\n"..payload)) end
+	local own_page=state.page=="spawn" and not migration
+	local page=if own_page then spawn_page(state,cx)
+		elseif state.settings_review then settings_review_page(state,state.settings_review)
+		else ui.node("col",{key="spawn-settings",gap="xs"},{page_nav(state),prefs_view(state,sections,lead)})
+	local children={page,diagnostic}
 	-- Always publish a readable queue, including before a fresh Config's first click.
 	-- Only a matching queue identity can prove durable ACK removal.
 	local intent=ui.text(tern.json.encode({schema=1,queue_id=state.intent_queue_id,intents=state.intents or {}}));intent.p=intent.p or {};intent.p.key=INTENT_KEY;intent.p.role=INTENT_ROLE;intent.p.hidden=true
@@ -1451,7 +1825,7 @@ local function view(state,cx)
 		if pending and not pending.consumed then
 			local result=ui.text(pending.bytes);result.p=result.p or {};result.p.key="spawn-setup-result";result.p.role="spawn.setup.result";result.p.hidden=true
 			table.insert(children,result)
-		elseif why then table.insert(children,ui.text("Setup result unavailable: "..tostring(why))) end
+		elseif why then table.insert(children,ui.text("Setup result unavailable")) end
 	end
 	return {main=ui.col(children)}
 end
@@ -1592,13 +1966,41 @@ local definition={
 	end,
 	view=function(state,cx)return view(state,cx) end,
 	event=function(state,event,cx)
+		local prefs_action
+		-- Native preferences send their action literally. Also accept the split
+		-- callback form, and resolve either through this pane's rendered actions.
+		local literal_alias=if event.ev=="action" then text(event.act):match("^prefs%-action=(.+)$") else nil
+		if event.ev=="action" and (event.act=="prefs-action" or literal_alias) then
+			prefs_action=literal_alias or event.value
+			local raw=state.prefs_actions and state.prefs_actions[prefs_action]
+			if state.page=="spawn" or not raw then return end
+			event=table.clone(event);event.act=raw;event.value=nil
+		elseif type(event.item)=="string" and (event.ev=="change" or event.ev=="activate") then
+			event=table.clone(event)
+			event.item=(state.prefs_items and state.prefs_items[event.item]) or event.item
+			if (event.item=="managed-existing" or event.item=="agents-filter-provider" or event.item:match("^agent:.+:model:%d+$")) and type(event.value)=="string" then
+				event.value=(state.prefs_values and state.prefs_values[event.value]) or event.value
+			end
+		end
 		local incoming=event
+		if event.ev=="select" and (event.id=="main.spawn-page.spawn-nav" or event.id=="main.spawn-settings.spawn-nav"
+			or event.id=="main.spawn-settings-review.spawn-nav") then
+			event={ev="action",act="page",value=event.item}
+		elseif event.id==START_TABLE and (event.ev=="select" or event.ev=="activate") then
+			if state.page=="spawn" then select_start(state,event.item,true) end
+			return
+		elseif event.ev=="action" and event.act=="spawn-start" then
+			start_selection(state,cx,event.value);return
+		elseif event.ev=="action" and event.act=="spawn-back" then
+			state.roster_detail=nil;state.start_ticket=nil;return
+		end
 		if event.ev=="action" and event.id=="main" and event.act=="spawn.migration-result" then migration_result(state,event,cx);return end
 		if event.ev=="action" and event.id=="main" and event.act=="managed-migration-consent" then migration_consent(state,event,cx);return end
 		if event.ev=="action" and event.id=="main" and event.act=="page-entry" then
 			local entry,why=PageNavigation.page(event.value)
 			if not entry then state.notice=why;return end
 			if state.native_window~=nil and state.native_window~=entry.native_window then state.notice="This SPAWN pane belongs to another native window; no page was rebound";return end
+			clear_settings_review(state,false)
 			if state.binding then state.page=entry.page;state.editing=nil;state.focus=nil;open(state,cx)
 			else request_page_context(state,entry) end
 			return
@@ -1743,6 +2145,7 @@ local definition={
 			return
 		end
 		local _,input_field=parse_record_row(incoming.item)
+		if state.settings_review and (event.ev=="change" or event.ev=="activate") then return end
 		if not state.advanced and (incoming.item=="manual-json" or input_field=="json"
 			or (event.ev=="action" and type(event.act)=="string" and (event.act:match("^manual%-") or event.act=="bridge-import-open"))) then
 			state.notice="Open Advanced explicitly to edit JSON or recover a setup result.";return
@@ -1784,33 +2187,34 @@ local definition={
 				else local id,field,revision=parse_record_row(incoming.item);if id then update_record(state,cx,id,field,incoming.value,revision) end end
 			end
 		elseif event.ev=="activate" then
-			local item=incoming.item;local draft=nil;local revision=nil
+			local item=incoming.item;local editable=false;local revision=nil
 			if item=="agents-filter-provider" then state.focus=item;state.editing={row=item,option=state.provider_filter};return
 			elseif item=="setup-device-mode" or item=="setup-primary" then
 				local topology=state.setup_topology
 				if topology then state.focus=item;state.editing={row=item,option=if item=="setup-device-mode" then topology.mode else tostring(topology.selected)} end
 				return
-			elseif item=="agents-filter-label" then draft=state.label_filter
-			elseif item=="manual-json" then draft=state.import_text
+			elseif item=="agents-filter-label" or item=="manual-json" then editable=true
 			elseif item=="managed-existing" then state.focus=item;state.editing={row=item,option=state.managed_existing or ""};return
 			elseif item=="managed-native" then state.focus=item;state.editing={row=item,option=state.managed_native_selected or ""};return
 			elseif type(item)=="string" and item:match("^managed:") then
 				local field=item:sub(9)
 				if field=="backend" then state.focus=item;state.editing={row=item,option=managed_draft(state).backend};return end
-				if MANAGED_FIELDS[field] then draft=managed_draft(state)[field] end
+				if MANAGED_FIELDS[field] then editable=managed_draft(state)[field]~=nil end
 			else
 				local id,field,rev=parse_record_row(item);revision=rev
 				if id then
 					local record=record_by_id(state,id)
 					if record and field=="json" then
 						if not state.snapshot or rev~=state.snapshot.config_revision then reload(state);state.notice="stale-config: activate the refreshed record editor";return end
-						draft=tern.json.encode(record)
-					elseif record and type(record[field])~="boolean" then draft=if field=="arguments" then Config.render_arguments(record.arguments) else text(record[field]) end
+						editable=true
+					elseif record and type(record[field])~="boolean" then editable=true end
 				end
 			end
-			if draft then state.focus=item;state.editing={row=item,draft=draft,cursor=utf16_length(draft),revision=revision} end
+			if editable then state.focus=item;state.editing={row=item,draft="",cursor=0,revision=revision} end
 		elseif event.ev=="action" then
+			if event.act=="settings-review-cancel" then clear_settings_review(state,true);return end
 			if event.act=="advanced-open" or event.act=="advanced-close" then
+				clear_settings_review(state,false)
 				state.advanced=event.act=="advanced-open";state.editing=nil;state.focus=nil;state.import_review=nil;return
 			end
 			if event.act=="managed-migration-inspect" then migration_start(state,cx,"inspect");return end
@@ -1822,12 +2226,16 @@ local definition={
 			end
 			local go_page=if type(event.act)=="string" then event.act:match("^page%-go:(%a+)$") else nil
 			if go_page then event.act="page";event.value=go_page end
-			if event.act=="page" and event.value=="start" then state.choose_start_page=true;open(state,cx);return end
+			if event.act=="page" and event.value=="start" then clear_settings_review(state,false);state.choose_start_page=true;open(state,cx);return end
 			if event.act=="page" and PAGE_IDS[event.value] then
+				clear_settings_review(state,false)
 				if state.page_only and not state.binding then if state.page_entry then request_page_context(state,state.page_entry) end;return end
-				state.page=event.value;state.focus=nil;state.editing=nil;state.armed=nil;open(state,cx);return
+				state.page=event.value;state.focus=nil;state.editing=nil;state.armed=nil
+				state.roster_detail=nil;state.start_ticket=nil
+				open(state,cx);return
 			end
 			if event.act=="refresh" then
+				clear_settings_review(state,false)
 				if state.page_only and not state.binding then if state.page_entry then request_page_context(state,state.page_entry) else state.notice="Invalid page entry; reopen Managed local setup from SPAWN" end;return end
 				if state.page=="managed" then state.managed_native_choices=nil;state.managed_native_request=nil;state.managed_native_error=nil end
 				open(state,cx);return
@@ -2014,10 +2422,15 @@ local definition={
 				if ok then state.bridge_import_gate=nil end
 				state.notice=if ok then "Import gate cancelled" else why;return
 			end
-			if event.act=="close" then if event.value==nil then state.closed=true;state.inspect_queue={};live_blocks[cx.pane]=nil;cx:exit(0) else state.editing=nil;state.focus=nil end;return end
+			if event.act=="close" then clear_settings_review(state,false);if event.value==nil then state.closed=true;state.inspect_queue={};live_blocks[cx.pane]=nil;cx:exit(0) else state.editing=nil;state.focus=nil end;return end
 			local op,rev=event.act:match("^(.*)@(%d+)$");local expected=tonumber(rev)
 			if not op or not state.snapshot then return end
+			local approve_id=op:match("^approve:(.+)$")
+			if approve_id then confirm_settings_review(state,cx,approve_id,expected,prefs_action);return end
 			if expected~=state.snapshot.config_revision then reload(state);state.notice="stale-config: review the refreshed settings and repeat your action";return end
+			local settings_review_id=op:match("^settings%-review:(.+)$")
+			if settings_review_id then begin_settings_review(state,settings_review_id,expected);return end
+			if state.settings_review then return end
 			local list_id=op:match("^model%-list:(.+)$")
 			if list_id then
 				local record=record_by_id(state,list_id)
@@ -2032,8 +2445,15 @@ local definition={
 					state.model_list_busy[list_id]=nil
 					if state.closed then return end
 					local ids=if stdout then Selectors.parse_models(key,stdout,tern.json.decode) else {}
-					if #ids>0 then state.model_lists[list_key]=ids;state.model_list_notes[list_id]=tostring(#ids).." models listed"
-					else state.model_lists[list_key]=nil;state.model_list_notes[list_id]="the CLI listed no models ("..(if stdout then "empty or unrecognised output" else tostring(why or "failed"):sub(1,160))..")" end
+					if #ids>0 then
+						state.model_lists[list_key]=ids
+						state.model_list_notes[list_id]=tostring(#ids).." models listed"
+					else
+						state.model_lists[list_key]=nil
+						state.model_list_notes[list_id]=if stdout then "The CLI listed no models"
+							elseif text(why):lower():find("sign in",1,true) then "Please sign in through your provider, then retry."
+							else "Couldn’t list models"
+					end
 					cx:render()
 				end,if route.user=="" then route.cwd else nil)
 				return
@@ -2194,15 +2614,6 @@ local definition={
 				table.insert(records,{id=id,provider=if op=="add-ssh" then "SSH agent" else "Local agent",account_label="Default",backend=if op=="add-ssh" then "ssh-command" else "local-terminal",enabled=true,placement="tab",arguments={},review_required=true,review_reason="Review this account's launch command and routing"})
 				state.page="agents";mutate(state,cx,expected,"replace-records",{records=records});return
 			end
-			local approve_id=op:match("^approve:(.+)$")
-			if approve_id then
-				local record,index=record_by_id(state,approve_id);if not record then return end
-				local candidate=Authority.clone(record)
-				candidate.review_required=nil;candidate.review_reason=nil
-				local validated,why=Config.validate_record(candidate);if not validated then state.notice=why;return end
-				local approve_problem=Config.selector_error(validated);if approve_problem then state.notice=approve_problem;return end
-				local records=Authority.clone(state.config.agents);records[index]=validated;mutate(state,cx,expected,"replace-records",{records=records});return
-			end
 			if op=="launch-setup" then
 				if setup_active(state) then state.notice="Guided setup is already active. Review its result or finish the original helper first.";return end
 				for _,intent in ipairs(state.intents or {}) do if intent.kind=="setup" then state.notice="Guided setup is already queued; no second helper was requested.";return end end
@@ -2239,11 +2650,6 @@ local definition={
 				state.notice="No matching unconsumed setup result remains; refresh before discarding.";return
 			end
 			if op=="launch-result" then publish_intent(state,cx,"result",expected);return end
-			local launch_id=op:match("^launch:(.+)$")
-			if launch_id then
-				if not record_by_id(state,launch_id) then reload(state);state.notice="That saved agent no longer exists; review the refreshed list";return end
-				publish_intent(state,cx,"record",expected,launch_id);return
-			end
 			if op=="reset-roster" or op=="clear-history" or op=="reset-transport" or op:match("^review%-reply:") then
 				if state.armed~=op then state.armed=op;state.armed_attempt_revision=state.snapshot.attempt_revision;state.notice="Inspect the displayed state, then click the confirmation again.";return end
 				state.armed=nil
@@ -2254,6 +2660,9 @@ local definition={
 		end
 	end,
 	key=function(state,key,cx)
+		if state.settings_review and key.name=="escape" and not (key.ctrl or key.alt or key.meta or key.shift) then
+			clear_settings_review(state,true);return true
+		end
 		local pasted=if key.name=="paste" and type(key.text)=="string" and #key.text<=4096 then Config.decode_setup_json(key.text) else nil
 		if (type(pasted)=="table" and pasted.kind=="spawn-setup-result") or (pasted==nil and key.name=="paste" and type(key.text)=="string" and key.text:find('"kind"%s*:%s*"spawn%-setup%-result"')) then
 			-- A refusal of an identified run is also published in the snapshot, bound to that run, so only its own
@@ -2291,16 +2700,42 @@ local definition={
 			end)
 			return true
 		end
-		local editing=state.editing;if type(editing)~="table" then return false end
+		local editing=state.editing
+		if type(editing)~="table" then
+			if key.ctrl or key.alt or key.meta or key.shift then return false end
+			if state.page~="spawn" or not roster_ready(state) then return false end
+			if key.name=="escape" and state.roster_detail then
+				state.roster_detail=nil;state.start_ticket=nil;return true
+			elseif key.name=="s" and state.roster_detail and state.start_ticket then
+				start_selection(state,cx,state.start_ticket.token);return true
+			elseif key.name=="enter" and not state.roster_detail and state.roster_selected then
+				select_start(state,state.roster_selected,true);return true
+			elseif not state.roster_detail and (key.name=="up" or key.name=="down") then
+				local rows=roster_rows(state)
+				if #rows==0 then return false end
+				local index=0
+				for i,row in ipairs(rows) do if row.id==state.roster_selected then index=i;break end end
+				local next_index=if key.name=="up" then math.max(1,index-1) else math.min(#rows,index+1)
+				select_start(state,rows[next_index].id,false);return true
+			end
+			return false
+		end
 		if key.name=="escape" then state.editing=nil;state.focus=nil;return true end
 		if type(editing.draft)~="string" then return false end
 		if key.name=="enter" then
+			if not editing.changed then state.editing=nil;state.focus=nil;return true end
 			if editing.row=="agents-filter-label" then state.label_filter=editing.draft
 			elseif editing.row=="manual-json" then state.import_text=editing.draft;state.import_review=nil
 			elseif editing.row:match("^managed:") then managed_change(state,editing.row:sub(9),editing.draft)
 			else local id,field,rev=parse_record_row(editing.row);if id then update_record(state,cx,id,field,editing.draft,rev) end end
 			state.editing=nil;state.focus=nil;return true
 		end
+		if key.name=="a" and (key.ctrl or key.meta) then editing.replace=true;return true end
+		if editing.replace and (key.name=="backspace" or key.name=="delete" or (type(key.text)=="string" and key.text~="" and #key.text<=MAX_TEXT)) then
+			local replacement=if key.name=="backspace" or key.name=="delete" then "" else key.text
+			editing.draft=replacement;editing.cursor=utf16_length(replacement);editing.replace=nil;editing.changed=true;return true
+		end
+		editing.replace=nil
 		local draft=editing.draft;local index,cursor=cursor_index(draft,editing.cursor);local bytes,units=boundaries(draft)
 		if key.name=="left" then if index>1 then editing.cursor=units[index-1];return true end;return false
 		elseif key.name=="right" then if index<#bytes then editing.cursor=units[index+1];return true end;return false
@@ -2308,7 +2743,7 @@ local definition={
 		elseif key.name=="delete" then if index>=#bytes then return false end;draft=draft:sub(1,bytes[index]-1)..draft:sub(bytes[index+1]);editing.cursor=cursor
 		elseif type(key.text)=="string" and key.text~="" and #draft+#key.text<=MAX_TEXT then draft=draft:sub(1,bytes[index]-1)..key.text..draft:sub(bytes[index]);editing.cursor=cursor+utf16_length(key.text)
 		else return false end
-		editing.draft=draft;return true
+		editing.draft=draft;editing.changed=true;return true
 	end,
 	save=function(state)return {page=state.page,host_key=state.host_key,origin_session=state.origin_session,origin_scope=state.origin_scope,intents=state.intents,intent_queue_id=state.intent_queue_id} end,
 }

@@ -1178,6 +1178,12 @@ local function setup_context(scope,context)
 	if config_count~=1 then return nil,"Original Config pane is missing from its native session" end
 	return {client=client,panes=panes,config_cwd=config_cwd},nil
 end
+local function find_native_pane(panes,pane_id)
+	for _,pane in ipairs(panes) do
+		if pane.id==pane_id then return pane end
+	end
+	return nil
+end
 local function setup_source(root,scope,job,context,require_pane)
 	if not job or job.backend~="setup-default" or job.pane_reused then return nil,"Setup attempt is missing or inactive" end
 	local s=job.setup
@@ -1188,8 +1194,7 @@ local function setup_source(root,scope,job,context,require_pane)
 		or context.epoch~=s.origin_epoch then return nil,"Original setup host, Config pane or window incarnation changed" end
 	if require_pane then
 		if not job.native then return nil,"Setup native pane has not been bound" end
-		local found=nil
-		for _,pane in ipairs(native.panes) do if pane.id==job.native.pane then found=pane end end
+		local found=find_native_pane(native.panes,job.native.pane)
 		-- The folder is deliberately not compared here: bind already matched the exact launch folder, and
 		-- a helper (OMP) may leave it afterwards. Pane id, session, command and window incarnation are the identity.
 		if not found or found.session~=scope.native_session or found.command~=s.command then
@@ -1276,7 +1281,17 @@ local function dispatch(root,key,r,now,context)
 			if recovery and scope.launch.revision>=MAX_INT then return nil,"capacity" end
 			local validated,claim_error=untrusted_records(root,records);if not validated then return nil,claim_error end
 			local result,problem=import_records(root,validated);if not result then return nil,problem end
-			if recovery then recovery.pending.consumed=true;recovery.pending.bytes=nil;scope.launch.revision+=1 end
+			if recovery then
+				-- Record observed closure in the import transaction. A closed setup
+				-- pane no longer needs headroom for outstanding execution metadata.
+				if attempt(scope,recovery.id).unresolved and not find_native_pane(native.panes,recovery.native.pane) then
+					local settled,why=settle_attempt(scope,recovery.id,"Exited")
+					if not settled then return nil,why end
+				else
+					scope.launch.revision+=1
+				end
+				recovery.pending.consumed=true;recovery.pending.bytes=nil
+			end
 			return result
 		end
 		local job=scope.jobs[d.attempt_id]

@@ -167,11 +167,36 @@ check(sweepTimer~=nil and sweepTimer.ms==1,'host load arms the first settlement 
 local A,P,C=load('authority'),load('bridge_protocol'),load('config')
 local definition=assert(definitions.spawner)
 local opened={}
-local cx={pane=7,save=function()end,render=function()end,action=function()error('Editor launched a window action') end,
+local cx={pane=7,save=function()end,render=function()end,toast=function()end,action=function()error('Editor launched a window action') end,
  open=function(_,url,...)
   check(select('#',...)==0,'directed native consent never overrides the clicking client window')
   table.insert(opened,url)
  end}
+-- Contract tests address rows by their logical identity. Production uses
+-- pane-local opaque aliases at the Tern boundary.
+local function settings_node(rendered)
+ local page=rendered.main.children[1]
+ return page.p.key=='spawn-settings' and page.c[2] or nil
+end
+local function logical_sections(panel, rendered)
+ local sections=clone(assert(settings_node(rendered)).p.sections)
+ for _,section in ipairs(sections or {}) do
+  for _,item in ipairs(section.rows) do
+   item.id=(panel.prefs_items or {})[item.id] or item.id
+   local control=item.control
+   if control.k=='action' then
+    local action=control.act:match('^prefs%-action=(.+)$')
+    if action then control.act=assert(panel.prefs_actions[action]) end
+   elseif control.k=='choice' then
+    control.value=(panel.prefs_values or {})[control.value] or control.value
+    for _,option in ipairs(control.options) do
+     option.value=(panel.prefs_values or {})[option.value] or option.value
+    end
+   end
+  end
+ end
+ return sections
+end
 local function record(id)
  return {id=id,provider='custom',account_label=id,backend='local-terminal',command='ordinary-cli',arguments={},enabled=true,placement='tab'}
 end
@@ -203,16 +228,58 @@ local function row(revision)return 'agent:editable:json:'..tostring(revision or 
 local function activate()
  definition.event(state,{ev='activate',item=row()},cx)
  check(state.editing and state.editing.row==row(),'full-record editor activates the revision-bound row')
- return runtime.json.decode(state.editing.draft)
+ return clone(snapshot().records[1])
 end
 local function send(value,revision)
  definition.event(state,{ev='change',item=row(revision),value=runtime.json.encode(value)},cx)
+end
+local function find_node(node,matches)
+ if matches(node) then return node end
+ for _,child in ipairs(node.c or node.children or {}) do
+  local found=find_node(child,matches)
+  if found then return found end
+ end
+ return nil
+end
+local function review_card(rendered)
+ local page=rendered.main.children[1]
+ local body=if page.p.key=='spawn-settings-review' then page.c[2] else nil
+ return if body and body.k=='card' and body.p.key=='settings-review' then body else nil
+end
+local function settings_action(operation,reviewTitle)
+ local function matches(act)
+  local alias=act:match('^prefs%-action=(.+)$')
+  return (if alias then state.prefs_actions[alias] else act)==operation
+ end
+ local rendered=definition.view(state,cx)
+ local card=review_card(rendered)
+ if card then
+  if reviewTitle and card.head~=reviewTitle then return nil end
+  local button=find_node(card,function(node)
+   return node.k=='button' and node.p.actions and node.p.actions.click and matches(node.p.actions.click)
+  end)
+  return if button then button.p.actions.click else nil
+ end
+ if reviewTitle then return nil end
+ for _,section in ipairs(assert(settings_node(rendered)).p.sections) do
+  for _,item in ipairs(section.rows) do
+   if item.control.k=='action' and matches(item.control.act) then
+    return item.control.act
+   end
+  end
+ end
+ return nil
+end
+local function press_settings(act)
+ definition.event(state,{ev='action',act=act},cx)
 end
 local original=record('editable')
 original.fresh_executable='/tools/worker';original.fresh_arguments={'--fresh','--task'};original.task_argument_index=3
 original.cwd='/work';original.model='model-old';original.profile='profile-old';original.capacity_binding='account';original.capacity_limit=2
 original.mailbox={permitted_root='/mailboxes',helper_path='/tools/mailbox_target.sh',producer_helper_path='/tools/mailbox_worker.sh',worker_identity='worker',producer={read=true,write=true,hash=true,journal=true,poll=true},capabilities={'report-files-v1','worker-poll-v1','argv-v1'},wake='worker-poll-v1',verified=false,evidence_ref='fixture-unverified'}
 local other=record('other')
+other.provider='Claude';other.command='claude';other.review_required=true;other.review_reason='Review updated launch settings'
+other.account_label='fixture-review-account@example.invalid'
 check(A.edit(state.binding,snapshot().config_revision,'replace-records',{records={original,other}}),'seed two canonical records')
 refresh()
 local baseline=snapshot()
@@ -220,16 +287,33 @@ check(baseline.version==2 and type(baseline.jobs)=='table','host editor consumes
 state.page='agents'
 local normal=definition.view(state,cx)
 local normalEditor=false
-for _,section in ipairs(normal.main.children[1].p.sections) do
+for _,section in ipairs(logical_sections(state,normal)) do
  for _,item in ipairs(section.rows) do if item.id==row() then normalEditor=true end end
 end
 check(not normalEditor and normal.main.children[2].p.hidden==true,'Normal Config hides machine state and exposes no complete-record JSON editor')
+do
+ local field='agent:editable:cwd:'..tostring(baseline.config_revision)
+ local alias=assert(state.prefs_keys['row:'..field])
+ local function open() definition.event(state,{ev='activate',item=alias},cx) end
+ local beforeWrites=writes
+ open()
+ check(state.editing.draft=='' and state.editing.cursor==0,'opening a hidden value begins a blank replacement')
+ check(definition.key(state,{name='enter'},cx) and writes==beforeWrites and snapshot().records[1].cwd==original.cwd,
+  'Enter without a replacement keeps the saved value')
+ open()
+ definition.key(state,{name='paste',text='/fixture/🦉x'},cx)
+ definition.key(state,{name='left'},cx)
+ definition.key(state,{name='backspace'},cx)
+ check(state.editing.draft=='/fixture/x' and state.editing.cursor==9,'replacement text keeps UTF-16 caret and deletion boundaries')
+ check(definition.key(state,{name='escape'},cx) and state.editing==nil and writes==beforeWrites and snapshot().records[1].cwd==original.cwd,
+  'Escape abandons the replacement without touching the saved value')
+end
 definition.event(state,{ev='activate',item=row()},cx)
 check(state.editing==nil,'Normal Config refuses a crafted JSON editor activation until Advanced is explicit')
 definition.event(state,{ev='action',act='advanced-open'},cx)
 local rendered=definition.view(state,cx)
 local foundEditor=false
-for _,section in ipairs(rendered.main.children[1].p.sections) do
+for _,section in ipairs(logical_sections(state,rendered)) do
  for _,item in ipairs(section.rows) do
   if item.id==row() then foundEditor=item.control.k=='text' and item.control.value=='' end
  end
@@ -254,9 +338,9 @@ local forged=clone(baseline.records[1]);forged.mailbox.verified=true;forged.mail
 before=clone(saved);send(forged)
 check(P.equal(before,saved) and state.notice:find('Managed readiness cannot be supplied by JSON',1,true)~=nil,'full-record JSON cannot fabricate managed readiness or its evidence')
 edited=activate()
-edited.fresh_arguments={'--fresh','--task','--literal-profile'};edited.task_argument_index=3
+edited.fresh_arguments={'--fresh','--task','fixture-private-review-argument'};edited.task_argument_index=3
 edited.model='model-new';edited.profile='profile-new';edited.selector_evidence='fixture-only-selector-evidence'
-state.editing.draft=runtime.json.encode(edited)
+check(definition.key(state,{name='paste',text=runtime.json.encode(edited)},cx),'replacement JSON uses the ordinary paste path')
 check(definition.key(state,{name='enter'},cx),'full-record JSON saves through existing keyboard commit')
 local changed=snapshot()
 check(changed.config_revision==baseline.config_revision+1,'full-record save uses one canonical revision increment')
@@ -273,20 +357,77 @@ refresh()
 local bypass=clone(changed.records[1]);bypass.review_required=false;bypass.review_reason=nil;bypass.profile='profile-edited-again'
 send(bypass)
 check(snapshot().records[1].review_required==true,'JSON cannot self-approve by clearing review fields')
-definition.event(state,{ev='action',act='approve:editable@'..baseline.config_revision},cx)
-check(snapshot().records[1].review_required==true,'stale approval cannot clear the new review gate')
-definition.event(state,{ev='action',act='approve:editable@'..state.snapshot.config_revision},cx)
-local approved=snapshot()
-check(not approved.records[1].review_required and approved.records[1].review_reason==nil,'existing explicit Approve action clears the review gate')
-check(approved.records[1].mailbox.evidence_ref==edited.mailbox.evidence_ref and P.equal(approved.records[2],baseline.records[2]),'approval preserves existing evidence and other records')
+do
+ local title='Review launch settings'
+ local revision=state.snapshot.config_revision
+ local confirmComplex='approve:editable@'..revision
+ before=clone(saved)
+ press_settings(assert(settings_action('settings-review:editable@'..revision)))
+ local complexView=runtime.json.encode(definition.view(state,cx).main.children[1])
+ check(complexView:find(title,1,true) and not complexView:find(edited.fresh_arguments[3],1,true)
+  and settings_action(confirmComplex,title)==nil,'opaque launch arguments stay masked and block confirmation')
+ definition.event(state,{ev='action',act=confirmComplex},cx)
+ check(P.equal(before,saved),'crafted confirmation cannot approve unreviewable settings')
+ press_settings(assert(settings_action('settings-review-cancel',title)))
+
+ local confirmSimple='approve:other@'..revision
+ local openSimple='settings-review:other@'..revision
+ definition.event(state,{ev='action',act=confirmSimple},cx)
+ check(settings_action(confirmSimple)==nil and P.equal(before,saved),'direct approval leaves a review-required record unchanged')
+ press_settings(assert(settings_action(openSimple)))
+ local confirm=assert(settings_action(confirmSimple,title))
+ local simpleCard=assert(review_card(definition.view(state,cx)))
+ local details=simpleCard.c[1]
+ local facts={}
+ for _,item in ipairs(if details.k=='kv' then details.p.items else {}) do facts[item.k]=item.v end
+ check(facts.Command=='claude' and facts['Launch mode']=='Terminal'
+  and not runtime.json.encode(simpleCard):find(other.account_label,1,true),
+  'private review shows the one saved launch above the buttons and masks the account label')
+ definition.event(state,{ev='action',act=confirmSimple},cx)
+ check(P.equal(before,saved),'open review still requires its rendered confirmation')
+ holdInspection=true
+ press_settings(confirm)
+ local resumeCanceled=assert(deferred,'confirmation must wait for native membership')
+ press_settings(assert(settings_action('settings-review-cancel',title)))
+ holdInspection=false;deferred=nil
+ resumeCanceled({status=0,timed_out=false,stdout=runtime.json.encode(inventory)},nil)
+ press_settings(confirm)
+ check(settings_action(confirmSimple,title)==nil and P.equal(before,saved),'cancel stops the pending write and retires its confirmation')
+
+ press_settings(assert(settings_action(openSimple)))
+ local staleConfirm=assert(settings_action(confirmSimple,title))
+ local retiredAlias=assert(confirm:match('^prefs%-action=(.+)$'))
+ definition.event(state,{ev='action',act='prefs-action',value=retiredAlias},cx)
+ check(P.equal(before,saved),'reopening the same revision does not revive a canceled confirmation through the split action')
+ holdInspection=true
+ press_settings(staleConfirm)
+ check(deferred~=nil,'confirmation waits at the native membership boundary')
+ local nextRecords=clone(snapshot().records)
+ nextRecords[2].account_label='updated-other-label'
+ check(A.edit(state.binding,revision,'replace-records',{records=nextRecords}),'independent writer advances the revision during settings review')
+ before=clone(saved)
+ holdInspection=false;local resume=deferred;deferred=nil
+ resume({status=0,timed_out=false,stdout=runtime.json.encode(inventory)},nil)
+ check(P.equal(before,saved),'confirmation of a stale review cannot write')
+ refresh()
+ revision=state.snapshot.config_revision
+ press_settings(assert(settings_action('settings-review:other@'..revision)))
+ press_settings(assert(settings_action('approve:other@'..revision,title)))
+ local approved=snapshot()
+ nextRecords[2].review_required=nil;nextRecords[2].review_reason=nil
+ local noLaunch=(#approved.attempts==0 and #approved.jobs==0 and #(state.intents or {})==0)
+ check(approved.config_revision==revision+1 and P.equal(approved.records,nextRecords) and noLaunch,
+  'current confirmation clears only the reviewed record gate, preserves mailbox evidence and creates no launch')
+end
 -- A concurrent writer arrives after the UI prepared its complete replacement but
 -- before native membership verification finishes. The real revision fence wins.
+local latest=snapshot()
 local stale=activate();local staleRow=row();stale.profile='must-not-overwrite'
 holdInspection=true
 send(stale)
 check(deferred~=nil,'mutation remains pending at native membership boundary')
-local concurrent=clone(approved.records);concurrent[2].account_label='concurrent-other-label'
-check(A.edit(state.binding,approved.config_revision,'replace-records',{records=concurrent}),'independent writer advances canonical revision')
+local concurrent=clone(latest.records);concurrent[2].account_label='concurrent-other-label'
+check(A.edit(state.binding,latest.config_revision,'replace-records',{records=concurrent}),'independent writer advances canonical revision')
 before=clone(saved);holdInspection=false;local resume=deferred;deferred=nil
 resume({status=0,timed_out=false,stdout=runtime.json.encode(inventory)},nil)
 check(P.equal(before,saved),'stale full-record edit cannot overwrite concurrent records after async verification')
@@ -302,6 +443,11 @@ check(state.import_review~=nil,'ordinary import preview still validates the requ
 local recordsBefore=clone(snapshot().records)
 definition.event(state,{ev='action',act='manual-confirm@'..state.snapshot.config_revision},cx)
 check(P.equal(snapshot().records,recordsBefore) and #snapshot().attempts==0,'import refusal and editor flow preserve roster and start no workers')
+-- The remaining admission and managed-setup cases use an already approved
+-- complex record from the authority. The UI review above left it blocked.
+recordsBefore[1].review_required=nil;recordsBefore[1].review_reason=nil
+check(A.edit(state.binding,snapshot().config_revision,'replace-records',{records=recordsBefore}),'restore the preapproved complex fixture for independent admission and managed setup checks')
+refresh()
 local launch=clone(reserve)
 launch.request_id='editor-proof/2';launch.request_sequence=2;launch.acknowledged_requests={reserve.request_id}
 launch.expected_config_revision=snapshot().config_revision
@@ -314,7 +460,7 @@ check(admitted.attempts[1].purpose~='managed','ordinary editor admission never c
 definition.event(state,{ev='action',act='advanced-close'},cx)
 check(state.editing==nil and state.import_review==nil and not state.advanced,'closing Advanced clears editable/review state without altering the authority')
 local prefs_pages
-local function prefs()return definition.view(state,cx).main.children[1].p end
+local function prefs()return assert(settings_node(definition.view(state,cx))).p end
 -- Start an agent is SPAWN's own page (a table with icon cells), not a prefs page.
 local function page_nodes(kind)
  local found={}
@@ -327,24 +473,26 @@ local function page_nodes(kind)
  walk(definition.view(state,cx).main.children[1])
  return found
 end
-local function spawn_rows()
- local found,ordered={},{}
- for _,card in ipairs(page_nodes('card')) do
-  if type(card.p.key)=='string' and card.p.key:find('^spawn%-launch:') then
-   local line=card.c[1]
-   local go=line.c[2]
-   local head=card.head
-   local item={id=card.p.key,label=head[1],icon=card.p.icon,hint=line.c[1].c[1].text,reason=head[2],
-    disabled=if go.p.disabled then go.p.disabled else nil,control={k='action',act=go.p.actions.click,label=go.text}}
-   found[item.id]=item;table.insert(ordered,item)
-  end
- end
- return found,ordered
+local function start_table()
+ local tables=page_nodes('table')
+ check(#tables==1 and tables[1].p.key=='spawn-roster','Start shows one native roster table')
+ return tables[1].p
+end
+local function select_agent(row)
+ definition.event(state,{ev='select',id='main.spawn-page.spawn-content.spawn-roster',item=row.id},cx)
+end
+local function start_button()
+ for _,button in ipairs(page_nodes('button')) do if button.p.key=='spawn-start' then return button end end
+ return nil
+end
+local function press_start(act)
+ local value=assert(act:match('^spawn%-start=(.+)$'))
+ definition.event(state,{ev='action',act='spawn-start',value=value},cx)
 end
 local function rows_of(page)
  state.page=page
  local found,ordered={},{}
- for _,section in ipairs(prefs().sections) do
+ for _,section in ipairs(logical_sections(state,definition.view(state,cx))) do
   for _,item in ipairs(section.rows) do found[item.id]=item;table.insert(ordered,item) end
  end
  return found,ordered
@@ -396,6 +544,11 @@ check(hiddenRuntime.p.hidden and runtime.json.decode(hiddenRuntime.text:sub(16))
 definition.event(state,{ev='action',act='advanced-open'},cx)
 runtimeRows=rows_of('runtime')
 check(runtimeRows['attempt-'..liveId]~=nil and runtimeRows['clear-history']~=nil and runtimeRows['reset-transport']~=nil,'deliberate Advanced retains history and recovery controls')
+state.snapshot.replies['fixture-retained']={status='rejected',result={private_fixture_key=4296612}}
+local advancedView=runtime.json.encode(definition.view(state,cx).main.children[1])
+check(advancedView:find('rejected',1,true) and not advancedView:find('private_fixture_key',1,true)
+ and not advancedView:find('4296612',1,true),'Advanced keeps the retained outcome while withholding arbitrary map keys and values')
+state.snapshot.replies['fixture-retained']=nil
 definition.event(state,{ev='action',act='advanced-close'},cx)
 local observedAttempt=clone(state.snapshot.attempts[1])
 state.snapshot.attempts[1].phase='Unknown';state.snapshot.attempts[1].unresolved=true
@@ -404,29 +557,76 @@ state.snapshot.attempts[1]=observedAttempt
 -- Single-agent rows follow saved Config order.
 local roster=clone(snapshot().records)
 local argsy=record('argsy');argsy.provider='kimi';argsy.account_label='Work';argsy.arguments={'--model','x y'};argsy.cwd='/srv'
-local off=record('off');off.enabled=false
-local needs=record('needs');needs.review_required=true;needs.review_reason='Review the new command'
-table.insert(roster,argsy);table.insert(roster,off);table.insert(roster,needs)
+local sameLabel=record('same-label');sameLabel.provider=argsy.provider;sameLabel.account_label=argsy.account_label
+local off=record('off');off.enabled=false;off.account_label='disabled@example.invalid'
+local needs=record('needs');needs.review_required=true;needs.review_reason='Review the new command';needs.account_label='review@example.invalid'
+table.insert(roster,sameLabel);table.insert(roster,argsy);table.insert(roster,off);table.insert(roster,needs)
 check(A.edit(state.binding,snapshot().config_revision,'replace-records',{records=roster}),'seed launchable, disabled and needs-review records')
 refresh()
 definition.event(state,{ev='action',id='main',act='page',value='start'},cx)
 check(state.page=='spawn','the main SPAWN entry selects single-agent start from the authoritative reviewed roster')
 local rev=state.snapshot.config_revision
 state.page='spawn'
-local spawnRows,spawnOrder=spawn_rows()
-local launchRows={}
-for _,item in ipairs(spawnOrder) do if item.id:find('^spawn%-launch:') then table.insert(launchRows,item) end end
-check(#launchRows==#roster,'one Spawn row per saved record')
-for index,item in ipairs(launchRows) do
- local saved_record=roster[index]
- check(item.label==saved_record.provider..' — '..saved_record.account_label and item.control.act=='launch:'..saved_record.id..'@'..rev,'record rows follow Config order with Provider — Suffix labels')
+do
+local savedSnapshot=state.snapshot
+state.snapshot=nil
+check(#page_nodes('shimmer')==1,'an initial pending Start view still shows loading')
+state.snapshot=clone(savedSnapshot)
+state.snapshot.ready=false
+local failedWithoutError=runtime.json.encode(definition.view(state,cx).main.children[1])
+state.snapshot.error='private-authority-error-sentinel'
+local failedView=definition.view(state,cx).main.children
+local failedText=runtime.json.encode(failedView[1])
+check(failedText:find('Couldn’t load agents',1,true) and failedText:find('Retry',1,true)
+ and failedWithoutError:find('Retry',1,true)
+ and not failedText:find(state.snapshot.error,1,true)
+ and runtime.json.decode(failedView[2].text:sub(16)).error==state.snapshot.error,'a definitive snapshot failure offers a safe Retry and keeps its hidden error')
+local clientRecord=clone(argsy)
+clientRecord.arguments={'--private-client-fixture'}
+state.snapshot.migration={sources={
+ {label='Execution host',records={argsy}},
+ {label='Client copy 1',records={clientRecord}},
+},choices={}}
+local migrationView=definition.view(state,cx).main.children
+local migrationText=runtime.json.encode(migrationView[1])
+check(migrationText:find('Review saved sources before starting an agent.',1,true) and migrationText:find('Retry',1,true)
+ and migrationText:find('Confirm selected migration',1,true) and not migrationText:find(state.snapshot.error,1,true)
+ and migrationText:find('Execution host copy',1,true) and migrationText:find('Client copy 1',1,true)
+ and not migrationText:find(clientRecord.arguments[1],1,true)
+ and P.equal(runtime.json.decode(migrationView[2].text:sub(16)).migration,state.snapshot.migration),
+ 'migration names safe source provenance and keeps private settings in the hidden review only')
+refresh()
+local rows=start_table().rows
+check(#rows==#roster and start_button()==nil,'the saved roster appears with no Start before selection')
+local available=rows[#rows-2]
+local namesake=rows[#rows-3]
+local blocked=rows[#rows-1]
+local review=rows[#rows]
+check(available.cells.agent.text:find('Work',1,true) and available.id~='argsy'
+ and available.cells.state.badge.text=='Available','ready agent keeps its safe display label and an opaque key')
+check(namesake.cells.agent.text:find('Work',1,true) and namesake.cells.agent.text~=available.cells.agent.text
+ and not namesake.cells.agent.text:find(sameLabel.id,1,true),'identical safe labels have distinct opaque references')
+check(blocked.cells.state.badge.text=='Blocked' and review.cells.state.badge.text=='Blocked',
+ 'disabled and review-required records are distinct from available records')
+check(blocked.cells.agent.text~=review.cells.agent.text and not blocked.cells.agent.text:find(off.account_label,1,true)
+ and not review.cells.agent.text:find(needs.account_label,1,true) and not blocked.cells.agent.text:find(off.id,1,true)
+ and not review.cells.agent.text:find(needs.id,1,true) and blocked.cells.agent.text:find('Account [',1,true)
+ and review.cells.agent.text:find('Account [',1,true),'two masked accounts with the same provider have distinct references outside the safe account-name format')
+select_agent(blocked)
+local blockedView=runtime.json.encode(definition.view(state,cx).main.children[1])
+check(start_button().p.disabled and blockedView:find('Disabled in Agent settings.',1,true)
+ and blockedView:find(blocked.cells.agent.text,1,true),'a blocked Start keeps its safe row label and reason')
+select_agent(review)
+local reviewView=runtime.json.encode(definition.view(state,cx).main.children[1])
+check(start_button().p.disabled and not reviewView:find(needs.review_reason,1,true),'the review state does not echo the saved reason')
+select_agent(available)
+local readyView=runtime.json.encode(definition.view(state,cx).main.children[1])
+check(start_button().p.disabled==false and not readyView:find('ordinary-cli',1,true) and not readyView:find('/srv',1,true)
+ and not readyView:find('--model',1,true) and readyView:find(available.cells.agent.text,1,true),
+ 'the selected ready view keeps the distinct row label and withholds its stored command, arguments and folder')
+check(definition.key(state,{name='escape'},cx) and start_button()==nil and start_table().selected==available.id,
+ 'Escape closes details and retains the same row selection')
 end
-local argsRow=spawnRows['spawn-launch:kimi:argsy']
-check(argsRow~=nil and argsRow.hint=='ordinary-cli '..C.render_arguments({'--model','x y'})..' · /srv' and argsRow.disabled==nil,'record row shows command, arguments and launch folder')
-check(spawnRows['spawn-launch:custom:other'].hint=='ordinary-cli · default folder','record without a folder names the default folder')
-check(spawnRows['spawn-launch:custom:off'].disabled=='Disabled in Config','disabled record is shown greyed with its reason')
-check(spawnRows['spawn-launch:custom:needs'].disabled=='Needs settings review: Review the new command','needs-review record is shown greyed with its reason')
-check(spawnRows['spawn-launch:custom:off'].reason=='  · Disabled in Config' and spawnRows['spawn-launch:kimi:argsy'].reason==nil,'a blocked agent shows its reason in the row, a ready one shows none')
 -- Model and effort rows on Agent settings: only for CLIs that have the flags, only real values.
 do
  local sel=record('selclaude');sel.provider='claude';sel.command='claude';sel.account_label='Sel'
@@ -484,12 +684,16 @@ do
  definition.event(state,{ev='change',item=rid('selconf','json'),value=runtime.json.encode(json_candidate)},cx)
  definition.event(state,{ev='action',act='advanced-close'},cx)
  check(saved_record('selconf').arguments[2]=='opus' and state.notice:find('Remove one',1,true)~=nil,'full-record JSON validates a changed conflict too: '..tostring(state.notice)..tostring(saved_record('selconf').arguments[2]))
- -- approval of a review-required record refuses a conflict
+ -- The review withholds confirmation for a conflicting saved launch contract.
+ -- The editor and import cases test the precise duplicate-flag validation.
  local approve=clone(saved_record('selconf'));approve.review_required=true;approve.review_reason='r'
  local with_review=clone(snapshot().records);for index,item in ipairs(with_review) do if item.id=='selconf' then with_review[index]=approve end end
  check(A.edit(state.binding,snapshot().config_revision,'replace-records',{records=with_review}),'review-required conflict fixture saved');refresh()
- definition.event(state,{ev='action',act='approve:selconf@'..state.snapshot.config_revision},cx)
- check(saved_record('selconf').review_required==true and state.notice:find('Remove one',1,true)~=nil,'Approve refuses a record that carries a duplicate flag: '..tostring(state.notice))
+ local conflictRevision=state.snapshot.config_revision
+ press_settings(assert(settings_action('settings-review:selconf@'..conflictRevision)))
+ check(settings_action('approve:selconf@'..conflictRevision,'Review launch settings')==nil
+  and saved_record('selconf').review_required==true,'settings review cannot confirm a record that carries a duplicate flag')
+ press_settings(assert(settings_action('settings-review-cancel','Review launch settings')))
  -- a backslash path whose two readings name different programs is refused on the host-editor save and approval road
  local mismatch=clone(approve);mismatch.arguments={};mismatch.command='/tmp/codex\\claude.exe'
  local with_mismatch=clone(snapshot().records);for index,item in ipairs(with_mismatch) do if item.id=='selconf' then with_mismatch[index]=mismatch end end
@@ -536,9 +740,27 @@ do
  check(ran~=nil and ran[1]=='grok' and ran[2]=='models' and #ran==2,'List models runs the CLI listing argv and nothing else: '..tostring(ran and table.concat(ran,' ')))
  rows=rows_of('agents')
  local choice=rows[rid('listgrok','model')]
- check(choice.control.k=='choice' and #choice.control.options==3 and choice.control.options[1].value=='' and choice.control.options[2].value=='grok-4.6','listed models become choices after a CLI default entry')
+ check(choice.control.k=='choice' and #choice.control.options==3 and choice.control.options[1].value=='' and choice.control.options[2].value=='grok-4.6'
+  and choice.control.options[2].label=='grok-4.6','listed models keep dotted IDs visible after a CLI default entry')
  definition.event(state,{ev='change',item=rid('listgrok','model'),value='grok-4.5'},cx)
  check(saved_record('listgrok').model=='grok-4.5' and saved_record('listgrok').model_selector==true,'a chosen listed model is saved as a selector')
+ fake.process.run=function(_,_,callback) callback({status=0,timed_out=false,stdout='  * grok-4.6\n  - /private/model-a\n  - folder/model-b\n  - grok\n',stderr=''}) end
+ definition.event(state,{ev='action',act='model-list:listgrok@'..state.snapshot.config_revision},cx)
+ local rendered=settings_node(definition.view(state,cx))
+ local modelControl
+ for _,section in ipairs(rendered.p.sections)do
+  for _,item in ipairs(section.rows)do
+   if state.prefs_items[item.id]==rid('listgrok','model') then modelControl=item end
+  end
+ end
+ local options=modelControl.control.options
+ check(options[6].label=='grok-4.5 (saved)' and options[6].value==modelControl.control.value,
+  'the unlisted current model keeps its saved marker and selection')
+ local modelView=runtime.json.encode(modelControl)
+ check(options[3].label~=options[4].label and options[5].label~='grok' and not modelView:find('private/model-a',1,true)
+  and not modelView:find('folder/model-b',1,true),'path-like models and model IDs matching a stored command get safe aliases')
+ definition.event(state,{ev='change',item=modelControl.id,value=options[4].value},cx)
+ check(saved_record('listgrok').model=='folder/model-b','a masked model choice saves the exact bound ID')
  definition.event(state,{ev='change',item=rid('listgrok','model'),value=''},cx)
  check(saved_record('listgrok').model==nil,'choosing CLI default clears the model')
  -- a failed or empty listing keeps free text and says why
@@ -636,14 +858,15 @@ do
  local unknown=record('icon-unknown');unknown.provider='Zorblax';unknown.account_label='Icon';table.insert(seeded,unknown)
  check(A.edit(state.binding,snapshot().config_revision,'replace-records',{records=seeded}),'seed one record per provider plus an unknown provider')
  refresh();state.page='spawn'
- local iconRows,iconOrder=spawn_rows()
- check(#iconOrder==#seeded,'one icon row per saved record')
- for _,key in ipairs(keys) do
-  check(iconRows['spawn-launch:'..key..':icon-'..key].icon==expected[key],'the '..key..' row shows '..expected[key])
-  check(Icons.ICONS[key]==expected[key],'the shared map names '..key..' as '..expected[key])
+ local icons=start_table().rows
+ for index,key in ipairs(keys) do
+  select_agent(icons[#saved_roster+index])
+  check(page_nodes('card')[1].p.icon==expected[key] and Icons.ICONS[key]==expected[key],
+   'the selected '..key..' detail uses the documented provider icon')
  end
- check(iconRows['spawn-launch:zorblax:icon-unknown'].icon==Icons.FALLBACK and Icons.FALLBACK=='sparkle','an unknown provider shows the generic fallback icon')
- for _,item in ipairs(iconOrder) do check(type(item.icon)=='string' and item.icon~='','every agent row has an icon: '..item.id) end
+ select_agent(icons[#icons])
+ check(page_nodes('card')[1].p.icon==Icons.FALLBACK and Icons.FALLBACK=='sparkle','an unknown provider shows the generic fallback icon')
+ definition.key(state,{name='escape'},cx)
  check(A.edit(state.binding,snapshot().config_revision,'replace-records',{records=saved_roster}),'restore the roster after the icon fixture')
  refresh();state.page='spawn'
  rev=state.snapshot.config_revision
@@ -651,18 +874,26 @@ end
 -- Page navigation on the own page reaches the existing page handler; every other page stays on prefs.
 do
  state.page='spawn'
- local navActs={}
- for _,button in ipairs(page_nodes('button')) do if button.p and type(button.p.actions)=='table' then navActs[button.p.actions.click]=true end end
- for _,page in ipairs(prefs_pages) do check(navActs['page-go:'..page.id],'the Start an agent page navigates to '..page.id) end
- local titles={};for _,n in ipairs(page_nodes('row')) do if n.p and n.p.role=='spawn-title' then table.insert(titles,n) end end
- check(#titles==1 and titles[1].c[1].text=='Start an agent','the page shows its title once, as bold text')
+ local nav=page_nodes('nav')
+ local labels={}
+ check(#nav==1 and nav[1].p.active=='spawn','native navigation marks the active page')
+ for _,item in ipairs(nav[1].p.items) do labels[item.id]=item.label end
+ for _,page in ipairs(prefs_pages) do check(labels[page.id] and labels[page.id]~='','navigation names '..page.id) end
  check(#page_nodes('md')==0,'the page draws no Markdown, so no build can show a raw # title')
- check(navActs.refresh and navActs['advanced-open'] and navActs.close,'the Start an agent page keeps Refresh, Advanced and Close')
- definition.event(state,{ev='action',act='page-go:setup'},cx)
- check(state.page=='setup' and definition.view(state,cx).main.children[1].k=='prefs','a page-go click opens Setup on the prefs layout')
- definition.event(state,{ev='action',act='page-go:spawn'},cx)
- check(state.page=='spawn' and definition.view(state,cx).main.children[1].k~='prefs','a page-go click returns to the own Start an agent page')
- for _,other in ipairs({'runtime','agents','managed','setup'}) do state.page=other;check(definition.view(state,cx).main.children[1].k=='prefs','page '..other..' stays on the prefs layout') end
+ local actions={}
+ for _,button in ipairs(page_nodes('button')) do actions[button.p.actions.click]=true end
+ check(actions.refresh and actions['advanced-open'] and actions.close,'Start keeps Refresh, Advanced and Close')
+ definition.event(state,{ev='select',id='main.spawn-page.spawn-nav',item='setup'},cx)
+ check(state.page=='setup' and settings_node(definition.view(state,cx)).k=='prefs','native navigation opens Setup')
+ definition.event(state,{ev='select',id='main.spawn-settings.spawn-nav',item='spawn'},cx)
+ check(state.page=='spawn' and settings_node(definition.view(state,cx))==nil,'existing page route returns to Start')
+ for _,other in ipairs({'runtime','agents','managed','setup'}) do
+  state.page=other
+  local current=definition.view(state,cx)
+  local nav=current.main.children[1].c[1]
+  check(settings_node(current).k=='prefs' and nav.k=='nav' and nav.p.active==other and #nav.p.items==5,
+   'page '..other..' retains native settings with labeled navigation')
+ end
  state.page='spawn'
 end
 -- Launch intents: every click queues a fresh intent (oldest first); an ack removes only its own.
@@ -688,44 +919,54 @@ local function ack(id)
  definition.event(state,{ev='action',id='main',act='spawn.launch-intent-ack',value=value},cx)
 end
 check(#intents()==0,'no pending intent before the first click')
-before=clone(saved)
-definition.event(state,{ev='action',act='launch:other@'..rev},cx)
-definition.event(state,{ev='action',act='launch:argsy@'..rev},cx)
-definition.event(state,{ev='action',act='launch:argsy@'..rev},cx)
-local queued=intents()
-check(#queued==3,'three rapid clicks queue three intents')
-check(queued[1].kind=='record' and queued[1].record_id=='other' and queued[1].config_revision==rev,'the oldest intent selects exactly one saved record at the current revision')
-check(queued[2].kind=='record' and queued[2].record_id=='argsy' and queued[3].kind=='record' and queued[3].record_id=='argsy','repeat clicks of one record each queue their own intent')
-check(queued[1].intent_id~=queued[2].intent_id and queued[2].intent_id~=queued[3].intent_id and queued[1].intent_id~=queued[3].intent_id,'every click gets a fresh intent id')
-check(P.equal(before,saved),'launch clicks admit no host execution and do not write launch-authority KV')
-check(P.equal(definition.save(state).intents,state.intents),'pending ordinary intents persist through the existing Config pane save')
-definition.event(state,{ev='action',id='main',act='spawn.launch-intent-ack',value=queued[2].intent_id},cx)
-check(P.equal(intents(),queued),'legacy bare-ID ACK cannot bypass native recipient authority')
-definition.event(state,{ev='action',id='main',act='spawn.launch-intent-ack',value=intent_envelope(queued[2].intent_id)},cx)
-check(P.equal(intents(),queued),'even an exact native tuple cannot ACK an intent before HOST assigns its recipient')
-ack('not-a-pending-intent')
-check(P.equal(intents(),queued),'a mismatched ack removes nothing')
-ack(queued[2].intent_id)
-local left=intents()
-check(#left==2 and left[1].intent_id==queued[1].intent_id and left[2].intent_id==queued[3].intent_id,'an ack removes only its own intent and keeps the order')
-ack(queued[2].intent_id)
-check(#intents()==2,'a repeated ack removes nothing more')
-ack(queued[1].intent_id);ack(queued[3].intent_id)
-check(#intents()==0,'acking every intent empties the pending queue')
-local blankIntent=nil
-for _,node in ipairs(definition.view(state,cx).main.children) do if node.p and node.p.key=='spawn-launch-intent' then blankIntent=node end end
-check(blankIntent~=nil and blankIntent.p.hidden==true and #runtime.json.decode(blankIntent.text).intents==0,'durable ACK preserves the meaningful present-empty hidden intent node')
-for _=1,16 do definition.event(state,{ev='action',act='launch:argsy@'..rev},cx) end
-local full=intents()
-check(#full==16,'the queue holds 16 intents')
-definition.event(state,{ev='action',act='launch:argsy@'..rev},cx)
-check(#intents()==16 and state.notice=='Too many launches queued; wait a moment','a 17th click is refused')
-state.page='spawn'
-check(runtime.json.encode(definition.view(state,cx).main.children[1]):find('This click was not queued',1,true)~=nil,'the refusal is shown as a notice line on Start an agent')
-for _,pending in ipairs(full) do ack(pending.intent_id) end
-check(#intents()==0 and runtime.json.encode(definition.view(state,cx).main.children[1]):find('This click was not queued',1,true)==nil,'draining the queue clears pending work and the notice row')
-definition.event(state,{ev='action',act='launch:argsy@'..(rev-1)},cx)
-check(#intents()==0 and state.notice:find('stale%-config'),'a stale click queues no intent')
+do
+ local entries=start_table().rows
+ local otherEntry,argsEntry=entries[2],entries[#roster-2]
+ before=clone(saved)
+ select_agent(otherEntry)
+ press_start(assert(start_button()).p.actions.click)
+ select_agent(argsEntry)
+ local action=assert(start_button()).p.actions.click
+ press_start(action);press_start(action)
+ local queued=intents()
+ check(#queued==2 and queued[1].record_id=='other' and queued[2].record_id=='argsy'
+  and queued[1].config_revision==rev and queued[2].config_revision==rev,
+  'two selected Start controls queue their exact records in order and a repeated click queues nothing')
+ check(queued[1].intent_id~=queued[2].intent_id,'each accepted selection has its own intent id')
+ check(P.equal(before,saved),'launch clicks admit no host execution and do not write launch-authority KV')
+ check(P.equal(definition.save(state).intents,state.intents),'pending ordinary intents persist through the existing Config pane save')
+ definition.event(state,{ev='action',id='main',act='spawn.launch-intent-ack',value=queued[2].intent_id},cx)
+ check(P.equal(intents(),queued),'legacy bare-ID ACK cannot bypass native recipient authority')
+ definition.event(state,{ev='action',id='main',act='spawn.launch-intent-ack',value=intent_envelope(queued[2].intent_id)},cx)
+ check(P.equal(intents(),queued),'even an exact native tuple cannot ACK an intent before HOST assigns its recipient')
+ ack('not-a-pending-intent')
+ check(P.equal(intents(),queued),'a mismatched ack removes nothing')
+ ack(queued[2].intent_id);ack(queued[2].intent_id)
+ local left=intents()
+ check(#left==1 and left[1].intent_id==queued[1].intent_id,'exact and repeated ACKs remove only the named intent')
+ ack(queued[1].intent_id)
+ check(#intents()==0 and start_button().p.disabled and not start_button().p.actions,
+  'the exact acknowledgements drain the queue without rearming the same Start control')
+ select_agent(argsEntry)
+ local stale=assert(start_button()).p.actions.click
+ select_agent(otherEntry)
+ press_start(stale)
+ check(#intents()==0,'a stale Start action cannot launch the newly selected record')
+ -- Restore a capacity-sized queue such as a resumed pane can already contain.
+ for i=1,16 do
+  local pending=clone(queued[1])
+  pending.intent_id=pending.intent_id..'-'..tostring(i)
+  pending.record_id='saved-record-'..tostring(i)
+  table.insert(state.intents,pending)
+ end
+ press_start(assert(start_button()).p.actions.click)
+ local full=intents()
+ check(#full==16 and runtime.json.encode(definition.view(state,cx).main.children[1]):find('Too many launches queued',1,true)~=nil,
+  'a full queue refuses another Start and keeps the refusal visible')
+ for _,pending in ipairs(full) do ack(pending.intent_id) end
+ check(#intents()==0 and runtime.json.encode(definition.view(state,cx).main.children[1]):find('Too many launches queued',1,true)==nil,
+  'draining the queue clears the notice and publishes a readable empty queue')
+end
 -- Setup page: Guided setup goes through the intent; Review setup result only while a setup run is active.
 local setupRows=rows_of('setup')
 check(setupRows['setup-flow']==nil and setupRows['setup-start-helper'].control.act=='setup-start-helper@'..rev and setupRows['setup-result']==nil,'Guided setup is a heading; its one Start row uses the intent; no recovery row without an active run')
@@ -1142,7 +1383,7 @@ check(#pageSnapshot.attempts==#pageSnapshotBefore.attempts and P.equal(pageSnaps
 check(pageSnapshot.setup.config_revision==pageSnapshot.config_revision and pageSnapshot.config_revision>pageSnapshotBefore.config_revision,'legacy source review advances the authoritative setup revision fence')
 check(not pageSnapshot.ready and pageSnapshot.migration~=nil and P.equal(pageSnapshot.records,pageSnapshotBefore.records),'owner legacy copy enters normal migration review without replacing host records')
 local migrationChoices,migrationFields,migrationConfirm=0,0,false
-for _,section in ipairs(definition.view(pageState,cx).main.children[1].p.sections)do
+for _,section in ipairs(logical_sections(pageState,definition.view(pageState,cx)))do
  for _,item in ipairs(section.rows)do
   if item.control.k=='choice' and item.id:match('^review:') then migrationChoices+=1 end
   if item.id:match('^source%-') then migrationFields+=1 end
@@ -1473,7 +1714,7 @@ do
   definition.event(admin,{ev='action',id='main',act='spawn.migration-result',value=runtime.json.encode(value)},cx)
  end
  local function button(id)
-  for _,section in ipairs(definition.view(admin,cx).main.children[1].p.sections)do
+  for _,section in ipairs(logical_sections(admin,definition.view(admin,cx)))do
    for _,entry in ipairs(section.rows)do if entry.id==id then return entry.control.act end end
   end
   return nil
@@ -1654,7 +1895,9 @@ do
   return table.concat(parts,'\n')
  end
  local function field(id)
-  for _,section in ipairs(definition.view(panel,cx).main.children[1].p.sections or {})do
+  local rendered=definition.view(panel,cx)
+  if rendered.main.children[1].p.key=='spawn-page' then return nil end
+  for _,section in ipairs(logical_sections(panel,rendered))do
    for _,item in ipairs(section.rows)do if item.id==id then return item end end
   end
   return nil
@@ -1667,14 +1910,15 @@ do
   local node=machine(key)
   check(node and node.p.hidden==true and node.p.role==role,'normal machine payload keeps its exact hidden root and role: '..key)
  end
- panel.notice='Visible user failure'
+ panel.reload_error='private-read-failure-sentinel'
  for _,page in ipairs({'managed','setup','agents','spawn','runtime'})do
   panel.page=page
   local rendered=visible()
-  check(rendered:find('Visible user failure',1,true)~=nil and not rendered:find('SPAWN_STATE_V2',1,true)
+  check(rendered:find('Couldn’t load agents',1,true)~=nil and not rendered:find('private-read-failure-sentinel',1,true) and not rendered:find('SPAWN_STATE_V2',1,true)
    and not rendered:find('visibility-page',1,true) and not rendered:find('visibility-migration',1,true)
    and field('manual-json')==nil,'all Normal pages preserve errors while hiding live machine JSON: '..page)
  end
+ panel.reload_error=nil
  panel.managed_route=nil;panel.page_context_request=nil;panel.admin_pending=nil
  -- Maximum-length valid persisted intent fields exercise the host projection and
  -- actual bounded window node reader near its existing 16 KiB transport bound.
@@ -1736,13 +1980,14 @@ do
  act('manual-review@'..panel.snapshot.config_revision)
  check(panel.import_review and panel.import_review.bytes==largeBytes and #panel.import_review.records==4,'Advanced retains complete immutable large review bytes')
  local reviewText=visible()
- check(reviewText:find('last%-4')~=nil and reviewText:find('literal',1,true)~=nil and field('manual-confirm')~=nil,
-  'large review exposes the final record and complete argv plus deliberate import')
+ check(reviewText:find('large%-4') and not reviewText:find('last%-4') and not reviewText:find('literal',1,true) and field('manual-confirm')~=nil,
+  'large review identifies the final record and keeps its argv in the pending import')
  local revisionBefore=panel.snapshot.config_revision
  local sequencesBefore=clone(panel.snapshot.request_sequences)
+ local savedBefore=clone(saved)
  act('manual-confirm@'..panel.snapshot.config_revision)
  check(#panel.snapshot.records==0 and #panel.snapshot.attempts==0 and panel.snapshot.config_revision==revisionBefore
-  and P.equal(panel.snapshot.request_sequences,sequencesBefore) and panel.import_review.bytes==largeBytes,
+  and P.equal(panel.snapshot.request_sequences,sequencesBefore) and panel.import_review.bytes==largeBytes and P.equal(saved,savedBefore),
   'oversized roster plus retained request refuses atomically within the unchanged authority metadata budget')
  -- Raw input size and durable roster size have separate bounds. Keep the final
  -- full prompt beyond 75 KiB of input while leaving room for its retained request.
@@ -1792,7 +2037,7 @@ do
  local job=started.result.job
  panel.page='runtime'
  local promptSummary=false
- for _,section in ipairs(definition.view(panel,cx).main.children[1].p.sections)do
+ for _,section in ipairs(logical_sections(panel,definition.view(panel,cx)))do
   for _,item in ipairs(section.rows)do
    if item.id=='reply-host-submission/1-result-job-initial_prompt' then promptSummary=item.hint:find('Open Advanced',1,true)~=nil end
   end
@@ -1917,7 +2162,7 @@ do
  check(recovery.setup_result_attempt==nil,'automatic result selection retains the original Config pane binding')
  definition.event(recovery,{ev='action',act='advanced-open'},recoveryCx)
  local recoverControl=false
- for _,section in ipairs(definition.view(recovery,recoveryCx).main.children[1].p.sections)do
+ for _,section in ipairs(logical_sections(recovery,definition.view(recovery,recoveryCx)))do
   for _,item in ipairs(section.rows)do
    if item.id=='manual-recover-'..job.attempt_id then recoverControl=item.control.act==recoveryAction and item.hint:find('does not prove original automatic%-source provenance')~=nil end
   end
@@ -1930,6 +2175,9 @@ do
  local recovered=assert(A.setup_pending(recovery.binding,job.attempt_id))
  check(recovered.consumed and #recovery.snapshot.records==4 and recovery.snapshot.records[4].prompt==proposed[4].prompt
   and #recovery.snapshot.attempts==1 and reads==1,'explicit same-session Advanced confirmation imports and consumes retained closed-source bytes without launching: '..tostring(recovery.notice))
+ check(recovery.snapshot.attempts[1].phase=='Exited' and not recovery.snapshot.attempts[1].unresolved
+  and recovery.snapshot.jobs[1].stage=='resolved','manual recovery settles the closed setup pane in the same write')
+ check(P.equal(recovery.snapshot.replies[bound.request_id],bound),'manual recovery preserves the original setup observer receipt')
  local recoveryReply=false;for _,reply in pairs(recovery.snapshot.replies)do if reply.observer_id=='config-8' then recoveryReply=true end end
  check(not recoveryReply,'closed-source Advanced recovery preserves durable reply acknowledgement')
  fake.getenv=priorGetenv
