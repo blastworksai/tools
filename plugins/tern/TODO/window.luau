@@ -67,6 +67,7 @@ local function candidates(cx: any): { any }
         if host and pane.tab and not pane.parked and pane.exited == nil and (pane.kind == "agent" or pane.kind == "terminal") then
             table.insert(out, {
                 pane = pane.pane, tab = pane.tab, host = host.id, cwd = pane.cwd, live = true, remote = host.kind == "remote",
+                title = pane.title,
                 label = (if pane.title ~= "" and pane.title ~= nil then pane.title else pane.program or "Terminal") .. " · " .. string.format("%.0f", pane.pane),
                 detail = (host.address or host.name) .. " · " .. (pane.program or "Terminal"),
             })

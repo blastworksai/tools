@@ -3,6 +3,12 @@ local Launch = require("./launch")
 local status_prompt = require("./status/status_prompt")
 
 local PANEL_BLOCK = "tern-work.panel"
+local REQUEST_NODE = "main.work-on-request"
+local REQUEST_ROLE = "work.launch.request"
+local REQUEST_BYTES = 64 * 1024
+local CLAIM_DELAY_MS = 25
+local CLAIM_ATTEMPTS = 40
+local pending: { [number]: string } = {}
 local previous_non_panel: number? = nil
 
 local function pane_info(cx: any, pane_id: number): any?
@@ -45,104 +51,141 @@ tern.on("focus", function(event, cx)
 	if event.pane ~= nil and panel_pane(cx, event.pane) == nil then previous_non_panel = event.pane end
 end)
 
-local function url_decode(value: string): string?
-	local remaining = string.gsub(value, "%%(%x%x)", "")
-	if string.find(remaining, "%%") ~= nil then return nil end
-	return (string.gsub(value, "%%(%x%x)", function(hex)
-		return string.char(assert(tonumber(hex, 16))) -- %x%x always captures one byte.
-	end))
-end
-
-local function query_values(query: string): any?
-	local values = {}
-	for pair in string.gmatch(query, "([^&]+)") do
-		local key, value = string.match(pair, "^([^=]+)=(.*)$")
-		if key == nil or value == nil then return nil end
-		local decoded_key, decoded_value = url_decode(key), url_decode(value)
-		if decoded_key == nil or decoded_value == nil or values[decoded_key] ~= nil then return nil end
-		values[decoded_key] = decoded_value
-	end
-	return values
-end
-
 local function valid_request(workspace_id: any, cwd: any): boolean
-	if type(workspace_id) ~= "string" or string.match(workspace_id, "^[a-z0-9][a-z0-9%-]*$") == nil then return false end
-	if type(cwd) ~= "string" or string.find(cwd, "%.%.") ~= nil or string.find(cwd, "%c") ~= nil then return false end
-	return string.match(cwd, "^/") ~= nil or string.match(cwd, "^%a:[/\\]") ~= nil or string.match(cwd, "^\\\\") ~= nil
+	if type(workspace_id) ~= "string" or workspace_id:match("^[a-z0-9][a-z0-9%-]*$") == nil then return false end
+	if type(cwd) ~= "string" or cwd:find("%.%.") ~= nil or cwd:find("%c") ~= nil then return false end
+	return cwd:match("^/") ~= nil or cwd:match("^%a:[/\\]") ~= nil or cwd:match("^\\\\") ~= nil
 end
 
-local function refuse(cx: any, text: string, detail: string?)
-	cx:toast("error", text, detail)
+local function refuse(cx: any, workspace: string?, detail: string)
+	cx:toast("error", if workspace then "Couldn’t open " .. workspace else "Couldn’t open workspace", detail)
 end
 
-local function copy_prompt(cx: any, work_pane: number, pane: number, prompt: string, label: string)
-	if not origin_ok(cx, work_pane) then refuse(cx, "Agent prompt not copied", "The WORK pane changed before the clipboard write."); return end
-	local info = pane_info(cx, pane)
-	if info == nil or info.exited ~= nil then refuse(cx, label .. " stopped", "Paste was not prepared because the new agent pane is unavailable."); return end
-	local ok, problem = pcall(function() cx:copy(prompt) end)
-	if not ok then refuse(cx, "Could not copy " .. prompt, tostring(problem)); return end
-	cx:toast("info", "Paste " .. prompt .. " into " .. label, "Paste it only when that agent's own prompt is ready, then submit it yourself. WORK did not type or press Enter.")
-end
-
-local function start_acp(agent: any, workspace_id: string, cwd: string, work_pane: number, cx: any)
-	local command, problem = Launch.command(agent, tern.json.encode)
-	if command == nil then refuse(cx, "Could not start the ACP agent", problem); return end
-	if not origin_ok(cx, work_pane) then refuse(cx, "Agent not started", "Only a live WORK pane can start an agent."); return end
-	local focus_ok, focus_problem = pcall(function() cx.layout:focus(work_pane) end)
-	if not focus_ok then refuse(cx, "Could not place the ACP agent", tostring(focus_problem)); return end
-	if not origin_ok(cx, work_pane) then refuse(cx, "Agent not started", "The WORK pane changed before launch."); return end
-	local prompt = "/work-on " .. workspace_id
-	local ok, pane = pcall(function()
-		return cx.agents:start({ prompt = prompt, cwd = cwd, command = command, how = "split" })
+local function read_request(cx: any, pane: number, token: string): any?
+	if not origin_ok(cx, pane) then return nil end
+	local ok, tree = pcall(function()
+		return cx.session:surface(pane, { as = "table", root = REQUEST_NODE, nodes = 4, depth = 2, max_chars = REQUEST_BYTES })
 	end)
-	if not ok or type(pane) ~= "number" then refuse(cx, "Could not start the ACP agent", tostring(pane)); return end
-	local info = pane_info(cx, pane)
-	if info == nil or info.exited ~= nil then refuse(cx, "ACP agent unavailable", "The new agent pane ended before WORK could confirm it."); return end
-	cx:toast("success", "Started " .. workspace_id, "Tern queued " .. prompt .. " for the ACP agent and will submit it only when native input is ready.")
+	if not ok or type(tree) ~= "table" or type(tree.surface) ~= "table"
+		or tree.surface.role ~= "plugin." .. PANEL_BLOCK or (tree.more ~= nil and tree.more ~= 0) then return nil end
+	local node = tree.main
+	if type(node) ~= "table" or node.id ~= REQUEST_NODE or node.k ~= "text" or type(node.p) ~= "table"
+		or node.p.role ~= REQUEST_ROLE or node.p.hidden ~= true or (node.more ~= nil and node.more ~= 0) then return nil end
+	local spans = node.p.spans
+	if type(spans) ~= "table" or #spans ~= 1 then return nil end
+	local span = spans[1]
+	local raw = if type(span) == "table" then span.t else span
+	if type(raw) ~= "string" or #raw > REQUEST_BYTES then return nil end
+	local decoded, request = pcall(tern.json.decode, raw)
+	if not decoded or type(request) ~= "table" or request.v ~= 1 or request.token ~= token
+		or not valid_request(request.workspace, request.cwd) then return nil end
+	local agent = Launch.validate_agent(request.agent)
+	if agent == nil then return nil end
+	request.agent = agent
+	return request
 end
 
-local function start_cli(agent: any, workspace_id: string, cwd: string, work_pane: number, cx: any)
-	local command, problem = Launch.command(agent, tern.json.encode)
-	if command == nil then refuse(cx, "Could not start the CLI agent", problem); return end
-	if not origin_ok(cx, work_pane) then refuse(cx, "Agent not started", "Only a live WORK pane can start an agent."); return end
+local function start_acp(command: string, request: any, work_pane: number, cx: any): boolean
+	local focus_ok = pcall(function() cx.layout:focus(work_pane) end)
+	if not focus_ok or not origin_ok(cx, work_pane) then
+		refuse(cx, request.workspace, "The WORK pane is no longer available.")
+		return false
+	end
 	local ok, pane = pcall(function()
-		return cx.layout:split(work_pane, "right", { command = command, cwd = cwd })
+		return cx.agents:start({ prompt = "/work-on " .. request.workspace, cwd = request.cwd, command = command, how = "split" })
 	end)
-	if not ok or type(pane) ~= "number" then refuse(cx, "Could not start the CLI agent", tostring(pane)); return end
-	copy_prompt(cx, work_pane, pane, "/work-on " .. workspace_id, "the CLI agent")
+	local info = if ok and type(pane) == "number" then pane_info(cx, pane) else nil
+	if info == nil or info.exited ~= nil then
+		cx:toast("error", "Couldn’t confirm " .. request.workspace .. " opened", "Check the agent pane before trying again.")
+		return true
+	end
+	cx:toast("success", "Opened " .. request.workspace, "Tern queued the workspace prompt for the ACP agent.")
+	return true
 end
 
-local function start_spawn_agent(_values: any, _workspace_id: string, _cwd: string, work_pane: number, cx: any)
-	if not origin_ok(cx, work_pane) then refuse(cx, "Agent not started", "Only a live WORK pane can start SPAWN agents."); return end
-	refuse(cx, "SPAWN launch held", "SPAWN has no supported fresh host-owned current-record read and native single-winner launch claim for WORK. No launch or clipboard write occurred; use the configured WORK agent.")
+local function start_cli(command: string, request: any, work_pane: number, cx: any): boolean
+	local ok, pane = pcall(function()
+		return cx.layout:split(work_pane, "right", { command = command, cwd = request.cwd })
+	end)
+	local info = if ok and type(pane) == "number" then pane_info(cx, pane) else nil
+	if info == nil or info.exited ~= nil then
+		cx:toast("error", "Couldn’t confirm " .. request.workspace .. " opened", "Check the terminal before trying again.")
+		return true
+	end
+	if not origin_ok(cx, work_pane) or not pcall(function() cx:copy("/work-on " .. request.workspace) end) then
+		cx:toast("error", "Prompt unavailable for " .. request.workspace, "The CLI agent opened. Enter the workspace prompt when the agent is ready.")
+		return true
+	end
+	cx:toast("success", "Opened " .. request.workspace, "Paste the copied workspace prompt when the CLI agent is ready.")
+	return true
+end
+
+local function start_request(request: any, pane: number, cx: any): boolean
+	local command, problem = Launch.command(request.agent, tern.json.encode)
+	if command == nil then refuse(cx, request.workspace, problem or "Check the configured agent in Setup."); return false end
+	if not origin_ok(cx, pane) then refuse(cx, request.workspace, "The WORK pane is no longer available."); return false end
+	if request.agent.kind == "acp" then return start_acp(command, request, pane, cx) end
+	return start_cli(command, request, pane, cx)
+end
+
+local function request_event(cx: any, pane: number, act: string, token: string, owner: string, outcome: string?): boolean
+	if not origin_ok(cx, pane) then return false end
+	return pcall(function()
+		cx.session:event(pane, { ev = "action", id = REQUEST_NODE, act = act, value = token, owner = owner, outcome = outcome })
+	end)
+end
+
+local function same_request(left: any, right: any): boolean
+	if left.workspace ~= right.workspace or left.cwd ~= right.cwd
+		or left.agent.kind ~= right.agent.kind or left.agent.os ~= right.agent.os
+		or #left.agent.argv ~= #right.agent.argv then return false end
+	for index, argument in ipairs(left.agent.argv) do
+		if right.agent.argv[index] ~= argument then return false end
+	end
+	return true
+end
+
+local function await_claim(cx: any, pane: number, request: any, owner: string, attempts: number)
+	if pending[pane] ~= owner then return end
+	local current = read_request(cx, pane, request.token)
+	if attempts > 0 and (current == nil or current.owner == nil) and origin_ok(cx, pane) then
+		tern.timer(CLAIM_DELAY_MS, function(fresh)
+			await_claim(fresh, pane, request, owner, attempts - 1)
+		end)
+		return
+	end
+	if current ~= nil and current.owner == owner and same_request(current, request) then
+		local launched = start_request(current, pane, cx)
+		request_event(cx, pane, "work-result", request.token, owner, if launched then "finished" else "refused")
+	else
+		request_event(cx, pane, "work-result", request.token, owner, "refused")
+		refuse(cx, request.workspace, "Select the workspace again to request a new launch.")
+	end
+	pending[pane] = nil
 end
 
 tern.route.link(function(link, cx)
-	local query = string.match(link.url, "^tern://work%?(.+)$")
-	if query == nil then return nil end
-	if not origin_ok(cx, link.pane) then
-		refuse(cx, "Agent not started", "Only a link in the live WORK pane can start an agent.")
-		return { handled = true }
-	end
-	local values = query_values(query)
-	local workspace_id, cwd = if values ~= nil then values.workspace else nil, if values ~= nil then values.cwd else nil
-	if not valid_request(workspace_id, cwd) then
-		refuse(cx, "Workspace unavailable", "The WORK link did not include one complete, safe workspace.")
-		return { handled = true }
-	end
-	local route = if values ~= nil then values.agent else nil
-	if route == ":host" then
-		if values.delivery ~= "host" then refuse(cx, "Agent not started", "The WORK host-agent route is invalid.")
+	if link.url ~= "tern://work" and not link.url:match("^tern://work%?") then return nil end
+	local token = link.url:match("^tern://work%?request=(work%-[a-f0-9]+%-%d+)$")
+	local pane = link.pane
+	if not origin_ok(cx, pane) then
+		refuse(cx, nil, "Open Work On from a live WORK pane.")
+	elseif token == nil or #token > 64 then
+		refuse(cx, nil, "Select the workspace to get a current Work On action.")
+	elseif pending[pane] == nil then
+		local request = read_request(cx, pane, token)
+		if request == nil or request.owner ~= nil then
+			refuse(cx, nil, "Select the workspace to get a current Work On action.")
 		else
-			local agent, problem = Launch.decode_agent(values.command, tern.json.decode)
-			if agent == nil then refuse(cx, "Agent not started", problem)
-			elseif agent.kind == "acp" then start_acp(agent, workspace_id, cwd, link.pane, cx)
-			else start_cli(agent, workspace_id, cwd, link.pane, cx) end
+			local owner = "work-click-" .. string.format("%08x%08x", math.random(1, 2147483647), math.random(1, 2147483647))
+			pending[pane] = owner
+			if request_event(cx, pane, "work-claim", token, owner, nil) then
+				tern.timer(CLAIM_DELAY_MS, function(fresh) await_claim(fresh, pane, request, owner, CLAIM_ATTEMPTS) end)
+			else
+				pending[pane] = nil
+				refuse(cx, request.workspace, "The WORK pane could not accept the launch request.")
+			end
 		end
-	elseif type(route) == "string" then
-		start_spawn_agent(values, workspace_id, cwd, link.pane, cx)
-	else
-		refuse(cx, "Agent not started", "The WORK link did not select an agent.")
 	end
 	return { handled = true }
 end)

@@ -65,7 +65,7 @@ function settings.needsLocal(s: any): boolean
     return settings.mode(s) == "native-board"
 end
 
--- candidates: { pane, label, detail?, remote, live } built by the window from current panes.
+-- candidates: { pane, title?, remote, live } built by the window from current panes.
 -- Stale, closed and ineligible panes never come back; remote panes are left out only for the native board.
 function settings.eligible(s: any, candidates: { any }): { any }
     local out, needsLocal = {}, settings.needsLocal(s)
@@ -88,6 +88,10 @@ settings.REMOTE_ONLY = "Board sync for this session works only when the session 
 settings.TOO_LARGE = "This plan is too large to sync to the board."
 settings.REMOTE_TOO_LARGE = "This plan is too large to read from another machine. " .. settings.REMOTE_ONLY
 settings.NO_VIEW = "No plan view is open for this session. Pick the session again under Attach to to open it."
+local NO_ATTACH = "Sync is on. Pick a session under Attach to; its plan goes to the board."
+local ATTACH_CLOSED = "The attached session is no longer open. Pick another under Attach to."
+local WRONG_VIEW = "This tab's plan view serves another session. Select the session again in TODO Settings."
+local WAITING = "Waiting for this session to publish a plan. Run /glitch-execute in Claude Code or $glitch-execute in Codex."
 -- Should a plan view that finds no published plan keep waiting (instead of closing with a notice)?
 -- Only when sync is on and this view serves the attached session: the plan may be published later, and the
 -- board must then start without the owner selecting the session again. `bound` = the session this view was opened for.
@@ -98,14 +102,14 @@ end
 -- target: the attached candidate (or nil); view: "none" | "match" | "other"; planSeen: this window holds a valid plan;
 -- why: with no plan, "too_large" (the view's plan passes the node cap) or "unreadable" (the view's node could not be read).
 function settings.syncBlocker(s: any, target: any, view: string, planSeen: boolean, why: string?): string?
-    if not s.attach then return "Sync is on. Pick a session under Attach to; its plan goes to the board." end
-    if not target then return "The attached session is no longer open. Pick another under Attach to." end
-    if view == "other" then return "This tab's plan view serves another session. Select the session again in TODO Settings." end
+    if not s.attach then return NO_ATTACH end
+    if not target then return ATTACH_CLOSED end
+    if view == "other" then return WRONG_VIEW end
     if view ~= "match" then return settings.NO_VIEW end
     if not planSeen then
         if why == "too_large" then return if target.remote then settings.REMOTE_TOO_LARGE else settings.TOO_LARGE end
         if why == "unreadable" and target.remote then return settings.REMOTE_ONLY end
-        return "Waiting for this session to publish a plan. Run /glitch-execute in Claude Code or $glitch-execute in Codex."
+        return WAITING
     end
     return nil
 end
@@ -129,11 +133,61 @@ function settings.apply(s: any, act: string, value: string?, candidates: { any }
     return out
 end
 
-local function choice(ui: any, label: string, current: boolean, act: string): any
+local function choice(ui: any, label: string, current: boolean, act: string, settingName: string): any
     local function button(text: string, selected: boolean, value: string): any
-        return ui.el("button", { text = (if selected then "● " else "○ ") .. text, actions = { click = act .. "=" .. value }, attrs = { ["aria-pressed"] = if selected then "true" else "false" } })
+        return ui.el("button", {
+            text = (if selected then "● " else "○ ") .. text,
+            actions = { click = act .. "=" .. value },
+            attrs = {
+                ["aria-label"] = settingName .. " " .. text,
+                ["aria-pressed"] = if selected then "true" else "false",
+            },
+        })
     end
-    return ui.row({ ui.text({ ui.span(label, "strong") }), button("On", current, "on"), button("Off", not current, "off") })
+    local heading = if act == "sync" then {
+        ui.span(label, "strong"),
+        ui.span(if current then " Current setting: On" else " Current setting: Off", "muted"),
+    } else { ui.span(label, "strong") }
+    return ui.row({ ui.text(heading), button("On", current, "on"), button("Off", not current, "off") })
+end
+
+local function boardLabel(title: any): string
+    -- The board title comes from the plan. Keep ordinary words and use a fixed label
+    -- for names with punctuation that can carry paths, account IDs or commands.
+    if type(title) ~= "string" then return "Synced board" end
+    local name = (title:match("^TODO · (.+)$") or title):match("^[%w][%w ]*$")
+    return if name and #name <= 80 then title else "Synced board"
+end
+
+local SAFE_STATUS = {
+    [NO_ATTACH] = true,
+    [ATTACH_CLOSED] = true,
+    [WRONG_VIEW] = true,
+    [settings.NO_VIEW] = true,
+    [settings.TOO_LARGE] = true,
+    [settings.REMOTE_TOO_LARGE] = true,
+    [settings.REMOTE_ONLY] = true,
+    [WAITING] = true,
+    ["Board synced"] = true,
+    ["Could not create the TODO board file."] = true,
+    ["The board is busy in another window."] = true,
+    ["The window closed before the board was free."] = true,
+    ["A board sync is already running."] = true,
+    ["Board sync was turned off."] = true,
+    ["The board holds more cards than one read returns; TODO will not sync it."] = true,
+    ["The board kept changing while TODO synced it; it will retry."] = true,
+    ["This plan has more than 250 checkpoints, tasks and steps, so TODO will not sync it to a board. Viewing it still works."] = true,
+}
+
+local function statusLabel(status: string): string
+    if SAFE_STATUS[status] then return status end
+    local count = status:match('^Board ".*" synced · (%d+) change%(s%)$')
+    if count then return "Board synced · " .. count .. " change(s)" end
+    -- Transport errors can include file paths and caller details.
+    if status:match("^Could not read the board: ") then return "Could not read the board." end
+    if status:match("^Could not claim the board: ") then return "Could not claim the board." end
+    if status:match("^Board write failed after ") then return "Could not write to the board." end
+    return "Could not sync the board."
 end
 
 -- The settings pane. `candidates` are already filtered by settings.eligible.
@@ -150,23 +204,36 @@ function settings.draw(ui: any, s: any, eligible: { any }, status: string?, extr
     else
         for _, c in eligible do
             local picked = s.attach == c.pane
-            table.insert(nodes, ui.el("button", { text = (if picked then "● " else "○ ") .. c.label .. (if c.detail then " · " .. c.detail else ""), actions = { click = "attach=" .. string.format("%.0f", c.pane) }, attrs = { ["aria-pressed"] = if picked then "true" else "false" } }))
+            local pane = string.format("%.0f", c.pane)
+            local label = (if c.remote then "Remote session " else "Local session ") .. pane
+            local title = if type(c.title) == "string" then c.title:match("^ *(.-) *$") else nil
+            if title and #title <= 80 and title:match("^[%a%d][%a%d _'%(%)!?,%-]*$") and not title:find(" -", 1, true) then
+                label = title .. " · " .. label
+            end
+            table.insert(nodes, ui.el("button", {
+                text = (if picked then "● " else "○ ") .. label,
+                actions = { click = "attach=" .. pane },
+                attrs = {
+                    ["aria-label"] = label,
+                    ["aria-pressed"] = if picked then "true" else "false",
+                },
+            }))
         end
     end
     table.insert(nodes, ui.rule({}))
-    table.insert(nodes, choice(ui, "Do you use Glitch?", s.glitch, "glitch"))
+    table.insert(nodes, choice(ui, "Do you use Glitch?", s.glitch, "glitch", "Glitch integration"))
     if s.glitch then
         table.insert(nodes, ui.text({ ui.span(settings.GLITCH_NOTE, "muted") }))
-        table.insert(nodes, choice(ui, "Sync Glitch Plan to Tern Board?", s.sync, "sync"))
+        table.insert(nodes, choice(ui, "Sync Glitch Plan to Tern Board?", s.sync, "sync", "Glitch Plan Sync"))
     else
-        table.insert(nodes, choice(ui, "Show the session's folder as a Tern Board?", s.board, "board"))
+        table.insert(nodes, choice(ui, "Show the session's folder as a Tern Board?", s.board, "board", "Session Tern Board"))
         if not s.board then table.insert(nodes, ui.text({ ui.span(settings.EMPTY, "muted") })) end
     end
     if s.glitch and s.sync and extra and extra.board then
-        table.insert(nodes, ui.text({ ui.span("Board: " .. extra.board.title, "strong") }))
+        table.insert(nodes, ui.text({ ui.span("Board: " .. boardLabel(extra.board.title), "strong") }))
         table.insert(nodes, ui.el("button", { text = "Open board", actions = { click = "openboard=go" } }))
     end
-    if status then table.insert(nodes, ui.text({ ui.span(status, "muted") })) end
+    if status then table.insert(nodes, ui.text({ ui.span(statusLabel(status), "muted") })) end
     return ui.col(nodes)
 end
 
