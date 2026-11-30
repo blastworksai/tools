@@ -62,10 +62,10 @@ Everything in them is demo content.
 | --- | --- |
 | Claude Code | Works best: the page opens above the asking pane, even when your focus is elsewhere. |
 | Codex | Works; keep the asking pane in focus until the page opens. With several Codex sessions of one account and none of their panes in focus, the page opens beside the pane you are on. |
-| Grok, Muse, Kimi | The agents make it work, but by a non-standard path: Grok and Kimi make their own runtime folder when the default one is refused; Muse writes its own event loop. |
-| Antigravity CLI | Unproven: the agent did not find the installed skill. |
+| Grok, Muse, Kimi | Work: the page opens above the asking pane, and the agent follows it with the helper's own `--follow` loop. |
+| Antigravity CLI | Not compatible. |
 
-Claude Code was tried on 13 Nov 2026 on two accounts, Codex on 15 Nov 2026 with one and with two sessions, and Grok, Muse, Kimi and Antigravity CLI once each on 15 Nov 2026, all on Linux.
+Claude Code was tried on 13 Nov 2026 on two accounts, Codex on 15 Nov 2026 with one and with two sessions, Kimi on 20 Nov 2026, and Grok, Muse and Antigravity CLI on 30 Nov 2026, all on Linux.
 
 Where this document says "not yet qualified" it means exactly that: nothing has been observed, so nothing is claimed.
 
@@ -186,7 +186,7 @@ A single-account install, and every Windows install, is unchanged.
    `--shared` takes no `runtime_root`, because one folder would be every account's runtime.
    The install marker records `"shared": true`; `--dry-run` reports the same plan plus the registry, group and modes.
 4. **Link it** from each account's skills folder: `ln -s /shared/skills/glitch-idea ~/.codex/skills/glitch-idea`.
-   Each agent CLI reads its own folder: Claude Code reads `~/.claude/skills`, Codex reads `~/.codex/skills`.
+   Each agent CLI reads its own folder: Claude Code reads `~/.claude/skills`, Codex reads `~/.codex/skills`, and Grok and Muse were seen reading `~/.claude/skills`.
    The Kimi accounts tested so far carry links in `~/.claude/skills`, `~/.codex/skills` and `~/.agents/skills`; which one Kimi reads has not been isolated.
    Run as that account, the helper finds its own row by account name and uses those two ports exactly as if they were written in `config.json`.
 5. **Deploy a release** by rerunning the install command once, as the account that owns the shared folder; every account sees the new version through its link.
@@ -271,6 +271,7 @@ Setup, once per seat:
 
 1. Give the seat a fixed `browser_port` (and `prototype_port` for prototypes).
 2. Keep a standing tunnel running on your computer that forwards that same port to the machine, left running.
+   Let the tunnel log in as an account that holds only the forward key, not a person's or a seat's, so removing an account never breaks the tunnel.
 
 Then, inside a Tern pane, run `browser-open` with no `--browser` (see "Tern pane" below).
 In any other terminal use link mode (`browser_mode: "link"`): it prints a link and you click it.
