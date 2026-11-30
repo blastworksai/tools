@@ -162,6 +162,11 @@ function M.view(state: any): any
 	if #state.plans.rejected > 0 then table.insert(rows, ui.text("Some plans could not be read.")) end
 	return ui.col(rows)
 end
+local function clear_path(state: any)
+	state.path = ""
+	if state.focus == "path" then state.cursor = 0 end
+end
+
 function M.event(state: any, event: any, cx: any): boolean
 	if (event.ev == "edit" or event.ev == "undo") and type(event.id) == "string" and state.result == nil then
 		local field = if event.id:match("orch%-search$") and not state.root_setup then "query"
@@ -235,13 +240,18 @@ function M.event(state: any, event: any, cx: any): boolean
 			load(state)
 		end
 	elseif entry.kind == "orch-workspace" then state.workspace_id = entry.value
-	elseif entry.kind == "orch-context" then state.plan_path, state.path, state.notice = nil, "", nil
+	elseif entry.kind == "orch-context" then
+		state.plan_path, state.notice = nil, nil
+		clear_path(state)
 	elseif entry.kind == "orch-plan" or entry.kind == "orch-path" then
 		local path = if entry.kind == "orch-path" then state.path else entry.value
 		local plan = nil
 		for _, candidate in ipairs(state.plans.items) do if candidate.path == path then plan = candidate; break end end
 		if plan == nil then state.notice = "Choose a listed, unarchived plan on this execution host."
-		else state.plan_path, state.path = plan.path, ""; state.workspace_id = plan.workspace_id; state.notice = nil end
+		else
+			state.plan_path, state.workspace_id, state.notice = plan.path, plan.workspace_id, nil
+			clear_path(state)
+		end
 	elseif entry.kind == "orch-submit" then
 		load(state)
 		local workspace = projects.find(state.catalog, state.workspace_id)

@@ -22,7 +22,7 @@ local WORKSPACE_KINDS = {
 	backup = "Backup",
 }
 
-type Arg = { id: number, text: string, cursor: number, masked: boolean? }
+type Arg = { id: number, text: string, cursor: number, masked: boolean?, replacing: boolean? }
 type Setup = {
 	kind: string,
 	root: string,
@@ -486,7 +486,13 @@ local function save_setup(state: State)
 		return
 	end
 	local argv = {}
-	for _, argument in ipairs(setup.args) do table.insert(argv, argument.text) end
+	for _, argument in ipairs(setup.args) do
+		if argument.replacing and argument.text == "" then
+			hold(setup, "Enter a replacement for the saved value or remove the row.")
+			return
+		end
+		table.insert(argv, argument.text)
+	end
 	local candidate = { glitch_root = root, agent = { kind = setup.kind, argv = argv } }
 	local normalized, problem = Config.validate(candidate, tern.runtime.os)
 	if normalized == nil then hold(setup, tostring(problem)); return end
@@ -663,7 +669,7 @@ local function on_event(state: State, event: any, cx: any)
 	if entry.kind == "setup-replace-arg" and setup ~= nil then
 		for _, argument in ipairs(setup.args) do
 			if argument.id == entry.payload and argument.masked then
-				argument.text, argument.cursor, argument.masked = "", 0, false
+				argument.text, argument.cursor, argument.masked, argument.replacing = "", 0, false, true
 				setup.focus = nil
 				break
 			end
@@ -725,6 +731,22 @@ local function on_key(state: State, key: any, cols: number): boolean
 		local compact = cols < WIDE_COLUMNS
 		if compact and page_count(state.catalog) > 1 and (key.name == "pageup" or key.name == "pagedown") then
 			change_page(state, if key.name == "pageup" then -1 else 1)
+			return true
+		end
+		if not state.detail and not key.ctrl and not key.alt and not key.meta and (key.name == "up" or key.name == "down") then
+			local page = if compact then current_page(state) else 1
+			local first = (page - 1) * WORKSPACES_PER_PAGE + 1
+			local last = if compact then math.min(first + WORKSPACES_PER_PAGE - 1, #state.catalog.items) else #state.catalog.items
+			if first > last then return false end
+			local step = if key.name == "up" then -1 else 1
+			local target = if step == 1 then first else last
+			for index = first, last do
+				if state.catalog.items[index].id == state.selection.workspace_id then
+					target = math.clamp(index + step, first, last)
+					break
+				end
+			end
+			state.selection = { workspace_id = state.catalog.items[target].id }
 			return true
 		end
 		if not state.detail and key.name == "enter" then

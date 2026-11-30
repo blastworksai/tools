@@ -516,6 +516,12 @@ for index = 1, 36 do
 end
 action(panel, state, "refresh", block_cx)
 local first_page = workspace_view()
+panel.key(state, { name = "down" }, block_cx)
+local keyed_picker = workspace_view()
+panel.key(state, { name = "enter" }, block_cx)
+check(keyed_picker.table.selected == "fixture-02" and keyed_picker.detail == nil
+	and workspace_view().table.selected == "fixture-02" and workspace_view().detail ~= nil,
+	"arrow keys highlight workspaces without opening detail until Enter")
 action(panel, state, "workspace-next", block_cx)
 workspace_view()
 action(panel, state, "workspace-next", block_cx)
@@ -674,6 +680,20 @@ action(panel, state, "setup-save", block_cx)
 saved = tern.json.decode(files[path])
 check(saved.glitch_root == "/fixture-private-root" and saved.agent.argv[1] == "agent" and saved.agent.argv[2] == "--fixture-private-option",
 	"explicit replacement saves only the chosen value and preserves masked bytes and positions")
+panel.view(state, block_cx)
+action(panel, state, "setup-open", block_cx)
+panel.view(state, block_cx)
+for token, entry in pairs(state.actions) do
+	if entry.kind == "setup-replace-arg" and entry.payload == 2 then
+		panel.event(state, { ev = "action", act = "setup-replace-arg=" .. token }, block_cx)
+		break
+	end
+end
+panel.view(state, block_cx)
+protected_text, protected_writes = files[path], writes
+action(panel, state, "setup-save", block_cx)
+check(files[path] == protected_text and writes == protected_writes and state.setup.hold ~= nil,
+	"an unfinished replacement cannot erase a saved option")
 
 local literal_arguments = { "agent", "null", 'quoted "null"', "backslash\\", '\\\"null' }
 open_config({ glitch_root = "/null/glitch/", agent = { kind = "cli", argv = literal_arguments } })

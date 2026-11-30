@@ -64,7 +64,10 @@ assert(state.query == "AéZ", "stale edit lengths cannot replace newer field tex
 selection.event(state, { ev = "undo", id = "main.orch-search" }, cx)
 assert(state.query == "A😀雪Z", "native undo restores the Unicode draft")
 state.query = ""
-act("orch-plan", "/host/glitch/plans/work.md")
+local path = "/host/glitch/plans/work.md"
+selection.event(state, { ev = "edit", id = "main.orch-path", from = 0, to = 0, text = path, cursor = #path, len = 0 }, cx)
+act("orch-path")
+assert(state.path == "" and state.cursor == 0, "selecting a typed path resets its caret when clearing the field")
 local chooser = tern.json.encode(selection.view(state))
 assert(not chooser:find("/host/glitch", 1, true) and chooser:find("work.md", 1, true), "chooser shows safe plan identity without saved locators")
 act("orch-root-open")
