@@ -38,7 +38,8 @@ local function configure(raw)
 end
 local raw = { version = 3, publisher = "synthetic-publisher", as_of_ms = now, readings = {
 	reading("muse", "muse", { window("window", 100) }),
-	reading("claude", "claude", { window("five_hour", 12), window("seven_day", 72) }),
+	reading("claude", "claude", { window("five_hour", 12), window("seven_day", 72),
+		window("seven_day", 19, "sonnet"), window("seven_day", 51, "opus") }),
 	reading("openai", "openai", { window("seven_day", 0) }),
 	reading("kimi", "kimi", tern.json.array()),
 	reading("antigravity", "antigravity", { window("window", 83, "gemini"), window("window", 21, "claude_gpt") }),
@@ -276,7 +277,7 @@ local host_events = { spawn = true, command_started = true, command_finished = t
 	cwd = true, title = true, pane_exited = true, unload = true }
 local kv_store = {}
 local runtime = {
-	ui = tern.ui, json = tern.json,
+	ui = tern.ui, json = tern.json, sha256 = tern.sha256,
 	runtime = { os = "linux" },
 	plugin = { data = "/fixture/usage" },
 	pane = { list = function() return live end },
@@ -304,7 +305,7 @@ local runtime = {
 	end,
 }
 local function context(pane)
-	return { pane = pane, render = function() renders += 1 end,
+	return { pane = pane, render = function() renders += 1 end, save = function() end,
 		toast = function() error("account detail must never be a toast") end }
 end
 local cx, detail_cx, config_cx = context(21), context(22), context(23)
@@ -328,13 +329,6 @@ local function count_roles(value, role)
 	local count = if value.role == role then 1 else 0
 	for _, child in value do count += count_roles(child, role) end
 	return count
-end
-local function links(value, result)
-	result = result or {}
-	if type(value) ~= "table" then return result end
-	if value.href then result[value.href] = value.t end
-	for _, child in value do if type(child) == "table" then links(child, result) end end
-	return result
 end
 local function find_span(value, pattern)
 	if type(value) ~= "table" then return nil end
@@ -363,32 +357,72 @@ local function publish(values)
 	display_sources = values
 	source_changed()
 end
+local function table_node(value)
+	if type(value) ~= "table" then return nil end
+	if value.k == "table" and value.p.key == "usage-accounts" then return value end
+	for _, child in value.c or {} do
+		local found = table_node(child)
+		if found ~= nil then return found end
+	end
+	return nil
+end
+local function table_text(value)
+	return tern.json.encode(assert(table_node(value)))
+end
+local opened_account, opened_window = nil, nil
+cx.open = function(_self, url, opts)
+	opened_account, opened_window = url, if opts ~= nil then opts.window else nil
+end
 local compact = def.view(state, cx).main
-check(find_span(compact, "^ · Resets in %d%dd %d%d:%d%d:%d%d$") ~= nil and find_span(compact, "%d+%% used$") ~= nil,
-	"narrow compact rows show the selected quota with a seconds countdown")
+local account_table = assert(table_node(compact))
+local encoded_table = tern.json.encode(account_table)
+check(#account_table.p.rows == #ordered and count_roles(compact, "usage-account-card") == 0,
+	"compact starts with one native row per account and waits for a selection")
+check(encoded_table:find('"0% used"', 1, true) and encoded_table:find("Unmeasured", 1, true)
+	and encoded_table:find("Fresh", 1, true), "the native rows distinguish a measured zero from an unmeasured account")
+check(not encoded_table:find(ordered[1].id, 1, true) and encoded_table:find("Synthetic claude", 1, true),
+	"native row ids are opaque and the visible account label is identifiable")
+local first_row, second_row = account_table.p.rows[1].id, account_table.p.rows[2].id
+def.event(state, { ev = "select", id = "main.usage-accounts", item = first_row }, cx)
+local selected = def.view(state, cx).main
+check(table_node(selected).p.selected == first_row and count_roles(selected, "usage-account-card") == 1
+	and has_span(selected, "72% used"), "native select draws one detail with the selected quota")
+def.event(state, { ev = "activate", id = "main.usage-accounts", item = second_row }, cx)
+check(table_node(def.view(state, cx).main).p.selected == second_row, "native activation opens the exact row")
+def.event(state, { ev = "select", id = "usage-accounts", item = "unknown" }, cx)
+check(table_node(def.view(state, cx).main).p.selected == second_row, "stale row events keep the current selection")
+def.event(state, { ev = "action", act = "open_account", value = second_row, window = "fixture-second-window" }, cx)
+check(opened_account == "usage://account/" .. load("view_layout").encode(ordered[2].id)
+	and opened_window == nil, "the detail pop-out uses the block event's sender rather than its window key")
 check(#active(1000) == 1, "an open narrow block arms the one-second countdown render")
 local renders_before, log_before = renders, #log
 fire(1000)
 check(renders > renders_before and #log == log_before and #active(1000) == 1,
 	"countdown ticks re-render cached data without companion requests, then re-arm")
-local targets = links(compact)
-for _, account in ordered do
-	check(targets["usage://account/" .. load("view_layout").encode(account.id)] ~= nil,
-		"every compact row routes its exact canonical account to its originating window")
-end
 local detail_state = detail_def.init(detail_cx, { ordered[1].id }, nil)
 local detail = detail_def.view(detail_state, detail_cx).main
 check(count_roles(detail, "usage-account-card") == 1, "account detail renders one card, not the entire inventory")
 check(has_span(detail, "12% used") and has_span(detail, "72% used"), "detail preserves every actual quota pool/window")
+check(has_span(detail, "7 days · Sonnet") and has_span(detail, "19% used")
+	and has_span(detail, "7 days · Opus") and has_span(detail, "51% used"), "Claude's weekly model pools have distinct headings")
 local saved_detail = detail_def.save(detail_state)
 detail_state = detail_def.init(detail_cx, {}, saved_detail)
 check(detail_state.account == ordered[1].id, "detail identity survives saved-block restoration")
 state = def.init(cx, { "wide" }, nil)
-check(state.mode == "wide", "wide mode renders full cards")
-check(count_roles(def.view(state, cx).main, "usage-account-card") == #ordered, "wide exposes every configured account card")
+cx.cols = 150
+check(state.mode == "wide" and table_node(def.view(state, cx).main) ~= nil, "wide uses the same native table")
+def.event(state, { ev = "select", id = "main.usage-table-and-detail.usage-accounts", item = first_row }, cx)
 local saved = def.save(state)
 state = def.init(cx, {}, saved)
-check(state.mode == "wide", "saved layout survives host reload rather than reverting to launch default")
+check(state.mode == "wide" and table_node(def.view(state, cx).main).p.selected == first_row,
+	"saved layout and selection survive host reload")
+cx.cols = 70
+def.resize(state, 70, 40, cx)
+check(table_node(def.view(state, cx).main).p.selected == first_row, "resize retains the selected account")
+check(def.key(state, { name = "escape" }, cx) and count_roles(def.view(state, cx).main, "usage-account-card") == 0,
+	"Escape returns to the account table")
+check(def.key(state, { name = "enter" }, cx) and table_node(def.view(state, cx).main).p.selected == first_row,
+	"Enter opens the first account from the table")
 local config = config_def.init(config_cx, {}, nil)
 config_def.event(config, { ev = "action", act = "interval", value = "300" }, config_cx)
 check(interval == 300 and writes == 0, "configuration persists cadence only through companion operation")
@@ -444,10 +478,14 @@ local polled = operations_since(mark)
 check(polled.usage_status == 1 and polled.display == nil and polled.usage_preferences == nil,
 	"a running refresh polls only its status each second")
 mark = #log
-status_value = { state = "idle", completed = 5, total = 5, last_completed_ms = now }
+status_value = { state = "idle", completed = 5, total = 5, last_completed_ms = now,
+	failures = { { account = "claude", code = "source_timeout" }, { account = "private-unmatched", code = "source_timeout" } } }
 fire(1000)
 polled = operations_since(mark)
 check(flushes == 1 and polled.display == 1, "refresh completion flushes the collector and reads the display once")
+local refresh_view = config_def.view(config, config_cx).main
+check(has_span(refresh_view, "claude · Synthetic claude · usage read timed out")
+	and has_span(refresh_view, "Source account · usage read timed out"), "refresh failures resolve a bare ID to its known label and withhold unmatched IDs")
 local crowded = { version = 3, publisher = "crowded", as_of_ms = now, readings = {} }
 for index = 1, 11 do table.insert(crowded.readings, reading("known-" .. tostring(index), "openai", { window("weekly", index) })) end
 configure(crowded)
@@ -460,18 +498,29 @@ state = def.init(cx, { "bottom" }, nil)
 local bottom = def.view(state, cx).main
 check(find_span(bottom, "11 accounts · 11 current · 0 last%-known · 0 unavailable · OMP uses underlying subscriptions$") ~= nil,
 	"bottom toolbar reports the full current/last-known/unavailable counts")
-local bottom_links = links(bottom)
-for _, account in snapshot.project({ crowded = crowded_source }, now).accounts do
-	check(bottom_links["usage://account/" .. load("view_layout").encode(account.id)] ~= nil,
-		"short bottom view keeps all eleven accounts accessible rather than clipping to summary limit")
-end
+check(count_roles(bottom, "usage-compact-account") == 11,
+	"short Bottom view keeps all eleven accounts accessible")
+local bottom_account = presentation.ordered_accounts(snapshot.project({ crowded = crowded_source }, now).accounts)[11]
+local bottom_key = tern.sha256("usage-row:" .. bottom_account.id)
+def.event(state, { ev = "action", act = "open_account", value = bottom_key }, cx)
+check(opened_account == "usage://account/" .. load("view_layout").encode(bottom_account.id),
+	"the last Bottom account still opens its PIP through the existing route")
 state = def.init(cx, { "wide" }, nil)
 publish({ { version = 2, publisher = "invalid" } })
-check(count_roles(def.view(state, cx).main, "usage-account-card") == 11, "invalid aggregate retains complete prior inventory")
+check(#table_node(def.view(state, cx).main).p.rows == 11, "invalid aggregate retains complete prior inventory")
+display_error = { code = "companion_unavailable", message = "/private/provider/error-sentinel" }
+source_changed()
+local retained_table = table_text(def.view(state, cx).main)
+check(retained_table:find("Stale", 1, true) and retained_table:find("11% used", 1, true)
+	and not retained_table:find("Fresh", 1, true)
+	and not tern.json.encode(def.view(state, cx).main):find("error-sentinel", 1, true),
+	"failed display read marks retained readings stale and keeps the raw error private")
+display_error = nil
 local waiting = configure({ version = 3, publisher = "waiting", as_of_ms = now,
 	readings = { reading("waiting", "muse", {}) } })
 publish({ waiting })
-check(count_roles(def.view(state, cx).main, "usage-account-card") == 1, "complete publication removes withdrawn accounts")
+check(#table_node(def.view(state, cx).main).p.rows == 1
+	and not table_text(def.view(state, cx).main):find("Stale", 1, true), "complete publication removes withdrawn accounts and clears transport staleness")
 check(count_roles(detail_def.view(detail_state, detail_cx).main, "usage-account-card") == 0,
 	"open detail cannot keep displaying a removed identity")
 -- A PIP for a definition merged into another host scope's row (same login).
@@ -496,6 +545,14 @@ local merged_state = detail_def.init(detail_cx, { merged_id }, nil)
 check(count_roles(detail_def.view(merged_state, detail_cx).main, "usage-account-card") == 1
 	and detail_def.title(merged_state) == "USAGE · Claude · Configured laptop",
 	"a PIP for a definition merged into another scope's row still shows that account")
+local unsafe = reading("private-id", "openai", { window("seven_day", 0) })
+unsafe.account_label, unsafe.provider_label = "/private/account-sentinel", "owner@example.test"
+local unsafe_source = assert(snapshot.decode(configure({ version = 3, publisher = "private-host", as_of_ms = now, readings = { unsafe } })))
+publish({ unsafe_source })
+local safe_table = table_text(def.view(state, cx).main)
+check(safe_table:find("OpenAI", 1, true) and safe_table:find("Account", 1, true)
+	and not safe_table:find("account-sentinel", 1, true) and not safe_table:find("owner@example.test", 1, true),
+	"table provides identifiable safe fallbacks for private labels and keeps raw identifiers out")
 publish({ configure({ version = 3, publisher = "empty", as_of_ms = now, readings = {} }) })
 local narrow_state = def.init(cx, {}, nil)
 check(has_span(def.view(narrow_state, cx).main, presentation.EMPTY_TEXT), "an answered empty roster asks for SPAWN accounts")
@@ -503,7 +560,7 @@ display_error = { code = "companion_unavailable", message = "The local USAGE com
 collector_health = { code = "companion_unavailable" }
 source_changed()
 local unavailable = def.view(narrow_state, cx).main
-check(not has_span(unavailable, presentation.EMPTY_TEXT) and has_span(unavailable, display_error.message, "error")
+check(not has_span(unavailable, presentation.EMPTY_TEXT) and has_span(unavailable, "USAGE display unavailable.", "error")
 	and find_span(unavailable, "^Source collection") == nil,
 	"an unavailable companion is reported once and is not blamed on the SPAWN roster")
 display_error, collector_health = nil, nil

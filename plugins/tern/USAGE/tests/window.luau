@@ -222,10 +222,30 @@ refresh.problem = nil
 check(refresh:text():find("1 issue", 1, true) ~= nil and refresh:text():find("Example account", 1, true) == nil,
 	"completed refresh counts issues; the configuration pane names them")
 restored.commands.refresh.run(restored.cx)
-restored:reply("usage_refresh", nil, { code = "source_roster_invalid", message = "SPAWN's account list is invalid." })
+restored:reply("usage_refresh", nil, { code = "source_roster_invalid", message = "/private/receipt-error-sentinel" })
 check(restored.toasts ~= nil and #restored.toasts == 1 and restored.toasts[1].kind == "error"
-	and restored.toasts[1].body == "SPAWN's account list is invalid.",
-	"a failed palette Refresh is reported even when the status bar is hidden")
+	and restored.toasts[1].title == "Couldn’t refresh USAGE on this host"
+	and not runtime.json.encode(restored.toasts):find("receipt-error-sentinel", 1, true),
+	"a failed palette Refresh names its target while raw receipt errors stay internal")
+restored.commands.refresh.run(restored.cx)
+restored.commands.refresh.run(restored.cx)
+check(#restored.requests == 1, "an outstanding palette request still excludes duplicate Refresh")
+restored:reply("usage_refresh", { state = "running", completed = 0, total = 4 })
+check(restored.toasts[2].kind == "info" and restored.toasts[2].title == "Requested USAGE refresh on this host",
+	"a running receipt acknowledges the request without claiming completion")
+restored.commands.refresh.run(restored.cx)
+restored:reply("usage_refresh", { state = "idle", requested_at_ms = 999, last_completed_ms = 1000 })
+check(restored.toasts[3].kind == "info" and restored.toasts[3].title == "USAGE refresh outcome unknown on this host",
+	"an old completion without a new request receipt does not prove success")
+local completed_at = math.floor(os.time() * 1000) + 1000
+restored.commands.refresh.run(restored.cx)
+restored:reply("usage_refresh", { state = "idle", requested_at_ms = completed_at, last_completed_ms = completed_at })
+check(restored.toasts[4].kind == "success" and restored.toasts[4].title == "Refreshed USAGE on this host",
+	"a newer completed receipt confirms success for the intended target")
+restored.commands.refresh.run(restored.cx)
+restored:reply("usage_refresh", { state = "idle", requested_at_ms = completed_at, last_completed_ms = completed_at })
+check(restored.toasts[5].kind == "info" and restored.toasts[5].title == "USAGE refresh outcome unknown on this host",
+	"the same completed receipt cannot confirm a second request")
 -- A window attached to a remote host refreshes that host through its own USAGE pane, never this machine's companion.
 local function on_host(kind)
 	local window = launch()
@@ -235,12 +255,12 @@ end
 local attached = on_host("remote")
 attached.commands.refresh.run(attached.cx)
 check(#attached.requests == 0 and #attached.events == 0 and #attached.created == 0 and attached.toasts[1].kind == "error"
-	and attached.toasts[1].title == "USAGE refresh on host vm-orch",
+	and attached.toasts[1].title == "Couldn’t refresh USAGE on host vm-orch",
 	"without a USAGE pane on the host, Refresh opens none, refreshes nothing locally and says why")
 table.insert(attached.panes, { pane = 44, tab = 1, block = "usage.accounts" })
 attached.commands.refresh.run(attached.cx)
 check(#attached.requests == 0 and #attached.events == 1 and attached.events[1].id == 44 and attached.events[1].event.act == "refresh"
-	and attached.toasts[2].kind == "info" and attached.toasts[2].title == "USAGE refresh on host vm-orch",
+	and attached.toasts[2].kind == "info" and attached.toasts[2].title == "Requested USAGE refresh on host vm-orch",
 	"Refresh is requested from the host's USAGE block and labelled with the host")
 local local_host = on_host("local")
 local_host.commands.refresh.run(local_host.cx)
@@ -371,7 +391,9 @@ retained:link(config_pane.id, "usage://status/sync")
 check(#pushes() == before_events + 1 and pushes()[#pushes()].id == config_pane.id, "a block asking for sync gets the state pushed")
 local pushed_state = runtime.json.decode(pushes()[#pushes()].event.value)
 local claude_id, grok_id = pushed_state.accounts[1].id, pushed_state.accounts[3].id
-check(pushed_state.enabled == true and #pushed_state.accounts == 3 and pushed_state.accounts[1].selected == true, "the pushed state is the window's roster and choice")
+check(pushed_state.enabled == true and #pushed_state.accounts == 3 and pushed_state.accounts[1].selected == true
+	and #claude_id == 64 and not pushes()[#pushes()].event.value:find("spawn:", 1, true),
+	"the pushed state uses opaque ids for the window's roster and choice")
 local writes_before = #retained.requests
 retained:link(config_pane.id, "usage://status/master/off")
 check(stored().enabled == false and #stored().selected == 3 and #retained.status({}) == 1, "master Off keeps the selection and draws no account segments")
@@ -385,6 +407,9 @@ retained:link(config_pane.id, "usage://status/account/" .. load("view_layout").e
 check(#stored().selected == 4 and #retained.status({}) == 4 and retained.status({})[4].text:find("^grok: Four") ~= nil, "ticking an account adds its segment")
 retained:link(config_pane.id, "usage://status/account/" .. load("view_layout").encode(claude_id) .. "/off")
 check(#retained.status({}) == 3 and not status_text(retained):find("One", 1, true), "unticking removes its segment")
+check(retained.toasts[#retained.toasts].kind == "success"
+	and retained.toasts[#retained.toasts].title == "Removed claude: One from the status bar",
+	"the saved choice names the affected account after its store receipt")
 local count_before = #stored().selected
 retained:link(config_pane.id, "usage://status/account/" .. load("view_layout").encode("gone") .. "/on")
 check(#stored().selected == count_before and retained.toasts[#retained.toasts].title == "That account is no longer in SPAWN", "a stale or unknown account cannot be toggled")
@@ -394,6 +419,22 @@ check(#stored().selected == count_before and stored().enabled == true, "malforme
 retained:link(22, "usage://status/master/off")
 retained:link(list.id, "usage://status/master/off")
 check(stored().enabled == true, "only the configuration pane can change the status bar")
+-- Labels in status and diagnostics are visible to the window, unlike routing records.
+local labels = launch(false, true)
+ready(labels, { { id = "private-id", provider = "claude", label = "owner@example.test", used = 0 } })
+labels.commands.details.run(labels.cx)
+labels:link(labels.created[#labels.created].id, "usage://config")
+local labels_config = labels.created[#labels.created].id
+labels:link(labels_config, "usage://status/sync")
+local safe_status = labels.events[#labels.events].event.value
+check(safe_status:find("Account 1", 1, true) and not safe_status:find("owner@example.test", 1, true)
+	and not safe_status:find("private-id", 1, true), "status settings use a safe fallback and hide the account address")
+labels.commands.diagnostics.run(labels.cx)
+labels:reply("diagnostics", { role = "hub", device_id = "device-sentinel", group_id = "group-sentinel",
+	sync = { state = "connected", error = "sync-sentinel" }, last_error = "raw-error-sentinel" })
+local safe_diagnostics = runtime.json.encode(labels.picks[#labels.picks])
+check(safe_diagnostics:find("Connected", 1, true) and not safe_diagnostics:find("sentinel", 1, true),
+	"diagnostics shows known state without exposing raw service error or identity data")
 -- A second window sees the shared record at its next render.
 local other = launch(false, true)
 local other_bar = other.status({})
