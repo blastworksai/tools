@@ -184,6 +184,7 @@ local PROVIDER_LABELS: { [string]: string } = {
 }
 local POOL_LABELS: { [string]: string } = {
 	claude_gpt = "GPT / Claude", gemini = "Gemini", codex = "Codex", grok = "Grok",
+	sonnet = "Sonnet", opus = "Opus",
 }
 
 local function safe_label(value: any): string?
@@ -228,7 +229,8 @@ local function receipt_label(id: any): string
 		if key == id then return true end
 		local length = key:match("^spawn:(%d+):")
 		if length == nil then return false end
-		return key:sub(8 + #length + (tonumber(length) :: number)) == id
+		local delimiter = 8 + #length + (tonumber(length) :: number)
+		return key:sub(delimiter, delimiter) == ":" and key:sub(delimiter + 1) == id
 	end
 	local match: string? = nil
 	for index, account in presentation.ordered_accounts(if model ~= nil then model.accounts else {}) do
@@ -728,7 +730,8 @@ local function on_event(event: UiEvent, state: BlockState, cx: BlockCx)
 		if event.ev == "action" and event.act == "open_account" then
 			local account = account_for_key(event.value)
 			if account ~= nil and (state.mode == "bottom" or state.selected == event.value) then
-				cx:open("usage://account/" .. view_layout.encode(account.id), { window = event.window })
+				-- In a block event, open targets the sender. A window key can address several clients.
+				cx:open("usage://account/" .. view_layout.encode(account.id))
 			end
 			return
 		end

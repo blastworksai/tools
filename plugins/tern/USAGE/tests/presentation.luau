@@ -38,7 +38,8 @@ local function configure(raw)
 end
 local raw = { version = 3, publisher = "synthetic-publisher", as_of_ms = now, readings = {
 	reading("muse", "muse", { window("window", 100) }),
-	reading("claude", "claude", { window("five_hour", 12), window("seven_day", 72) }),
+	reading("claude", "claude", { window("five_hour", 12), window("seven_day", 72),
+		window("seven_day", 19, "sonnet"), window("seven_day", 51, "opus") }),
 	reading("openai", "openai", { window("seven_day", 0) }),
 	reading("kimi", "kimi", tern.json.array()),
 	reading("antigravity", "antigravity", { window("window", 83, "gemini"), window("window", 21, "claude_gpt") }),
@@ -368,8 +369,10 @@ end
 local function table_text(value)
 	return tern.json.encode(assert(table_node(value)))
 end
-local opened_account = nil
-cx.open = function(_self, url) opened_account = url end
+local opened_account, opened_window = nil, nil
+cx.open = function(_self, url, opts)
+	opened_account, opened_window = url, if opts ~= nil then opts.window else nil
+end
 local compact = def.view(state, cx).main
 local account_table = assert(table_node(compact))
 local encoded_table = tern.json.encode(account_table)
@@ -388,9 +391,9 @@ def.event(state, { ev = "activate", id = "main.usage-accounts", item = second_ro
 check(table_node(def.view(state, cx).main).p.selected == second_row, "native activation opens the exact row")
 def.event(state, { ev = "select", id = "usage-accounts", item = "unknown" }, cx)
 check(table_node(def.view(state, cx).main).p.selected == second_row, "stale row events keep the current selection")
-def.event(state, { ev = "action", act = "open_account", value = second_row }, cx)
-check(opened_account == "usage://account/" .. load("view_layout").encode(ordered[2].id),
-	"the detail pop-out resolves its opaque row back to the existing account route")
+def.event(state, { ev = "action", act = "open_account", value = second_row, window = "fixture-second-window" }, cx)
+check(opened_account == "usage://account/" .. load("view_layout").encode(ordered[2].id)
+	and opened_window == nil, "the detail pop-out uses the block event's sender rather than its window key")
 check(#active(1000) == 1, "an open narrow block arms the one-second countdown render")
 local renders_before, log_before = renders, #log
 fire(1000)
@@ -400,6 +403,8 @@ local detail_state = detail_def.init(detail_cx, { ordered[1].id }, nil)
 local detail = detail_def.view(detail_state, detail_cx).main
 check(count_roles(detail, "usage-account-card") == 1, "account detail renders one card, not the entire inventory")
 check(has_span(detail, "12% used") and has_span(detail, "72% used"), "detail preserves every actual quota pool/window")
+check(has_span(detail, "7 days · Sonnet") and has_span(detail, "19% used")
+	and has_span(detail, "7 days · Opus") and has_span(detail, "51% used"), "Claude's weekly model pools have distinct headings")
 local saved_detail = detail_def.save(detail_state)
 detail_state = detail_def.init(detail_cx, {}, saved_detail)
 check(detail_state.account == ordered[1].id, "detail identity survives saved-block restoration")
@@ -473,10 +478,14 @@ local polled = operations_since(mark)
 check(polled.usage_status == 1 and polled.display == nil and polled.usage_preferences == nil,
 	"a running refresh polls only its status each second")
 mark = #log
-status_value = { state = "idle", completed = 5, total = 5, last_completed_ms = now }
+status_value = { state = "idle", completed = 5, total = 5, last_completed_ms = now,
+	failures = { { account = "claude", code = "source_timeout" }, { account = "private-unmatched", code = "source_timeout" } } }
 fire(1000)
 polled = operations_since(mark)
 check(flushes == 1 and polled.display == 1, "refresh completion flushes the collector and reads the display once")
+local refresh_view = config_def.view(config, config_cx).main
+check(has_span(refresh_view, "claude · Synthetic claude · usage read timed out")
+	and has_span(refresh_view, "Source account · usage read timed out"), "refresh failures resolve a bare ID to its known label and withhold unmatched IDs")
 local crowded = { version = 3, publisher = "crowded", as_of_ms = now, readings = {} }
 for index = 1, 11 do table.insert(crowded.readings, reading("known-" .. tostring(index), "openai", { window("weekly", index) })) end
 configure(crowded)
