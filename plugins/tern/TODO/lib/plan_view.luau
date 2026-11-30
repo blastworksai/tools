@@ -6,8 +6,12 @@
 local view = {}
 
 local STATES = { pending = true, active = true, blocked = true, done = true }
+local STATE_LABELS = { pending = "Pending", active = "Active", blocked = "Blocked", done = "Done" }
 local KINDS = { file = "File", step = "Step", validation = "Check" }
+local CHECKPOINT_BUTTON_MIN = { h = "2lines" }
 local MAX_CHECKPOINTS, MAX_TASKS, MAX_ITEMS, MAX_ENTITIES = 30, 20, 30, 500
+local PLAN_ID = "^plan%-%x%x%x%x%x%x%x%x%x%x%x%x$"
+local ENTITY_ID = "^[a-z][a-z0-9_%-]*$"
 view.MAX_ENTITIES = MAX_ENTITIES
 
 local function known(entity, allowed)
@@ -35,7 +39,7 @@ local function text(value, limit)
     return length >= 1 and length <= limit
 end
 local function entity(item, label, extra, ids, active)
-    if type(item) ~= "table" or type(item.id) ~= "string" or not item.id:match("^[a-z][a-z0-9_%-]*$") or #item.id > 40 or ids.seen[item.id] ~= nil then
+    if type(item) ~= "table" or type(item.id) ~= "string" or not item.id:match(ENTITY_ID) or #item.id > 40 or ids.seen[item.id] ~= nil then
         return label .. " ids must be stable and unique across the whole plan"
     end
     local allowed = { id = true, text = true, state = true, reason = true }
@@ -54,7 +58,7 @@ end
 -- Returns nil when the plan is a valid closed shape, else the first reason.
 function view.validate(plan: any): string?
     if type(plan) ~= "table" or type(plan.checkpoints) ~= "table" then return "Source returned an invalid checkpoint report." end
-    if type(plan.plan_id) ~= "string" or not plan.plan_id:match("^plan%-%x%x%x%x%x%x%x%x%x%x%x%x$") or not text(plan.title, 160) then
+    if type(plan.plan_id) ~= "string" or not plan.plan_id:match(PLAN_ID) or not text(plan.title, 160) then
         return "Source returned an invalid checkpoint report."
     end
     if plan.schema ~= 1 and plan.schema ~= 2 then return "unsupported checkpoint schema" end
@@ -126,12 +130,114 @@ local function progress(plan: any): string
     return table.concat(parts, " · ")
 end
 
+-- The host gives this view a combined caption and path. Execution host names and addresses
+-- are routing data, so only keep the transport name for the host-generated captions.
+local function sourceDisplay(source: string): (string, string?)
+    local caption, path = source:match("^(.-): (.+)$")
+    if not caption then
+        if source == "Local" or source == "SSH" then return source, nil end
+        return "Plan source", source:match("[/\\]") and source or nil
+    end
+    if caption == "Local" or caption:match("^Local ·") then return "Local", path end
+    if caption == "SSH" or caption:match("^SSH ") then return "SSH", path end
+    -- A second separator makes a custom caption ambiguous. A label must be plain text.
+    if path:find(": ", 1, true) == nil and #caption <= 80 and caption:match("^[%w][%w _%-]*$") then
+        return caption, path
+    end
+    return "Plan source", path
+end
+
+local function safeText(value: string, fallback: string, sourcePath: string?): string
+    if value:find("[%c/\\@`$=]") or value:find("%.env%f[%W]") or value:find("%.sock%f[%W]") or value:find("%f[%S]%-%-[%w]")
+        or (sourcePath ~= nil and sourcePath ~= "" and value:find(sourcePath, 1, true)) then
+        return fallback
+    end
+    return value
+end
+
+function view.displayTitle(plan: any, sourcePath: string?): string
+    return if plan then safeText(plan.title, "Plan", sourcePath) else "TODO"
+end
+
+local PRIVATE_PATH_PARTS = {
+    home = true, users = true, root = true, private = true, tmp = true, var = true, run = true, opt = true,
+    secrets = true, credentials = true, id_rsa = true, id_ed25519 = true,
+    ["memory-private"] = true, ["glitch-mem"] = true, ["plugin-data"] = true,
+}
+
+local function safeRelativePath(path: string, sourcePath: string?): string?
+    local relative = path:gsub("^%./", "")
+    if relative == "" or relative:find("//", 1, true) or relative:sub(1, 1) == "/" or relative:sub(-1) == "/" then return nil end
+    if sourcePath and (sourcePath == path or sourcePath == relative) then return nil end
+    for part in relative:gmatch("[^/]+") do
+        local lower = part:lower()
+        if not part:match("^[%w_][%w_.%-]*$") or PRIVATE_PATH_PARTS[lower]
+            or lower:match("%.sock$") or lower:match("%.pem$") or lower:match("%.key$") then return nil end
+    end
+    return relative
+end
+
 local PREFIX = { "", "  ▸ ", "      · " }
-local function row(plan: any, e: any): any
-    local label = if e.depth == 3 then KINDS[e.kind] .. " · " .. e.text else e.text
-    local note = e.reason
-    if e.path then note = if note then note .. " · " .. e.path else e.path end
+local function row(plan: any, e: any, label: string, sourcePath: string?): any
+    if e.depth == 3 then label = KINDS[e.kind] .. " · " .. label end
+    local note = if e.reason then safeText(e.reason, "Blocked reason withheld", sourcePath) else nil
+    local path = if e.path then safeRelativePath(e.path, sourcePath) else nil
+    if path then note = if note then note .. " · " .. path else path end
     return { id = e.id, text = (if plan.current == e.id then "Current · " else "") .. PREFIX[e.depth] .. label, status = e.state, note = note }
+end
+
+-- Match known reader conditions and render fixed copy. Raw errors can include paths,
+-- process diagnostics or command output, even when they start with a familiar message.
+local READ_ERRORS = {
+    { "No plan is attached.", "No plan is attached. Close this panel and attach a plan." },
+    { "this session is not working on a published plan", "This session is not working on a published plan." },
+    { "the publishing agent process has ended", "The publishing agent process ended or changed. Attach the plan again." },
+    { "the publishing session identity changed", "The publishing session changed. Attach the plan again." },
+    { "this session published a different plan", "A different plan is published. Attach the intended plan." },
+    { "This file now belongs to a different plan.", "The source has a different plan. Attach the intended plan." },
+    { "the published file now belongs to a different plan", "The source has a different plan. Attach the intended plan." },
+    { "Source returned an invalid checkpoint report", "The source returned an invalid checkpoint report." },
+    { "Could not start the read-only source reader", "Could not start the source reader. Check Python 3 and Tern." },
+}
+
+function view.readError(errorText: string): string
+    for _, message in READ_ERRORS do
+        if errorText:sub(1, #message[1]) == message[1] then return message[2] end
+    end
+    return "Check the plan source and your access."
+end
+
+local function checkpointDetail(ui, plan, labels, selected, sourcePath, wide)
+    local buttons, checkpoint = {}, nil
+    local canSelect = #plan.checkpoints > 1 and type(plan.plan_id) == "string" and plan.plan_id:match(PLAN_ID) ~= nil
+    for index, candidate in ipairs(plan.checkpoints) do
+        if candidate.id == selected then checkpoint = candidate end
+        if canSelect and #candidate.id <= 40 and candidate.id:match(ENTITY_ID) then
+            local label = labels[candidate.id]
+            local boundary = utf8.offset(label, 25)
+            local caption = if boundary then label:sub(1, boundary - 1) .. "…" else label
+            table.insert(buttons, ui.button(tostring(index) .. ". " .. caption, {
+                key = "detail-" .. candidate.id, title = label, min = CHECKPOINT_BUTTON_MIN,
+                variant = "quiet", on = candidate.id == selected,
+                actions = { click = "todo-checkpoint=" .. plan.plan_id .. ":" .. candidate.id },
+            }))
+        end
+    end
+    local facts = {{ k = "Status", v = STATE_LABELS[checkpoint.state] }}
+    local tasks = checkpoint.tasks or {}
+    if #tasks > 0 then
+        local done = 0
+        for _, task in ipairs(tasks) do if task.state == "done" then done += 1 end end
+        table.insert(facts, { k = "Tasks", v = tostring(done) .. "/" .. tostring(#tasks) .. " done" })
+    end
+    local details = { ui.node("kv", { key = "checkpoint-facts", items = facts }) }
+    if checkpoint.reason then
+        table.insert(details, ui.text(safeText(checkpoint.reason, "Blocked reason withheld", sourcePath)))
+    end
+    if #buttons > 0 then
+        table.insert(details, ui.node("row", { key = "checkpoint-picker", gap = "xs", wrap = true }, buttons))
+    end
+    return ui.card(labels[selected], details, { key = "checkpoint-detail", basis = if wide then 0.35 else nil })
 end
 
 -- The one hidden, keyed node the window reads through the pane surface (lib/plan_publish says what it holds).
@@ -145,42 +251,73 @@ function view.syncNode(ui, text: string)
     return node
 end
 
--- `sync` (optional): the text of the hidden plan-sync node, drawn with every state of the view.
-function view.draw(ui, plan, source, errorText, updated, sync)
+-- `sync` is the optional text of the hidden plan-sync node, drawn in every state.
+-- An explicit checkpoint id takes precedence over the checkpoint containing the current item.
+function view.draw(ui, plan, source, errorText, updated, sync, selectedCheckpointId, wide)
     local function main(children, dock)
         if sync then table.insert(children, view.syncNode(ui, sync)) end
         return { main = ui.col(children), dock = dock }
     end
     if errorText then
+        if errorText:match("^No plan is published for this session yet%.") then
+            return main({ ui.node("progress", { key = "checkpoints", label = "Waiting for a plan…" }) })
+        end
+        if errorText:match("^Waiting for a plan is paused") then
+            return main({ ui.text("Waiting for a plan is paused.") })
+        end
         return main({
-            ui.node("checklist", {mode = "full", phases = {{id = "error", items = {{id = "error", text = "Plan unavailable", status = "blocked", note = errorText}}}}}),
+            ui.node("checklist", {
+                key = "checkpoints", mode = "full",
+                phases = {{ id = "error", items = {{ id = "error", text = "Couldn’t load plans", status = "blocked", note = view.readError(errorText) }} }},
+            }),
         })
     end
     if not plan then
-        return main({ ui.node("progress", { label = "Reading plan…" }) })
+        return main({
+            ui.text({ ui.span("Loading plans…", "title") }),
+            ui.node("skeleton", { key = "checkpoints", shape = "rows", rows = 4 }),
+        })
     end
+    local sourceLabel, sourcePath = sourceDisplay(source)
     local detailed = false
     for _, checkpoint in plan.checkpoints do
         if checkpoint.tasks and #checkpoint.tasks > 0 then detailed = true; break end
     end
     local phase = { id = "checkpoints", items = {} }
     local phases = if detailed then {} else { phase }
+    local checkpointLabels = {}
+    local checkpointId, currentCheckpointId = nil, nil
     for _, entity in view.entities(plan) do
-        if detailed and entity.depth == 1 then
-            phase = { id = entity.id, title = entity.text, items = {} }
-            table.insert(phases, phase)
+        local fallback = if entity.depth == 1 then "Checkpoint" elseif entity.depth == 2 then "Task" else "Description withheld"
+        local label = safeText(entity.text, fallback, sourcePath)
+        if entity.depth == 1 then
+            checkpointId = entity.id
+            checkpointLabels[checkpointId] = label
+            if detailed then
+                phase = { id = entity.id, title = label, items = {} }
+                table.insert(phases, phase)
+            end
         end
-        table.insert(phase.items, row(plan, entity))
+        if plan.current == entity.id then currentCheckpointId = checkpointId end
+        table.insert(phase.items, row(plan, entity, label, sourcePath))
     end
-    local sourceInfo = ui.col({
-        ui.text({ ui.span(source, "path") }),
-        ui.text({ ui.span("Last read " .. tostring(updated), "muted") }),
-    })
+    local sourceInfo = { ui.text({ ui.span("Source · " .. sourceLabel, "muted") }) }
+    if type(updated) == "string" and updated:match("^%d%d%d%d%-%d%d%-%d%d %d%d:%d%d:%d%d UTC$") then
+        table.insert(sourceInfo, ui.text({ ui.span("Last read " .. updated, "muted") }))
+    end
+    local overview = { ui.span(progress(plan), "muted") }
+    if currentCheckpointId then table.insert(overview, ui.span(" · Phase " .. checkpointLabels[currentCheckpointId], "muted")) end
+    local selected = if checkpointLabels[selectedCheckpointId] then selectedCheckpointId else currentCheckpointId or plan.checkpoints[1].id
     return main({
-        ui.text({ ui.span(plan.title, "title") }),
-        ui.text({ ui.span(progress(plan), "muted") }),
-        ui.node("checklist", { key = "checkpoints", mode = "full", phases = phases }),
-    }, sourceInfo)
+        ui.text({ ui.span(view.displayTitle(plan, sourcePath), "title") }),
+        ui.text(overview),
+        ui.node(if wide then "row" else "col", { key = "plan-body", gap = "sm", align = "start" }, {
+            ui.node("checklist", {
+                key = "checkpoints", mode = "full", phases = phases, basis = if wide then 0.65 else nil,
+            }),
+            checkpointDetail(ui, plan, checkpointLabels, selected, sourcePath, wide),
+        }),
+    }, ui.col(sourceInfo))
 end
 
 return view

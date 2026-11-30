@@ -21,6 +21,7 @@ type Source = {
 }
 type Selection = { mode: string, label: string, request: string, cwd: string? }
 type Plan = { schema: number?, plan_id: string, title: string, current: string?, checkpoints: { any } }
+type CheckpointSelection = { plan_id: string, checkpoint_id: string }
 type State = {
     panel: number,
     source: Source?,
@@ -42,6 +43,7 @@ type State = {
     finished: boolean?,
     reading: boolean?,
     plan: Plan?,
+    checkpoint: CheckpointSelection?,
     error: string?,
     updated: string?,
     terminal: boolean?,
@@ -117,6 +119,12 @@ local function sourceValid(source: any): boolean
         and (source.label == nil or (type(source.label) == "string" and #source.label <= 400))
         and (source.manual_root == nil or (type(source.manual_root) == "string" and source.manual_root ~= ""
             and source.ssh == nil and source.publication == nil))
+end
+local function hasCheckpoint(plan: Plan, id: string): boolean
+    for _, checkpoint in plan.checkpoints do
+        if checkpoint.id == id then return true end
+    end
+    return false
 end
 -- The window half reads the last plan this panel validated from this view's own hidden node (board sync), through
 -- the pane surface, so it works whichever machine the session runs on (lib/plan_publish, lib/plan_read).
@@ -233,7 +241,7 @@ local function refresh(state: State, cx: BlockCx)
             state.plan = nil; publish(state, nil); state.error = message
             if outcome.action == "terminal" then
                 state.finished = true; instances[state.panel] = nil
-                pcall(function() cx:toast("error", message) end)
+                pcall(function() cx:toast("error", view.readError(message)) end)
                 cx:exit(1); return
             end
             offerPlans(state, cx)
@@ -257,6 +265,10 @@ local function refresh(state: State, cx: BlockCx)
             local needsSave = not state.bindingSaved
             state.plan_id = plan.plan_id
             state.plan = plan
+            local checkpoint = state.checkpoint
+            if checkpoint and (checkpoint.plan_id ~= plan.plan_id or not hasCheckpoint(plan, checkpoint.checkpoint_id)) then
+                state.checkpoint = nil
+            end
             publish(state, plan)
             state.error = nil
             state.updated = os.date("!%Y-%m-%d %H:%M:%S UTC")
@@ -312,18 +324,37 @@ tern.block.define("list", {
         later(state, 1, function() refresh(state, cx) end)
         return state
     end,
-    view = function(state: State, _cx: BlockCx): BlockView
+    view = function(state: State, cx: BlockCx): BlockView
         local sync = state.publisher.payload(selection.patience(state, tern.now()))
         if state.picker then return picker.draw(tern.ui, state.picker, view.syncNode(tern.ui, sync)) end
         local selected = state.source
         local source = if selected then (if selected.label then selected.label .. ": " elseif selected.ssh then "SSH " .. selected.ssh .. ": " else "Local: ") .. selected.path else ""
-        return view.draw(tern.ui, state.plan, source, state.error, state.updated, sync)
+        local checkpoint = state.checkpoint
+        local selectedCheckpoint = if state.plan and checkpoint and checkpoint.plan_id == state.plan.plan_id then checkpoint.checkpoint_id else nil
+        local cols = if cx then cx.cols else nil
+        return view.draw(tern.ui, state.plan, source, state.error, state.updated, sync, selectedCheckpoint, type(cols) == "number" and cols >= 112)
     end,
-    title = function(state: State): string return if state.plan then state.plan.title else "TODO" end,
+    title = function(state: State): string
+        return view.displayTitle(state.plan, state.source and state.source.path)
+    end,
     save = function(state: State): any
         return selection.saveState(state)
     end,
     event = function(state: State, event: UiEvent, cx: BlockCx)
+        local literalCheckpoint = if event.ev == "action" and event.value == nil and type(event.act) == "string"
+            then event.act:match("^todo%-checkpoint=(.*)$") else nil
+        if event.ev == "action" and (event.act == "todo-checkpoint" or literalCheckpoint) then
+            local plan = state.plan
+            local value = literalCheckpoint or event.value
+            if not plan or state.plan_id ~= plan.plan_id or state.picker or state.finished or instances[state.panel] ~= state
+                or cx.pane ~= state.panel or type(value) ~= "string" then return end
+            local planId, checkpointId = value:match("^([^:]+):([^:]+)$")
+            if planId == plan.plan_id and checkpointId and hasCheckpoint(plan, checkpointId) then
+                state.checkpoint = { plan_id = plan.plan_id, checkpoint_id = checkpointId }
+                pcall(function() cx:render() end)
+            end
+            return
+        end
         local catalog = state.picker
         if catalog and event.ev == "action" and live(state) then
             if event.act == "refresh-plans" then
