@@ -25,7 +25,7 @@ Use these names exactly.
 
 | File | Fields a checker reads |
 | --- | --- |
-| 00 | role (orchestrator); product; who it is for; what "done" means; the named hard parts; the named outside platforms or APIs; visual part yes or no; runtime model yes or no; tier-to-model mapping (tier, model, effort, reachable); git state |
+| 00 | `Road: general` or `Road: glitch` as the first line; role (orchestrator); product; who it is for; what "done" means; the named hard parts; the named outside platforms or APIs; visual part yes or no; runtime model yes or no; tier-to-model mapping (tier, model, effort, reachable); git state |
 | 01 | per hard part: candidates seen, candidate studied, licence, fetch approved (yes or no), study note path; the path of `THIRD_PARTY_NOTICES.md` |
 | 02 | per platform: skill path, found or written, endpoints covered, token type, rate limit, what is unverified |
 | 03 | per part: part, spec path, folder scope, task count, contracts used, calls a model at runtime (yes or no) |
