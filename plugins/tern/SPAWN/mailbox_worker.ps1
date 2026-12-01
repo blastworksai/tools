@@ -1186,7 +1186,7 @@ if ($Mode -eq 'init' -and [Console]::IsInputRedirected) {
  $probeReady=$false; try { $probeReady=$probeRead.Wait(1000) } catch { $probeReady=$false }
  if ($probeReady -and $probeRead.Result -gt 0) { [Console]::Error.Write("init takes no input; it only creates a new journal. Publish reports with mode report (stdin = one report object).`n"); exit 1 }
 }
-if ($Handle -notmatch '^[A-Za-z0-9_-]{1,96}$' -or $Owner -notmatch '^[A-Za-z0-9_-]{16,128}$' -or $Root -notmatch '^[A-Za-z]:[\\/]' -or $Root.Contains('..')) { Fail 'binding_mismatch' }
+if ($Handle -cnotmatch '^[A-Za-z0-9_-]{1,96}\z' -or $Owner -cnotmatch '^[A-Za-z0-9_-]{16,128}\z' -or $Root -notmatch '^[A-Za-z]:[\\/]' -or $Root.Contains('..')) { Fail 'binding_mismatch' }
 DirectorySafe $Root; $box=Join-Path $Root $Handle; DirectorySafe $box
 $descriptor=Decode (ReadFile (Join-Path $box 'provision.json') 2048) 2048
 $binding=$descriptor.binding; if ($descriptor.handle -cne $Handle -or $binding.mailbox_handle -cne $Handle) { Fail 'binding_mismatch' }

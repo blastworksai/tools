@@ -398,6 +398,13 @@ if section == nil or section == "plan_import" then
 	check(rules.path_in_scope("*a*a*a*a*a*a*a*b", string.rep("a", 200) .. "b") and rules.path_in_scope("src/**/x.luau", "src/x.luau")
 		and rules.path_in_scope("src/**/x.luau", "src/a/b/x.luau") and not rules.path_in_scope("src/*/x.luau", "src/a/b/x.luau"),
 		"memoized matching keeps `**` and `*` segment semantics")
+	-- SKILLS-309: a wildcard entry never matches a path that leaves the project: `..` segments, absolute paths and drive paths.
+	check(not rules.path_in_scope("*", "../secret") and not rules.path_in_scope("*", "/etc/passwd") and not rules.path_in_scope("**", "/abs"),
+		"wildcard scopes match nothing that escapes the project (parent segment, absolute path)")
+	check(not rules.path_in_scope("src/**", "src/../../secret") and not rules.path_in_scope("*", "C:/Windows/x") and not rules.path_in_scope("**", "../x"),
+		"wildcard scopes also refuse an embedded parent segment and a drive path")
+	check(rules.path_in_scope("*", "a.luau") and rules.path_in_scope("**", "a/b/c.luau") and rules.path_in_scope("src/*.luau", "src/a.luau"),
+		"ordinary relative paths still match wildcard scopes")
 end
 if section == nil or section == "plan_import" then
 	local importer, codec = load("plan_import"), load("wire/codec")
@@ -594,6 +601,40 @@ if section == nil or section == "plan_import" then
 	refused(42, "invalid_input", "non-string input")
 	check(importer.parse(plan({ "# Feature: X", "### Checkpoint 1 — One", "#### Task notes about this checkpoint" })) ~= nil,
 		"a prose '#### Task …' heading without a digit id is content, not a malformed task")
+	-- SKILLS-309 regressions.
+	local function one_task(body_lines, id)
+		local lines = { "# Feature: X", "### Checkpoint 1 — One", "#### Task " .. (id or "A1") .. " — Do", "**CLASS**: research" }
+		for _, line in body_lines do table.insert(lines, line) end
+		local value, problem = importer.parse(plan(lines))
+		assert(value, "plan must parse: " .. tostring(problem and problem.message))
+		return value.checkpoints[1].tasks[1], value
+	end
+	local function two_tasks(second_line, first_id)
+		local value, problem = importer.parse(plan({ "# Feature: X", "### Checkpoint 1 — One", "#### Task " .. (first_id or "A1") .. " — First", "**INDEPENDENT**", "Work.",
+			"#### Task Z9 — Second", second_line, "Work." }))
+		assert(value, "plan must parse: " .. tostring(problem and problem.message))
+		return value.checkpoints[1].tasks[2]
+	end
+	local none = importer.parse(plan({ "# Feature: X", "### Checkpoint 1 — One", "#### Task A1 — First", "**INDEPENDENT**", "Work.", "#### Task A2 — Second", "DEPENDS: none", "Work." }))
+	check(none ~= nil, "DEPENDS: none imports")
+	check(none ~= nil and #(none.checkpoints[1].tasks[2].depends_on or {}) == 0, "DEPENDS: none adds no dependency")
+	check(has(two_tasks("AFTER A1.").depends_on or {}, "A1"), "prose AFTER keeps a letter-first task id (A1)")
+	check(has(two_tasks("AFTER 1A.", "1A").depends_on or {}, "1A"), "prose AFTER keeps a digit-first task id (1A)")
+	check(not has(two_tasks("AFTER this step, run it.").depends_on or {}, "this") and not has(two_tasks("AFTER this step, run it.").depends_on or {}, "step"), "prose AFTER still ignores ordinary words")
+	local twin = one_task({ "#### Validation checks", "- `make test`", "- `make test`" })
+	check(#twin.checks == 2 and #twin.validationchecks == 2 and twin.checks[1].check_id ~= twin.checks[2].check_id, "two identical check bullets get two distinct ids")
+	check(twin.checks[1].check_id == twin.validationchecks[1].id and twin.checks[2].check_id == twin.validationchecks[2].id,
+		"the ids in checks and validationchecks match one to one")
+	local encoded, encode_problem = codec.encode_manifest({ checks = twin.checks, files = {}, scope = { paths = {}, systems = {} } })
+	check(encoded ~= nil, "the manifest of two identical check bullets encodes (unique check_id): " .. tostring(encode_problem and encode_problem.message))
+	local triple = one_task({ "#### Validation checks", "- `make test`", "- `make test`", "- `make test`" })
+	check(#triple.checks == 3 and triple.checks[1].check_id ~= triple.checks[3].check_id and triple.checks[2].check_id ~= triple.checks[3].check_id
+		and triple.checks[3].check_id == triple.validationchecks[3].id, "three identical bullets stay unique and matched")
+	-- A bullet without backticks is a declared check that carries no command, so its text can equal a VALIDATE command's text.
+	local solo = one_task({ "#### Validation checks", "- make test" })
+	local mixed = one_task({ "- **VALIDATE**: `make test`", "#### Validation checks", "- make test" })
+	check(#solo.validationchecks == 1 and #mixed.validationchecks == 2 and mixed.validationchecks[1].id ~= mixed.validationchecks[2].id
+		and mixed.validationchecks[2].id == solo.validationchecks[1].id, "a VALIDATE line plus a same-text bullet keeps the bullet's old id")
 end
 
 

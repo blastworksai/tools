@@ -479,6 +479,65 @@ if section == nil or section == "forget_window" then
 	check(blocked_probe.placeholder == nil and #blocked_calls == 0, "a blocked preview with omitted blockers is never ready: no confirmation, no begin")
 	local started3, _, calls3 = scenario(false, false)
 	check(not started3 and #calls3 == 0, "a different owner identity is refused: only the exact retained identity recovers")
+	-- SKILLS-309: the owner may leave the confirmation open for more than 60 s. The persisting deadline starts at the confirm, not at the preview.
+	local function late_confirm(saved_at_first_tick, second_tick_after, never_saved)
+		local clock, serial = 0, 0
+		local fake = table.clone(runtime); fake.now = function() return clock end
+		local clocked = {}
+		local function load_clocked(name)
+			if clocked[name] then return clocked[name] end
+			local chunk = assert(loadstring(runtime.fs.read(root .. "/" .. name .. ".luau"), name))
+			setfenv(chunk, setmetatable({ tern = fake, require = function(path) return load_clocked((path:gsub("^%./", ""))) end }, { __index = environment }))
+			clocked[name] = chunk(); return clocked[name]
+		end
+		local origin = { owner_id = "owner", owner_generation = 1, host_pane_id = "42", alias_nonce = "alias", window_key = "", window_epoch = "epoch", native_session_id = "3", window_host_id = "7", logical_session_id = "s1" }
+		local data = { source_nonce = "nonce", authority_namespace = "orch-ns", spawn_namespace = "spawn-ns", authority_revision = 5, session_control = { admission_seq = 1, name = "Late" } }
+		local notices, stages, calls, callback, last_response = {}, {}, {}, nil, nil
+		local api = {
+			id = function() serial += 1; return "id-" .. serial end,
+			notice = function(_, _, _, message) table.insert(notices, message) end,
+			current = function() return true end, context = function() return true end, closing = function() return false end,
+			snapshot = function() return data end, origin = function() return origin end,
+			capture = function(_, _, _, done) callback = done end,
+			intent = function(o) return o end, bridge = function() return { endpoint = true } end,
+			peer = function() return true, last_response end,
+			authority = function(_, _, _, kind, fields) table.insert(calls, { kind = kind, fields = fields }) end,
+			relay = function(_, _, event)
+				local r = assert(codec.decode_forget_request(event.value))
+				local body = { schema = 1, op = r.op, work = "spawn-work-v1", request_id = r.request_id, attempt_id = r.attempt_id, spawn_namespace = r.spawn_namespace, authority_namespace = r.authority_namespace,
+					logical_session_id = r.logical_session_id, admission_seq = r.admission_seq, spawn_boot = "boot-1" }
+				if r.op == "discard_capability" then body.status, body.payload = "capable", { challenge = "forget-0000000000000000", work = "spawn-work-v1" }
+				else body.status, body.payload = "clean", { dispatch_revision = 4, inventory = { requests = 0, workers = 0, generations = 0 }, participants = tern.json.array(), omitted = 0 } end
+				local encoded, why = codec.encode_forget_response(body); assert(encoded, runtime.json.encode(why)); last_response = encoded
+			end,
+		}
+		local cx = { session = { event = function(_, _, ev) if ev.act == "forget-state" then table.insert(stages, runtime.json.decode(ev.value).stage) end end }, pick = function() return {} end }
+		local module = load_clocked("forget_window").new(api)
+		assert(module.start(cx, 42, origin, data))
+		for _ = 1, 8 do module.tick_source(cx, 42, data, origin) end
+		assert(callback, "the confirmation opened")
+		clock = 70000 -- the owner leaves the confirmation open for 70 s
+		callback({ confirm = true }, nil, cx)
+		assert(#calls == 1 and calls[1].kind == "begin_forget", "the confirmed forget is handed to the authority")
+		local saved = { source_nonce = "nonce", authority_namespace = "orch-ns", spawn_namespace = "spawn-ns", authority_revision = 5,
+			session_control = { admission_seq = 1, name = "Late", close = { forget = { attempt_id = calls[1].fields.attempt_id, request_bytes = calls[1].fields.request_bytes } } } }
+		if not saved_at_first_tick then module.tick_source(cx, 42, data, origin) end
+		local after_first = { stages = table.clone(stages), notices = table.clone(notices) }
+		clock += second_tick_after
+		module.tick_source(cx, 42, if never_saved then data else saved, origin)
+		return stages, notices, after_first
+	end
+	local forget_changed = load_module("forget_text").CHANGED
+	local stages_a, notices_a = late_confirm(true, 0)
+	check(stages_a[#stages_a] == "pending" and not table.find(notices_a, forget_changed),
+		"a confirm after 60 s ends at stage pending with no CHANGED notice when the first tick sees the saved intent")
+	local stages_b, notices_b, first_b = late_confirm(false, 10000)
+	check(first_b.stages[#first_b.stages] == "checking" and not table.find(first_b.notices, forget_changed),
+		"a tick that runs before the intent is saved neither fails nor resets the late confirm")
+	check(stages_b[#stages_b] == "pending" and not table.find(notices_b, forget_changed), "the intent saved a moment later still ends at stage pending with no CHANGED notice")
+	local stages_c, notices_c = late_confirm(false, 60001, true)
+	check(stages_c[#stages_c] == "idle" and table.find(notices_c, forget_changed) ~= nil,
+		"an intent never saved still fails with CHANGED once the bound from the confirm has passed")
 end
 if section == nil or section == "host_withdrawal" then
 	local f = fixture(); f:catalog(0)
