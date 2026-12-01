@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.7
+
+- **The Windows helper tightens reply validation.** After the reply binding checks pass, the helper reports `invalid_schema` for a malformed `action_id` or an assignment digest string with uppercase hex. It reports `binding_mismatch` for a startup handle or owner with a trailing line break. It reports a missing reply header field as `invalid_schema` before it compares the reply binding (SKILLS-309).
+
 ## 0.7.5
 
 - **A reply missing a header field is refused the same way on Windows.** The Windows helper answered `binding_mismatch` for a reply with a missing or extra header field, where Linux and macOS answer `invalid_schema`. It now checks the fields first, and only present values that disagree with this generation are a binding mismatch (SKILLS-216).
