@@ -136,7 +136,7 @@ function M.prepare(o: any, obligations: any, writer: any, evidence: any): (any?,
 	for _, other in obligations do
 		if other ~= o and other.path == o.path and other.intent then return hold(o, "document_busy", "Another live ruling owns this document's writer.") end
 	end
-	if not o.intent and o.state == "writing" then return hold(o, "needs_review", "A writing obligation lost its intent; do not reconstruct an executable write.") end
+	if o.state == "writing" then return hold(o, "needs_review", "A writing obligation lost its intent; do not reconstruct an executable write.") end
 	local disk, buffer, err = observations(o, evidence)
 	if not disk then return observation_hold(o, err) end
 	if disk.split.unterminated_fence then return hold(o, "needs_review", "Close the document's fenced example before appending outside-fence metadata.") end

@@ -75,7 +75,7 @@ function M.new(api: any): any
 	local function confirmed(cx: WindowCx, job: any, data: any, origin: any)
 		if not binding_holds(job, data, origin) or not self.may_act(cx, job.source, origin, data, job.recover) then return fail(cx, job, text.CHANGED) end
 		local bytes = build(job, data, origin, "discard_session", { challenge = job.challenge, dispatch_revision = job.preview.dispatch_revision, spawn_boot = job.spawn_boot })
-		job.phase = "persisting"
+		job.phase = "persisting"; job.deadline = tern.now() + CHECK_MS
 		job.origin = api.intent(origin, data)
 		local fields: any = { attempt_id = job.attempt, request_bytes = bytes, preview = { spawn_boot = job.spawn_boot, dispatch_revision = job.preview.dispatch_revision },
 			control_origin = { kind = "closing", binding = job.origin, controller_pane = tostring(job.source), close_id = job.attempt } }
@@ -151,7 +151,7 @@ function M.new(api: any): any
 					end
 				end
 			elseif job.phase == "persisting" then
-				if pending and pending.attempt_id == job.attempt then jobs[source] = nil; state(cx, source, { stage = "pending" }) end
+				if pending and pending.attempt_id == job.attempt then jobs[source] = nil; state(cx, source, { stage = "pending" }); return true end
 				if tern.now() >= job.deadline + CHECK_MS then fail(cx, job, text.CHANGED) end
 			end
 			return pending ~= nil
