@@ -4,6 +4,7 @@ local view = require("../lib/plan_view")
 local polling = require("../lib/polling")
 local ui = {
     node=function(kind,props,children) return {kind=kind,props=props,children=children} end,
+    el=function(tag,props,children) return {kind=tag,props=props,children=children} end,
     text=function(value) return {text=value} end,
     span=function(text,style) return {text=text,style=style} end,
     col=function(children) return {children=children} end,
@@ -39,6 +40,16 @@ local function rows(card)
     for _,child in card.main.children do visit(child) end
     return seen,order
 end
+local function selectors(card)
+    local block = card.main.children[3]
+    return if block.kind == "row" then block.children[1].children else block.children
+end
+local function selected(card)
+    for _, button in selectors(card) do
+        if button.props.attrs["aria-pressed"] == "true" then return button end
+    end
+    return nil
+end
 return {
     {"SSH errors back off without penalizing local or recovered sources",function()
         assert(polling.delay(false, 20) == 1500 and polling.delay(true, 0) == 15000)
@@ -46,13 +57,11 @@ return {
         assert(polling.delay(true, 1000) == 300000 and polling.delay(true, 0) == 15000)
     end},
     {"current blocked checkpoint remains visible",function()
-        local plan={title="Task",current="cp1",checkpoints={{id="cp1",text="Review",state="blocked",reason="Owner approval required"}}}
+        local plan={plan_id="plan-0123456789ab",title="Task",current="cp1",checkpoints={{id="cp1",text="Review",state="blocked",reason="Owner approval required"}}}
         local card=view.draw(ui,plan,"Local",nil,"now")
-        local checklist=card.main.children[3]
-        local item=checklist.props.phases[1].items[1]
-        assert(item.text=="Current · Review")
-        assert(item.status=="blocked")
-        assert(item.note=="Owner approval required")
+        local item=selected(card)
+        assert(item.children[1].text[1].text=="Current · Review" and item.children[1].text[2].text==" · Blocked")
+        assert(card.main.children[4].children[1].text=="Owner approval required")
     end},
     {"parallel builders: several active entities are valid and all draw as active",function()
         local plan=detailed(function(p)
@@ -61,8 +70,9 @@ return {
         end)
         assert(view.validate(plan)==nil,tostring(view.validate(plan)))
         local seen=rows(view.draw(ui,plan,"Local",nil,"now"))
-        assert(seen["impl"].status=="active" and seen["impl-file"].status=="active" and seen["ship"].status=="active")
-        assert(seen["impl"].text:find("Current · ",1,true)==1 and seen["ship"].text:find("Current",1,true)==nil)
+        assert(seen["impl"].status=="active" and seen["impl-file"].status=="active")
+        local ship=selectors(view.draw(ui,plan,"Local",nil,"now"))[3]
+        assert(seen["impl"].text:find("Current · ",1,true)==1 and ship.children[1].text[2].text==" · Active")
         plan.current=nil
         assert(view.validate(plan)==nil,"current may be null while entities are active")
         plan.current="parse"
@@ -88,27 +98,27 @@ return {
         assert(view.readError("This file now belongs to a different plan. /private/fixtures/plan.md")==
             "The source has a different plan. Attach the intended plan.")
     end},
-    {"detailed plan renders every entity once, in plan order, by stable id",function()
-        local seen,order=rows(view.draw(ui,detailed(),"Local",nil,"now"))
-        local want={"model","parse","parse-file","parse-step","parse-check","ui","impl","impl-file","impl-wait","ship"}
-        assert(#order==#want,#order)
-        for i,id in want do assert(order[i]==id,order[i]..":"..id) end
-        assert(seen["parse-file"].status=="done" and seen["impl"].status=="active" and seen["impl-wait"].status=="blocked" and seen["impl-file"].status=="pending")
+    {"one action per checkpoint in plan order; only selected child rows appear",function()
+        local card=view.draw(ui,detailed(),"Local",nil,"now")
+        local buttons=selectors(card)
+        assert(#buttons==3 and buttons[1].props.key=="checkpoint-model" and buttons[2].props.key=="checkpoint-ui" and buttons[3].props.key=="checkpoint-ship")
+        local seen,order=rows(card)
+        assert(table.concat(order,",")=="impl,impl-file,impl-wait" and not seen["parse-file"])
+        assert(seen["impl"].status=="active" and seen["impl-wait"].status=="blocked" and seen["impl-file"].status=="pending")
     end},
     {"hierarchy keeps ownership: tasks and items sit under their checkpoint's group, current and reasons show",function()
         local card=view.draw(ui,detailed(),"Local",nil,"now")
-        local groups=card.main.children[3].props.phases
-        assert(#groups==3 and groups[2].title=="UI")
-        local items=groups[2].items
-        assert(#items==4 and items[1].id=="ui" and items[2].id=="impl" and items[3].id=="impl-file")
-        assert(items[2].text:find("Current · ",1,true)==1 and items[3].text:find("File · Segment",1,true))
-        assert(items[3].note=="window.luau" and items[4].note=="Waiting for owner")
+        local group=card.main.children[4].children[1].props.phases[1]
+        assert(group.id=="ui" and selected(card).props.key=="checkpoint-ui")
+        local items=group.items
+        assert(items[1].text:find("Current · ",1,true)==1 and items[2].text:find("File · Segment",1,true))
+        assert(items[2].note=="window.luau" and items[3].note=="Waiting for owner")
         local progress=card.main.children[2].text
         assert(progress[1].text:find("Checkpoints 1/3",1,true) and progress[1].text:find("Tasks 1/2",1,true) and progress[1].text:find("Files 1/2",1,true) and progress[1].text:find("Checks 1/1",1,true))
     end},
     {"the plan uses a native heading and keeps its safe source label in the dock",function()
         local card=view.draw(ui,detailed(),"Garden team: /private/fixtures/plan.md",nil,"2026-04-10 10:20:30 UTC")
-        assert(card.main.children[1].text[1].style=="title" and card.main.children[3].kind=="checklist")
+        assert(card.main.children[1].text[1].style=="title" and card.main.children[3].kind=="col")
         assert(card.dock.children[1].text[1].text=="Source · Garden team")
         assert(card.dock.children[2].text[1].text=="Last read 2026-04-10 10:20:30 UTC")
         local unlabeled=view.draw(ui,detailed(),"Local: /private/fixtures/plan.md",nil,nil)
@@ -116,31 +126,33 @@ return {
     end},
     {"checkpoint detail follows the selected id at both pane widths and uses safe actions",function()
         local private="/private/fixtures/checkpoint-sentinel.md"
+        local wrapped=string.rep("A longer label ", 12) .. "that must fit on several lines"
         local plan=detailed(function(p)
+            p.checkpoints[1].text=wrapped
             p.checkpoints[3].text="Check "..private
             p.checkpoints[3].state="blocked"
             p.checkpoints[3].reason="Waiting on "..private
         end)
         local compact=view.draw(ui,plan,"Local: "..private,nil,nil,nil,"ship",false).main.children
         local wide=view.draw(ui,plan,"Local: "..private,nil,nil,nil,"ship",true).main.children[3]
-        assert(compact[3].kind=="checklist" and compact[4].kind=="card" and wide.kind=="row",
-            "compact uses the main column for checklist height and wide keeps the detail beside it")
+        assert(compact[3].kind=="col" and compact[4].kind=="card" and wide.kind=="row",
+            "compact puts detail below the checkpoints and wide puts it beside them")
         for _,body in { { compact[3], compact[4] }, wide.children } do
-            local checklist,detail=body[1],body[2]
-            assert(checklist.props.key=="checkpoints" and detail.props.key=="checkpoint-detail" and detail.head=="Checkpoint")
-            local reason,picker=detail.children[2],detail.children[3]
-            local active=picker.children[3]
-            assert(reason.text=="Blocked reason withheld" and active.props.title=="Checkpoint")
-            assert(picker.props.wrap and active.props.on and active.props.actions.click=="todo-checkpoint=plan-0123456789ab:ship")
+            local column,detail=body[1],body[2]
+            local active=column.children[3]
+            assert(column.props.key=="checkpoints" and detail.props.key=="checkpoint-detail" and detail.head=="Details")
+            assert(#detail.children==1 and detail.children[1].text=="Blocked reason withheld" and active.children[1].text[1].text=="Checkpoint")
+            assert(active.props.attrs["aria-pressed"]=="true" and active.props.actions.click=="todo-checkpoint=plan-0123456789ab:ship")
+            assert(column.children[1].children[1].text[1].text==wrapped, "checkpoint text was cut")
         end
     end},
     {"checkpoint detail falls back to the current item's parent, then the first checkpoint",function()
         local plan=detailed(function(p) p.current="impl-wait" end)
         local stale=view.draw(ui,plan,"Local",nil,nil,nil,"missing",false)
-        assert(stale.main.children[4].head=="UI")
+        assert(selected(stale).props.key=="checkpoint-ui")
         plan.current=nil
         local first=view.draw(ui,plan,"Local",nil,nil)
-        assert(first.main.children[4].head=="Model")
+        assert(selected(first).props.key=="checkpoint-model")
     end},
     {"an ordinary file reference does not hide the rest of a blocker",function()
         local plan=detailed(function(p)
@@ -149,7 +161,7 @@ return {
         end)
         local drawn=view.draw(ui,plan,"Local: /private/plan.md",nil,nil,nil,"ship",false)
         local expected="Waiting for a fix in ([file path withheld]). Retry afterward."
-        assert(rows(drawn).ship.note==expected and drawn.main.children[4].children[2].text==expected)
+        assert(drawn.main.children[4].children[1].text==expected)
     end},
     {"rename and reorder update rows in place: same ids, no stale or duplicate rows",function()
         local _,before=rows(view.draw(ui,detailed(),"L",nil,"t"))
@@ -158,7 +170,7 @@ return {
         assert(#after==#before and seen["impl"].text:find("Implement v2",1,true))
         local reordered=detailed(function(p) local i=p.checkpoints[2].tasks[1].items; i[1],i[2]=i[2],i[1] end)
         local _,order=rows(view.draw(ui,reordered,"L",nil,"t"))
-        assert(#order==#before and order[8]=="impl-wait" and order[9]=="impl-file")
+        assert(#order==#before and order[2]=="impl-wait" and order[3]=="impl-file")
         local removed=detailed(function(p) table.remove(p.checkpoints[2].tasks[1].items,1) end)
         local gone=rows(view.draw(ui,removed,"L",nil,"t"))
         assert(gone["impl-file"]==nil)
@@ -208,8 +220,8 @@ return {
     {"ids that look like the validator's own bookkeeping ('count', 'seen') are valid and render",function()
         local legacy={schema=1,plan_id="plan-4d31a4dc1f2e",title="Old",current="count",checkpoints={{id="count",text="Count",state="blocked",reason="r"},{id="seen",text="Seen",state="pending"}}}
         assert(view.validate(legacy)==nil,view.validate(legacy))
-        local seen=rows(view.draw(ui,legacy,"L",nil,"t"))
-        assert(seen.count~=nil and seen.seen~=nil)
+        local buttons=selectors(view.draw(ui,legacy,"L",nil,"t"))
+        assert(buttons[1].props.key=="checkpoint-count" and buttons[2].props.key=="checkpoint-seen")
         legacy.checkpoints[2].id="count"
         assert(view.validate(legacy)~=nil,"a real duplicate is still refused")
     end},

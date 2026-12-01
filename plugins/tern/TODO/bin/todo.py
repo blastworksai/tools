@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
-from collections.abc import Iterator
+import asyncio
+import codecs
+from collections.abc import Iterable, Iterator
 from itertools import islice
 import json
 import os
@@ -13,14 +15,19 @@ import shlex
 import stat
 import subprocess
 import sys
+from typing import BinaryIO
 import uuid
 
 START = '<!-- TERN-SESSION:START -->'
 END = '<!-- TERN-SESSION:END -->'
-LIMIT = 1024 * 1024
+CHECKPOINT_BLOCK_BYTES = 1024 * 1024
+SCAN_CHUNK_BYTES = 64 * 1024
+START_MARKER, END_MARKER = START.encode('ascii'), END.encode('ascii')
+MARKERS = re.compile(b'|'.join(map(re.escape, (START_MARKER, END_MARKER))))
+MARKER_TAIL_BYTES = max(len(START_MARKER), len(END_MARKER)) - 1
 CATALOG_SCAN_LIMIT = 512
 CATALOG_LIMIT = 100
-CATALOG_BYTES = 16 * LIMIT
+CATALOG_BYTES = 16 * 1024 * 1024
 STATES = {'pending', 'active', 'blocked', 'done'}
 
 
@@ -35,6 +42,10 @@ class LegacyPlan(ValueError):
 
 class InvalidCheckpointBlock(ValueError):
     """An existing checkpoint block is malformed or does not match its schema."""
+
+
+class CatalogScanExceeded(ValueError):
+    """The candidate grew beyond the catalog's allotted scan bytes."""
 
 
 MAX_CHECKPOINTS = 30
@@ -113,7 +124,61 @@ def validate(plan):
     return plan
 
 
-def read_plan(path):
+def _plan_chunks(stream: BinaryIO, scan_limit: int | None) -> Iterator[bytes]:
+    while True:
+        size = SCAN_CHUNK_BYTES if scan_limit is None else min(SCAN_CHUNK_BYTES, scan_limit + 1)
+        chunk = stream.read(size)
+        if not chunk:
+            return
+        if scan_limit is not None:
+            scan_limit -= len(chunk)
+            if scan_limit < 0:
+                raise CatalogScanExceeded('PLAN grew while listing plans')
+        yield chunk
+
+
+def _scan_checkpoint_block(chunks: Iterable[bytes]) -> str:
+    decoder = codecs.getincrementaldecoder('utf-8')()
+    counts = [0, 0]
+    block = bytearray()
+    tail = b''
+    out_of_order = False
+
+    def retain(data: bytes) -> None:
+        remaining = CHECKPOINT_BLOCK_BYTES + 1 - len(block)
+        if counts == [1, 0] and remaining > 0:
+            block.extend(data[:remaining])
+
+    for chunk in chunks:
+        # Validate even unrelated prose. Markers are ASCII, so none can be
+        # mistaken for part of a multibyte UTF-8 character.
+        decoder.decode(chunk)
+        data = tail + chunk
+        cursor = 0
+        for marker in MARKERS.finditer(data):
+            retain(data[cursor:marker.start()])
+            index = 0 if marker.group() == START_MARKER else 1
+            if index == 1 and counts[0] == 0:
+                out_of_order = True
+            counts[index] += 1
+            cursor = marker.end()
+        # A partial marker can only begin in this suffix. Never search bytes
+        # that already belonged to a complete marker again.
+        scanned = max(cursor, len(data) - MARKER_TAIL_BYTES)
+        retain(data[cursor:scanned])
+        tail = data[scanned:]
+    decoder.decode(b'', final=True)
+    if counts != [1, 1]:
+        error = LegacyPlan if counts == [0, 0] else InvalidCheckpointBlock
+        raise error('PLAN needs one explicit TERN-SESSION checkpoint block; deliberately adopt it through the planning workflow')
+    if out_of_order:
+        raise InvalidCheckpointBlock('checkpoint block markers are out of order')
+    if len(block) > CHECKPOINT_BLOCK_BYTES:
+        raise InvalidCheckpointBlock('PLAN checkpoint block exceeds 1 MiB')
+    return block.decode('utf-8').replace('\r\n', '\n').strip()
+
+
+def read_plan(path: Path, *, scan_limit: int | None = None) -> dict:
     if not path.is_absolute():
         raise ValueError('PLAN path must be absolute on the agent machine')
     if path.is_symlink():
@@ -123,19 +188,7 @@ def read_plan(path):
     with os.fdopen(fd, 'rb') as stream:
         if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
             raise ValueError('PLAN must be a regular file')
-        raw = stream.read(LIMIT + 1)
-    if len(raw) > LIMIT:
-        raise ValueError('PLAN exceeds 1 MiB')
-    text = raw.decode('utf-8').replace('\r\n', '\n')
-    start_count, end_count = text.count(START), text.count(END)
-    if (start_count, end_count) != (1, 1):
-        error = LegacyPlan if (start_count, end_count) == (0, 0) else InvalidCheckpointBlock
-        raise error('PLAN needs one explicit TERN-SESSION checkpoint block; deliberately adopt it through the planning workflow')
-    _, _, after_start = text.partition(START)
-    block, end, _ = after_start.partition(END)
-    if not end:
-        raise InvalidCheckpointBlock('checkpoint block markers are out of order')
-    block = block.strip()
+        block = _scan_checkpoint_block(_plan_chunks(stream, scan_limit))
     if not block.startswith('```json\n') or not block.endswith('\n```'):
         raise InvalidCheckpointBlock('checkpoint block must contain one fenced JSON object')
     try:
@@ -218,13 +271,14 @@ def list_plans(cwd: Path | None) -> dict:
             if canonical in seen:
                 continue
             size = canonical.stat().st_size
-            if size > LIMIT:
-                continue
             if size > remaining:
                 truncated = True
                 continue
             remaining -= size
-            plan = read_plan(canonical)
+            plan = read_plan(canonical, scan_limit=size)
+        except CatalogScanExceeded:
+            truncated = True
+            continue
         except (OSError, ValueError):
             continue
         seen.add(canonical)
@@ -372,13 +426,71 @@ def _source_envelope(plan):
     return json.dumps({'ok': True, 'plan': plan}, ensure_ascii=True, separators=(',', ':'))
 
 
-# read_plan bounds the entire UTF-8 canonical input by LIMIT bytes. Validation
+# read_plan bounds the UTF-8 checkpoint block independently of prose. Validation
 # preserves accepted leading/trailing whitespace, so stripped field limits are
 # not wire-size limits. ensure_ascii emits at most six bytes per input byte
 # (including JSON escapes); schema validation admits only the existing plan
 # fields and bounded numeric/enum values. The only added success-envelope
 # bytes are the fixed wrapper and newline. Errors face the same receive cap.
-SSH_RESPONSE_LIMIT = 6 * LIMIT + len('{"ok":true,"plan":') + len('}\n')
+SSH_RESPONSE_LIMIT = 6 * CHECKPOINT_BLOCK_BYTES + len('{"ok":true,"plan":') + len('}\n')
+SSH_READ_SECONDS = 4
+SSH_UNAVAILABLE = 'SSH source unavailable; verify the reviewed destination, existing trust/authentication and Python 3'
+
+
+async def _ssh_exchange(command: list[str], reader_bytes: bytes) -> tuple[int, bytes]:
+    loop = asyncio.get_running_loop()
+    reply: asyncio.Future[tuple[int, bytes]] = loop.create_future()
+    closed = asyncio.Event()
+
+    class ReaderProtocol(asyncio.SubprocessProtocol):
+        def connection_made(self, transport: asyncio.BaseTransport) -> None:
+            assert isinstance(transport, asyncio.SubprocessTransport)
+            self.transport = transport
+            pipe = transport.get_pipe_transport(0)
+            assert isinstance(pipe, asyncio.WriteTransport)
+            pipe.write(reader_bytes)
+            pipe.close()
+
+        def pipe_data_received(self, fd: int, data: bytes) -> None:
+            if fd != 1 or reply.done():
+                return
+            if len(output) + len(data) > SSH_RESPONSE_LIMIT:
+                reply.set_exception(ValueError(SSH_UNAVAILABLE))
+                return
+            output.extend(data)
+
+        def pipe_connection_lost(self, fd: int, error: Exception | None) -> None:
+            if fd == 1 and error is not None and not reply.done():
+                reply.set_exception(error)
+
+        def connection_lost(self, error: Exception | None) -> None:
+            closed.set()
+            if reply.done():
+                return
+            status = self.transport.get_returncode()
+            assert status is not None
+            reply.set_result((status, bytes(output)))
+
+    output = bytearray()
+    transport, _ = await loop.subprocess_exec(
+        ReaderProtocol, *command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    try:
+        return await asyncio.wait_for(reply, SSH_READ_SECONDS)
+    except asyncio.TimeoutError:
+        raise ValueError('SSH plan read timed out.') from None
+    finally:
+        # Discard any queued stdin before closing our pipe ends. Wait for the
+        # direct SSH process and the pipe close callbacks, without waiting for
+        # inherited pipe ends to close in another process.
+        stdin = transport.get_pipe_transport(0)
+        if isinstance(stdin, asyncio.WriteTransport) and stdin.get_write_buffer_size() > 0:
+            stdin.abort()
+        transport.close()
+        await closed.wait()
+
+
+def _bounded_ssh_reply(command: list[str], reader_bytes: bytes) -> tuple[int, bytes]:
+    return asyncio.run(_ssh_exchange(command, reader_bytes))
 
 
 def read_ssh(destination, path):
@@ -388,24 +500,20 @@ def read_ssh(destination, path):
         raise ValueError('seat-* forced agent launchers are not SSH file-reading destinations')
     # Only this reviewed reader travels to the configured POSIX host; no install or writes.
     remote = shlex.join(['python3', '-I', '-', 'source', '--plan', str(path)])
-    result = subprocess.run(['ssh', '-T', '-a', '-x', '-o', 'ControlMaster=no', '-o', 'ControlPath=none',
-                             '-o', 'PermitLocalCommand=no', '-o', 'GSSAPIDelegateCredentials=no',
-                             '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=3',
-                             '-o', 'ClearAllForwardings=yes', '-o', 'StrictHostKeyChecking=yes',
-                             '-o', 'UpdateHostKeys=no', '--', destination, remote],
-                            input=Path(__file__).read_bytes(),
-                            capture_output=True, timeout=4)
-    unavailable = 'SSH source unavailable; verify the reviewed destination, existing trust/authentication and Python 3'
-    if len(result.stdout) > SSH_RESPONSE_LIMIT:
-        raise ValueError(unavailable)
+    command = ['ssh', '-T', '-a', '-x', '-o', 'ControlMaster=no', '-o', 'ControlPath=none',
+               '-o', 'PermitLocalCommand=no', '-o', 'GSSAPIDelegateCredentials=no',
+               '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=3',
+               '-o', 'ClearAllForwardings=yes', '-o', 'StrictHostKeyChecking=yes',
+               '-o', 'UpdateHostKeys=no', '--', destination, remote]
+    status, stdout = _bounded_ssh_reply(command, Path(__file__).read_bytes())
     try:
-        envelope = json.loads(result.stdout)
+        envelope = json.loads(stdout)
     except ValueError:
-        raise ValueError(unavailable) from None
+        raise ValueError(SSH_UNAVAILABLE) from None
     if isinstance(envelope, dict) and envelope.get('ok') is False and isinstance(envelope.get('error'), str) and envelope['error'].strip():
         raise ValueError('Remote PLAN: ' + envelope['error'])
-    if result.returncode or not isinstance(envelope, dict) or envelope.get('ok') is not True:
-        raise ValueError(unavailable)
+    if status or not isinstance(envelope, dict) or envelope.get('ok') is not True:
+        raise ValueError(SSH_UNAVAILABLE)
     return validate(envelope.get('plan'))
 
 

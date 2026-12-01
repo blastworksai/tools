@@ -2,6 +2,7 @@
 import contextlib
 import copy
 import ctypes
+import gc
 import io
 import json
 import importlib.util
@@ -15,6 +16,7 @@ import tempfile
 import threading
 import time
 import unittest
+import warnings
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import Mock, patch
 
@@ -62,9 +64,10 @@ def bounded_non_ascii_plan():
             'current': checkpoints[0]['id'], 'checkpoints': checkpoints}
 
 
-def write_plan(path, value):
+def write_plan(path, value, *, large=False):
     # Estate prose is untouched; only the deliberate explicit block is interpreted.
-    path.write_text('# Interactive task\n## Progress\n3 Nov: initial discussion.\n'
+    history = 'Fictional history\n' + 'x' * 2_000_000 + '\n' if large else ''
+    path.write_text(history + '# Interactive task\n## Progress\n3 Nov: initial discussion.\n'
                     '## START HERE — next action\nFollow the agreed task.\n'
                     '<!-- TERN-SESSION:START -->\n```json\n'+json.dumps(value)+'\n```\n<!-- TERN-SESSION:END -->\n',
                     encoding='utf-8')
@@ -78,7 +81,7 @@ class PlanCatalogContract(unittest.TestCase):
             plans = write_glitch_fixture(root)
             direct = plans / 'Plan with spaces.md'
             archive = plans / 'archive' / 'Old plan.md'
-            write_plan(direct, plan())
+            write_plan(direct, plan(), large=True)
             write_plan(archive, plan('plan-234567abcdef'))
             (plans / 'legacy.md').write_text('# No checkpoint block', encoding='utf-8')
             outside = root / 'outside.md'
@@ -92,6 +95,10 @@ class PlanCatalogContract(unittest.TestCase):
                              [(direct, 'plan-123456abcdef'), (archive, 'plan-234567abcdef')])
             with self.assertRaisesRegex(ValueError, 'canonical plan area'):
                 reader.resolve_execute_plan(root, str(outside))
+            with patch.dict(os.environ, {'GLITCH_ROOT': str(root)}), patch.object(reader, 'CATALOG_BYTES', 1024):
+                limited = reader.list_plans(plans)
+            self.assertTrue(limited['truncated'])
+            self.assertEqual([Path(item['path']) for item in limited['plans']], [archive])
 
 
 class SourceContract(unittest.TestCase):
@@ -107,6 +114,7 @@ class SourceContract(unittest.TestCase):
                               capture_output=True, text=True, timeout=6, env=env)
 
     def test_explicit_block_reads_without_tern_and_never_writes_the_plan(self):
+        write_plan(self.path, plan(), large=True)
         before = self.path.read_bytes()
         result = self.cli('source', '--plan', self.path)
         self.assertEqual((result.returncode, json.loads(result.stdout)['plan']), (0, plan()))
@@ -137,6 +145,32 @@ class SourceContract(unittest.TestCase):
         result = self.cli('source', '--plan', self.path)
         self.assertEqual((result.returncode, json.loads(result.stdout).get('plan'), self.path.read_bytes()),
                          (0, plan(), before))
+
+    def test_strict_utf8_crlf_and_markers_cross_chunk_boundaries(self):
+        reader = reader_module()
+        value = {**plan(), 'title': 'Fictional café 📋'}
+        block = (reader.START + '\r\n```json\r\n' + json.dumps(value, ensure_ascii=False)
+                 + '\r\n```\r\n' + reader.END).encode('utf-8')
+        before = b'z' * 70_006 + b'\r\n' + block + b'\r\n'
+        self.path.write_bytes(before)
+        with patch.object(reader, 'SCAN_CHUNK_BYTES', 7, create=True):
+            self.assertEqual(reader.read_plan(self.path), value)
+        self.path.write_bytes(before + b'\xf0\x9f')
+        bad = self.cli('source', '--plan', self.path)
+        self.assertIn('utf-8', json.loads(bad.stdout)['error'])
+
+    def test_late_duplicate_and_oversize_payload_fail_as_malformed(self):
+        reader = reader_module()
+        original = self.path.read_bytes()
+        self.path.write_bytes(original + b'x' * 2_000_000 + b'\n' + reader.START.encode())
+        with self.assertRaisesRegex(reader.InvalidCheckpointBlock, 'one explicit'):
+            reader.read_plan(self.path)
+        self.path.write_bytes(reader.END.encode() + b'\n' + reader.START.encode())
+        with self.assertRaisesRegex(reader.InvalidCheckpointBlock, 'out of order'):
+            reader.read_plan(self.path)
+        self.path.write_bytes(reader.START.encode() + b' ' * 1_048_577 + reader.END.encode())
+        with self.assertRaisesRegex(reader.InvalidCheckpointBlock, 'block exceeds 1 MiB'):
+            reader.read_plan(self.path)
 
     def test_schema_failure_and_cli_usage_are_errors_not_stop_continuations(self):
         write_plan(self.path, plan(state='blocked'))
@@ -223,7 +257,7 @@ class SourceContract(unittest.TestCase):
         value['checkpoints'][0]['reason'] = '\n' * 1024 + value['checkpoints'][0]['reason']
         self.assertEqual(reader.validate(value), value)
         write_plan(self.path, value)
-        self.assertLessEqual(self.path.stat().st_size, reader.LIMIT)
+        self.assertLessEqual(self.path.stat().st_size, reader.CHECKPOINT_BLOCK_BYTES)
         record, env = self.ssh_fixture()
         result = self.cli('source', '--plan', self.path, '--ssh', 'reviewed-test', env=env)
         self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
@@ -234,13 +268,50 @@ class SourceContract(unittest.TestCase):
 
     def test_ssh_rejects_one_byte_beyond_the_derived_protocol_ceiling(self):
         reader = reader_module()
-        encoded = (reader._source_envelope(plan())+'\n').encode('utf-8')
-        stdout = encoded + b' ' * (reader.SSH_RESPONSE_LIMIT+1-len(encoded))
-        self.assertEqual(len(stdout), reader.SSH_RESPONSE_LIMIT+1)
-        completed = subprocess.CompletedProcess(['ssh'], 0, stdout=stdout, stderr=b'')
-        with patch.object(reader.subprocess, 'run', return_value=completed):
-            with self.assertRaisesRegex(ValueError, 'SSH source unavailable'):
-                reader.read_ssh('reviewed-test', self.path)
+        command = [sys.executable, '-c',
+                   'import sys,time; sys.stdin.buffer.read(); '
+                   'sys.stdout.buffer.write(b" " * int(sys.argv[1])); sys.stdout.flush(); time.sleep(20)',
+                   str(reader.SSH_RESPONSE_LIMIT + 1)]
+        # The child keeps its pipe open. The size refusal must arrive before
+        # the ordinary timeout, without waiting to capture its output to EOF.
+        with self.assertRaisesRegex(ValueError, 'SSH source unavailable'):
+            reader._bounded_ssh_reply(command, READER.read_bytes())
+
+    def test_ssh_timeout_is_visible_and_cleans_up_the_reader_process(self):
+        reader = reader_module()
+        command = [sys.executable, '-c', 'import time; time.sleep(20)']
+        with patch.object(reader, 'SSH_READ_SECONDS', .1):
+            with self.assertRaisesRegex(ValueError, 'SSH plan read timed out'):
+                reader._bounded_ssh_reply(command, READER.read_bytes())
+
+    def test_ssh_timeout_does_not_wait_for_inherited_stdout(self):
+        reader = reader_module()
+        started = self.base / 'descendant-ready'
+        finished = self.base / 'descendant-finished'
+        descendant = ('import pathlib,sys,time; pathlib.Path(sys.argv[1]).touch(); '
+                      'time.sleep(1.0); pathlib.Path(sys.argv[2]).touch()')
+        command = [sys.executable, '-c', 'import subprocess,sys,time; '
+                   'subprocess.Popen([sys.executable, "-c", *sys.argv[1:]]); time.sleep(2)',
+                   descendant, str(started), str(finished)]
+        began = time.monotonic()
+        try:
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter('always', ResourceWarning)
+                with patch.object(reader, 'SSH_READ_SECONDS', .2):
+                    with self.assertRaisesRegex(ValueError, 'SSH plan read timed out'):
+                        reader._bounded_ssh_reply(command, READER.read_bytes())
+                elapsed = time.monotonic() - began
+                gc.collect()
+            self.assertTrue(started.exists(), 'descendant did not inherit the pipe before the deadline')
+            self.assertLess(elapsed, .75, 'deadline waited for the inherited pipe to close')
+            self.assertFalse([str(entry.message) for entry in caught if entry.category is ResourceWarning])
+        finally:
+            # The disposable descendant ends by itself. Wait for its completion
+            # even if the assertion fails so this test does not leave work running.
+            stop = time.monotonic() + 2
+            while started.exists() and not finished.exists() and time.monotonic() < stop:
+                time.sleep(.025)
+            self.assertFalse(started.exists() and not finished.exists(), 'fixture descendant failed to finish')
 
 
 class ProcessIdentityContract(unittest.TestCase):
@@ -745,6 +816,18 @@ class PublicationContract(unittest.TestCase):
             publication.read_binding(source, self.read_plan)
         self.assertTrue(caught.exception.terminal)
 
+    def test_large_plan_publish_and_bound_read_leave_canonical_bytes_untouched(self):
+        reader = reader_module()
+        write_plan(self.plan, plan(), large=True)
+        original = self.plan.read_bytes()
+        publication.publish(self.plan, reader.read_plan, self.agent_pid)
+        binding = self.source()
+        self.assertEqual(publication.read_binding(binding, reader.read_plan)['plan'], plan())
+        self.assertEqual(self.plan.read_bytes(), original)
+        del self.facts[self.agent_pid]
+        with self.assertRaises(publication.PublicationEnded):
+            publication.read_binding(binding, reader.read_plan)
+
     def test_failed_cleanup_preserves_a_newer_record_revision(self):
         self.publish()
         target = self.target()
@@ -1194,10 +1277,9 @@ class DetailedSchema(unittest.TestCase):
 
     def test_maximal_unicode_plan_fits_the_ssh_ceiling(self):
         emoji = '\U0001f600'
-        entities = []
         checkpoints = []
         count = 0
-        for c in range(9):
+        for c in range(5):
             tasks = []
             for t in range(5):
                 items = []
@@ -1211,14 +1293,20 @@ class DetailedSchema(unittest.TestCase):
         value = {'schema': 2, 'plan_id': 'plan-ffffffffffff', 'title': emoji*160, 'current': checkpoints[0]['id'], 'checkpoints': checkpoints}
         self.assertLessEqual(count, self.reader.MAX_ENTITIES)
         self.assertEqual(self.reader.validate(value), value)
-        write_plan(self.path, value)
-        # The file is only bounded by LIMIT; a plan this large is refused there, never truncated.
-        if self.path.stat().st_size > self.reader.LIMIT:
-            with self.assertRaisesRegex(ValueError, '1 MiB'):
-                self.reader.read_plan(self.path)
-        else:
-            encoded = (self.reader._source_envelope(value)+'\n').encode()
-            self.assertLessEqual(len(encoded), self.reader.SSH_RESPONSE_LIMIT)
+        prefix = (self.reader.START + '\n```json\n').encode()
+        suffix = ('\n```\n' + self.reader.END).encode()
+        payload = json.dumps(value, ensure_ascii=False, separators=(',', ':')).encode()
+        # Use the largest accepted payload. Whitespace within the fence
+        # counts against the block even when it disappears from the wire.
+        padding = self.reader.CHECKPOINT_BLOCK_BYTES - len(payload) - len(b'\n```json\n\n```\n')
+        self.assertGreaterEqual(padding, 0)
+        self.path.write_bytes(prefix + b' ' * padding + payload + suffix)
+        self.assertEqual(self.reader.read_plan(self.path), value)
+        command = [sys.executable, '-I', '-', 'source', '--plan', str(self.path)]
+        status, encoded = self.reader._bounded_ssh_reply(command, READER.read_bytes())
+        self.assertEqual((status, json.loads(encoded)['plan']), (0, value))
+        self.assertGreater(len(encoded), self.reader.CHECKPOINT_BLOCK_BYTES)
+        self.assertLessEqual(len(encoded), self.reader.SSH_RESPONSE_LIMIT)
 
     def test_entity_text_may_be_one_codepoint_and_non_ascii(self):
         value = mutated(detailed_plan(), lambda v: v['checkpoints'][2].update(text='\u00e9'))
@@ -1285,7 +1373,7 @@ class WindowContract(unittest.TestCase):
 
     def test_manifest_keeps_version_and_icon(self):
         manifest = self.source('plugin.toml')
-        self.assertIn('version = "0.10.0"', manifest)
+        self.assertIn('version = "0.10.1"', manifest)
         self.assertIn('icon = "list-checks"', manifest)
 
 
