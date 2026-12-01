@@ -377,6 +377,9 @@ local table_cols = load("view_layout").ACCOUNT_TABLE_COLS
 local full_cols = table_cols + 16 -- includes the longest synthetic provider and account name
 cx.cols = full_cols
 local accounts = def.view(state, cx).main
+check(def.title(state) == "USAGE" and not has_span(accounts, "USAGE")
+	and has_span(accounts, "Configure") and tern.json.encode(accounts):find('"Refresh"', 1, true) ~= nil,
+	"Accounts keeps the pane title, Refresh and Configure without a repeated body heading")
 local account_table = assert(table_node(accounts))
 local encoded_table = tern.json.encode(account_table)
 check(#account_table.p.rows == #ordered and count_roles(accounts, "usage-account-card") == 0
@@ -522,6 +525,8 @@ for index = 1, 11 do
 	if index == 2 then
 		quota.used, quota.remaining = nil, nil
 		quota.unavailable_reason = "source_metadata_disabled"
+	elseif index == 3 then
+		quota.observed_at_ms = now - 16 * 60 * 1000
 	end
 	table.insert(crowded.readings, reading("known-" .. tostring(index), "openai", { quota }))
 end
@@ -545,15 +550,27 @@ check(count_roles(crowded_compact, "usage-compact-account") == 11 and crowded_te
 cx.cols = table_cols
 state = def.init(cx, { "bottom" }, nil)
 local bottom = def.view(state, cx).main
-check(find_span(bottom, "11 accounts · 10 current · 0 last%-known · 1 unavailable · OMP uses underlying subscriptions$") ~= nil,
+local bottom_text = tern.json.encode(bottom)
+check(def.title(state) == "USAGE" and not has_span(bottom, "USAGE")
+	and has_span(bottom, "Configure") and bottom_text:find('"Refresh"', 1, true) ~= nil,
+	"Bottom keeps the pane title, Refresh and Configure without a repeated body heading")
+check(find_span(bottom, "11 accounts · 9 current · 1 last%-known · 1 unavailable · OMP uses underlying subscriptions$") ~= nil,
 	"bottom toolbar reports the full current/last-known/unavailable counts")
 check(count_roles(bottom, "usage-compact-account") == 11,
 	"short Bottom view keeps all eleven accounts accessible")
+check(has_span(bottom, "0%", "mono") and has_span(bottom, "3%", "mono") and has_span(bottom, "—", "muted")
+	and bottom_text:find('"Fresh"', 1, true) and bottom_text:find('"Stale"', 1, true) and bottom_text:find('"Unavailable"', 1, true),
+	"Bottom shows only compact values with visible states for fresh, stale and unavailable quota")
+check(find_span(bottom, "Resets") == nil and find_span(bottom, " old$") == nil and find_span(bottom, "%% used$") == nil,
+	"Bottom omits inline reset time, reading age and the used suffix")
 local bottom_account = presentation.ordered_accounts(snapshot.project({ crowded = crowded_source }, now).accounts)[11]
 local bottom_key = tern.sha256("usage-row:" .. bottom_account.id)
 def.event(state, { ev = "action", act = "open_account", value = bottom_key }, cx)
 check(opened_account == "usage://account/" .. load("view_layout").encode(bottom_account.id),
 	"the last Bottom account still opens its PIP through the existing route")
+local bottom_detail = detail_def.view(detail_def.init(detail_cx, { bottom_account.id }, nil), detail_cx).main
+check(find_span(bottom_detail, "^Resets:") ~= nil and find_span(bottom_detail, "^Observed ") ~= nil,
+	"the Bottom account pop-out keeps the reset and observation time")
 state = def.init(cx, { "wide" }, nil)
 publish({ { version = 2, publisher = "invalid" } })
 check(#table_node(def.view(state, cx).main).p.rows == 11, "invalid aggregate retains complete prior inventory")
