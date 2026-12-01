@@ -535,6 +535,9 @@ if section == nil or section == "forget_window" then
 	check(first_b.stages[#first_b.stages] == "checking" and not table.find(first_b.notices, forget_changed),
 		"a tick that runs before the intent is saved neither fails nor resets the late confirm")
 	check(stages_b[#stages_b] == "pending" and not table.find(notices_b, forget_changed), "the intent saved a moment later still ends at stage pending with no CHANGED notice")
+	local stages_d, notices_d = late_confirm(true, 60001)
+	check(stages_d[#stages_d] == "pending" and not table.find(notices_d, forget_changed),
+		"the first tick sees the saved intent 60001 ms after the confirm: the stage stays pending, no CHANGED notice")
 	local stages_c, notices_c = late_confirm(false, 60001, true)
 	check(stages_c[#stages_c] == "idle" and table.find(notices_c, forget_changed) ~= nil,
 		"an intent never saved still fails with CHANGED once the bound from the confirm has passed")

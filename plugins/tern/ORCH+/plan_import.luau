@@ -315,7 +315,7 @@ local function task_line(t: any, line: string, fenced: boolean)
 		local prose = key ~= "AFTER" and key ~= "DEPENDS"
 		for id in after:gmatch("[A-Za-z0-9_%-]+") do
 			local lower = id:lower()
-			if lower ~= "and" and lower ~= "none" and not (prose and not id:match("^[A-Za-z]*%d+[A-Za-z0-9_%-]*$")) and not table.find(t.depends_on, id) then table.insert(t.depends_on, id) end
+			if id ~= "and" and lower ~= "none" and not (prose and not id:match("^[A-Za-z]*%d+[A-Za-z0-9_%-]*$")) and not table.find(t.depends_on, id) then table.insert(t.depends_on, id) end
 		end
 	end
 	if key == "VALIDATE" then

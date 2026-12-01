@@ -667,8 +667,9 @@ function Receive {
  if ($reply.kind -cin @('owner_decision','record_ruling')) { $fields+=@('gate_id','gate_revision') }
  Fields $reply $fields
  MatchBinding $reply
- if ($reply.version -ne 1 -or $reply.reply_seq -ne $seq -or $reply.message_id -cne $manifest.message_id -or $reply.action_id -cnotmatch '^[A-Za-z0-9_-]{1,96}\z' -or $reply.action_revision -lt 1 -or $reply.action_revision%1 -ne 0 -or $reply.action_revision -gt 9007199254740991 -or $reply.kind -cnotin @('assignment','report_request','owner_decision','landing_grant','landing_refresh','coordinator_activation','coordinator_retirement','project_start','review_request','rework','deploy_grant','label_request','record_ruling')) { Fail 'binding_mismatch' }
+ if ($reply.version -ne 1 -or $reply.reply_seq -ne $seq -or $reply.message_id -cne $manifest.message_id -or $reply.action_revision -lt 1 -or $reply.action_revision%1 -ne 0 -or $reply.action_revision -gt 9007199254740991 -or $reply.kind -cnotin @('assignment','report_request','owner_decision','landing_grant','landing_refresh','coordinator_activation','coordinator_retirement','project_start','review_request','rework','deploy_grant','label_request','record_ruling')) { Fail 'binding_mismatch' }
  if ($reply.message_id -cnotmatch '^[A-Za-z0-9_-]{1,96}\z') { Fail 'invalid_schema' }
+ if ($reply.action_id -isnot [string] -or $reply.action_id -cnotmatch '^[A-Za-z0-9_-]{1,96}\z') { Fail 'invalid_schema' }
  $p=$reply.payload
  switch ($reply.kind) {
   'assignment' {
