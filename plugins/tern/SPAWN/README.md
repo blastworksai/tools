@@ -257,7 +257,7 @@ return assert(loadstring(tern.fs.read(root .. "/tests/run.luau")))(root,
   "behavior,authority,backend,dispatch,window_dispatch,mailbox,host_editor,retirement_adapter,setup_review,guided_setup")
 ```
 
-Mailbox helper regressions run outside Tern: `python3 tests/mailbox_posix.py` on POSIX and `powershell -NoProfile -File tests/mailbox_helpers.ps1` on Windows. Group sections and coverage are listed in [BRIDGE.md](BRIDGE.md#verification-entrypoints).
+Mailbox helper regressions run outside Tern: `python3 tests/mailbox_posix.py` on POSIX and `powershell -NoProfile -File tests/mailbox_helpers.ps1` on Windows. `powershell -NoProfile -File tests/mailbox_reply_ids.ps1` checks the Windows helper's reply ID and header checks; pwsh works too. Group sections and coverage are listed in [BRIDGE.md](BRIDGE.md#verification-entrypoints).
 
 ## Files
 
@@ -286,7 +286,7 @@ Mailbox helper regressions run outside Tern: `python3 tests/mailbox_posix.py` on
 - `BRIDGE.md`: managed dispatch bridge reference
 - `assets/icons/`: provider artwork from [lobe-icons](https://github.com/lobehub/lobe-icons) (MIT, see `assets/icons/LICENSE.lobe-icons.txt`)
 - `assets/screenshots/`: historical captures; these may not match the current interface
-- `tests/`: `run.luau` runner, `behavior.txt`/`authority.txt` shot scenarios, Luau suites (`behavior`, `authority`, `backend`, `dispatch`, `window_dispatch`, `mailbox`, `host_editor`, `retirement_adapter`, `setup_review`, `guided_setup`) and mailbox helper regressions (`mailbox_posix.py`, `mailbox_helpers.ps1`)
+- `tests/`: `run.luau` runner, `behavior.txt`/`authority.txt` shot scenarios, Luau suites (`behavior`, `authority`, `backend`, `dispatch`, `window_dispatch`, `mailbox`, `host_editor`, `retirement_adapter`, `setup_review`, `guided_setup`) and mailbox helper regressions (`mailbox_posix.py`, `mailbox_helpers.ps1`, `mailbox_reply_ids.ps1`)
 
 ## License
 
