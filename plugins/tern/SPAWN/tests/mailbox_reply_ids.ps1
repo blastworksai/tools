@@ -1,6 +1,8 @@
 # SKILLS-309 fixes 7 and 8 in mailbox_worker.ps1, run on Windows.
 # Fix 7: ID checks are case-sensitive and anchored with \z, so a trailing line feed or
 #        uppercase hex is refused (reply IDs, assignment digest, custom field names, Handle, Owner).
+#        Case-insensitive .NET matching treats the Kelvin sign (U+212A) as the letter k, so each
+#        mixed-case ID also gets a Kelvin-sign case that only the case-sensitive check refuses.
 # Fix 8: a reply's header fields are checked before its binding values (missing = invalid_schema),
 #        and a bad action_id is invalid_schema, not binding_mismatch.
 # Run explicitly on Windows: powershell -NoProfile -File tests/mailbox_reply_ids.ps1 (pwsh works too).
@@ -57,12 +59,14 @@ function Template([string]$FieldName) {
       source=@{kind='template';template_id='template';revision='r1';input='text';custom_fields=@{$FieldName='value'}}}
  ProposedWork $p
 }
-# Starts the worker against this case's own mailbox. A refusal must exit nonzero with empty stdout and
-# exactly one error record whose whole message is one line: on Windows PowerShell the line before
-# "At <path>:<line>", on pwsh 7 the banner lines after the "~~~" underline, after removing ANSI codes.
-function Entry([string]$HandleSuffix='',[string]$OwnerSuffix='') {
- Fixture
- $args=@('-Root:',$Root,'-Handle:',($Handle+$HandleSuffix),'-Owner:',($Owner+$OwnerSuffix),'-Mode:','consume')
+# Starts the worker against this case's own mailbox. A refusal must exit nonzero with empty stdout, and
+# the whole of stderr (ANSI codes removed) must be exactly one error record with a one-line message.
+# -Prefix and -FixtureOwner build the mailbox and journal with the tested Handle and Owner, so only the
+# ID check can refuse; the suffixes are added after the mailbox exists.
+function Entry([string]$HandleSuffix='',[string]$OwnerSuffix='',[string]$Prefix='box_',[string]$FixtureOwner=$Owner) {
+ $saved=$script:Owner; $script:Owner=$FixtureOwner
+ try { Fixture $Prefix } finally { $script:Owner=$saved }
+ $args=@('-Root:',$Root,'-Handle:',($Handle+$HandleSuffix),'-Owner:',($FixtureOwner+$OwnerSuffix),'-Mode:','consume')
  $result=FinishHelper (StartHelper $workerPath $args '')
  if ($result.code -eq 0) {
   if ($result.out.Length -gt 0 -or $result.err.Length -gt 0) { throw ('exit 0 with output: '+($result.out+$result.err).Trim()) }
@@ -72,22 +76,20 @@ function Entry([string]$HandleSuffix='',[string]$OwnerSuffix='') {
  $lines=@(($result.err -replace "\x1b\[[0-9;]*m",'') -split "\r?\n" | ForEach-Object { $_.Trim() } | Where-Object { $_.Length -gt 0 })
  $text=$lines -join ' / '
  if ($PSVersionTable.PSEdition -eq 'Desktop') {
-  # message / At <path>:<n> char:<n> / + source / + ~~~ / + CategoryInfo ... / + FullyQualifiedErrorId : <message>
-  $records=@($lines | Where-Object { $_.StartsWith('+ FullyQualifiedErrorId') })
-  if ($lines.Count -lt 2 -or -not $lines[1].StartsWith('At ') -or $records.Count -ne 1 -or $records[0] -cne ('+ FullyQualifiedErrorId : '+$lines[0])) { throw ('unexpected error shape: '+$text) }
+  # <message> / At <path>:<n> char:<n> / + <source> / + ~~~ / + CategoryInfo : ... / + FullyQualifiedErrorId : <message>
+  if ($lines.Count -ne 6 -or -not $lines[1].StartsWith('At ') -or -not $lines[2].StartsWith('+ ') -or $lines[3] -notmatch '^\+\s*~+$' -or
+      -not $lines[4].StartsWith('+ CategoryInfo') -or $lines[5] -cne ('+ FullyQualifiedErrorId : '+$lines[0])) { throw ('unexpected error shape: '+$text) }
   throw $lines[0]
  }
- # Exception: <path>:<n> / Line | / <n> | source / | ~~~ / | <message lines>
- $underline=@(for ($i=0;$i -lt $lines.Count;$i++) { if ($lines[$i] -match '^\|\s*~+$') { $i } })
- if (@($lines | Where-Object { $_ -ceq 'Line |' }).Count -ne 1 -or $underline.Count -ne 1) { throw ('unexpected error shape: '+$text) }
- $message=@($lines | Select-Object -Skip ($underline[0]+1))
- if ($message.Count -ne 1 -or $message[0] -notmatch '^\|\s*\S') { throw ('unexpected error shape: '+$text) }
- throw ($message[0] -replace '^\|\s*','')
+ # Exception: <path>:<n> / Line | / <n> | <source> / | ~~~ / | <message>
+ if ($lines.Count -ne 5 -or -not $lines[0].StartsWith('Exception: ') -or $lines[1] -cne 'Line |' -or $lines[2] -notmatch '^\d+ \|' -or
+     $lines[3] -notmatch '^\|\s*~+$' -or $lines[4] -notmatch '^\|\s*\S') { throw ('unexpected error shape: '+$text) }
+ throw ($lines[4] -replace '^\|\s*','')
 }
 try {
  $testRoot=Join-Path ([IO.Path]::GetTempPath()) ('spawn-reply-ids-'+[Guid]::NewGuid().ToString('N'))
  $null=[IO.Directory]::CreateDirectory($testRoot); $Root=$testRoot
- $lf=[string][char]10
+ $lf=[string][char]10; $kelvin=[string][char]0x212A
  # Controls: unchanged behaviour.
  Case 'valid reply' 'accepted' { Reply {param($r)} }
  Case 'present worker_id differs' 'binding_mismatch' { Reply {param($r) $r.worker_id='other_worker'} }
@@ -108,12 +110,19 @@ try {
  Case 'owner_decision valid' 'accepted' { Reply {param($r) $r.kind='owner_decision'; $r.gate_id='gate'; $r.gate_revision=1; $r.payload=@{choice_id='choice';answer='yes'}} }
  Case 'gate_id trailing LF' 'invalid_schema' { Reply {param($r) $r.kind='owner_decision'; $r.gate_id='gate'+$lf; $r.gate_revision=1; $r.payload=@{choice_id='choice';answer='yes'}} }
  Case 'choice_id trailing LF' 'invalid_schema' { Reply {param($r) $r.kind='owner_decision'; $r.gate_id='gate'; $r.gate_revision=1; $r.payload=@{choice_id='choice'+$lf;answer='yes'}} }
+ Case 'action_id Kelvin sign' 'invalid_schema' { Reply {param($r) $r.action_id='action'+$kelvin} }
+ Case 'message_id Kelvin sign' 'invalid_schema' { Reply {param($r) $r.message_id='reply_1'+$kelvin} }
+ Case 'request_id Kelvin sign' 'invalid_schema' { Reply {param($r) $r.kind='report_request'; $r.payload=@{request_id='request'+$kelvin;requested_kind='HEARTBEAT';reason='why'}} }
+ Case 'gate_id Kelvin sign' 'invalid_schema' { Reply {param($r) $r.kind='owner_decision'; $r.gate_id='gate'+$kelvin; $r.gate_revision=1; $r.payload=@{choice_id='choice';answer='yes'}} }
+ Case 'choice_id Kelvin sign' 'invalid_schema' { Reply {param($r) $r.kind='owner_decision'; $r.gate_id='gate'; $r.gate_revision=1; $r.payload=@{choice_id='choice'+$kelvin;answer='yes'}} }
  Case 'assignment digest uppercase' 'invalid_schema' { Reply {param($r) $r.payload.assignment_sha256=('A'*64)} }
  Case 'assignment digest trailing LF' 'invalid_schema' { Reply {param($r) $r.payload.assignment_sha256=('a'*64)+$lf} }
  Case 'custom field name trailing LF' 'invalid_schema' { Template ('my-field'+$lf) }
  Case 'custom field name uppercase' 'invalid_schema' { Template 'My-field' }
  Case 'startup Handle trailing LF' 'binding_mismatch' { Entry -HandleSuffix $lf }
  Case 'startup Owner trailing LF' 'binding_mismatch' { Entry -OwnerSuffix $lf }
+ Case 'startup Handle Kelvin sign' 'binding_mismatch' { Entry -Prefix ('box'+$kelvin+'_') }
+ Case 'startup Owner Kelvin sign' 'binding_mismatch' { Entry -FixtureOwner ($Owner+$kelvin) }
  Case 'startup exact Handle and Owner' 'accepted' { Entry }
 } finally {
  # Every cleanup step runs even if an earlier one fails.
