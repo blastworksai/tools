@@ -116,7 +116,7 @@ function Journal.legacy_pending(value)
 	if value == nil then return false end
 	if type(value) ~= "table" then return true end
 	for key in pairs(value) do
-		if type(key) ~= "string" or key:sub(1, 8) == "pending_" then return true end
+		if type(key) ~= "string" then return true end
 		if key ~= "checked_at" and key ~= "remote" and key ~= "notified" then return true end
 		if key == "checked_at" and not integer(value[key]) then return true end
 		if (key == "remote" or key == "notified") and (not text(value[key], 128) or value[key] == "") then return true end

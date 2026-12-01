@@ -1323,7 +1323,7 @@ local function append(d: any, w: any, kind: string, summary: string, clock: any,
 	if not refs or refs.state ~= "pending" then return nil, nil end
 	if #entries >= 128 then return fail("full", "Durable work thread is full of unresolved items; no evidence was evicted.") end
 	local entry = { id = next_id(d, "entry-"), kind = kind, summary = summary:sub(1, 32768), at_ms = stamp(clock).at_ms, state = "pending" }
-	for k, v in refs or {} do entry[k] = clone(v) end
+	for k, v in refs do entry[k] = clone(v) end
 	table.insert(entries, entry); return entry, nil
 end
 local function settle_entries(w: any, key: string, value: any)
@@ -4055,9 +4055,7 @@ local function sendable(d: any, w: any, clock: any): boolean
 	return true
 end
 local function thread_room(w: any): boolean
-	local entries = flow(w).thread
-	if #entries < 128 then return true end
-	return false
+	return #flow(w).thread < 128
 end
 -- Compare every local session in this authority, not just the requesting session.
 -- Git CHECKOUT facts identify aliases; literal cwd overlap remains a conservative pre-launch warning.
@@ -10753,7 +10751,7 @@ function M.reconcile(registry: any, event: any): (any?, any)
 	if not a then return registry, result("already_resolved") end
 	local session = registry.sessions[event.orch_session_id]
 	local owner = if session then session.controller else nil
-	if not a or a.phase ~= "uncertain" or not a.claim or a.claim.executor ~= event.executor or a.request.origin_binding.logical_session_id ~= event.orch_session_id
+	if a.phase ~= "uncertain" or not a.claim or a.claim.executor ~= event.executor or a.request.origin_binding.logical_session_id ~= event.orch_session_id
 		or not owner or owner.owner_id ~= a.request.origin_binding.owner_id or owner.pending_executor_evidence ~= "unconfirmed"
 		or owner.owner_active ~= nil or not owner.last_observation or owner.last_observation.status ~= "unavailable" then
 		return fail("executor_verification_required", "Only an uncertain retained claim with unavailable owner evidence can be explicitly reconciled. A known live executor cannot be overridden.")
