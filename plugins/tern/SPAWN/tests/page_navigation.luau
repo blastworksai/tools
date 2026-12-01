@@ -78,4 +78,6 @@ local removed=fixture();removed.during_context=function()removed.panes[1]=nil en
 check(not N.handoff(removed.cx,1,request,removed.build,removed.hooks) and #removed.events==0,'source closure during owner context read refuses delivery')
 local foreign=fixture();local wrong={entry={kind='page',page='managed',native_window='other'},nonce='view-local-fixture'}
 check(not N.handoff(foreign.cx,1,wrong,foreign.build,foreign.hooks) and foreign.reads==0,'foreign native window cannot request SPAWN legacy state')
-return 'PASS page_navigation '..tostring(checks)
+local host=assert(loadstring(runtime.fs.read(root..'/tests/host_editor.luau'),'host_editor page_navigation'))
+setfenv(host,setmetatable({},{__index=environment}))
+return 'PASS page_navigation '..tostring(checks)..'\n'..host(root,'page_navigation')

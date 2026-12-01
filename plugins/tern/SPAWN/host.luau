@@ -599,7 +599,7 @@ local function begin_settings_review(state,id,revision)
 		record=Authority.clone(record),binding=state.binding,authority=state.snapshot.authority_id,revision=revision,
 		token=string.format("review-%d-%08x-%08x",settings_review_sequence,math.random(0,2147483647),math.random(0,2147483647)),
 	}
-	state.editing=nil;state.focus=nil;state.notice=nil
+	state.editing=nil;state.focus=nil;state.notice=nil;state.query=nil;state.search_cursor=nil
 end
 local function confirm_settings_review(state,cx,id,revision,token)
 	local review=state.settings_review
@@ -1229,7 +1229,22 @@ local function record_sections(state)
 	return sections
 end
 -- Only the selected detail can publish a saved-agent launch intent.
-local PAGES={{id="runtime",label="Current agents",icon="sparkle"},{id="spawn",label="Start an agent",icon="sparkle"},{id="agents",label="Agent settings",icon="sparkle"},{id="managed",label="Prepare for ORCH+",icon="sparkle"},{id="setup",label="Setup",icon="sparkle"}}
+local PAGES={
+	{id="spawn",label="Spawn Agent",icon="sparkle"},
+	{id="agents",label="Agent Settings",icon="sliders"},
+	{id="managed",label="ORCH+ Prep",icon="server"},
+	{id="setup",label="Setup",icon="wrench"},
+	{id="runtime",label="Launch Status",icon="activity"},
+}
+local PAGE_LEADS={
+	spawn="Choose a saved agent and start a new conversation.",
+	agents="Edit saved agent accounts and review their launch settings.",
+	managed="Prepare saved agents so ORCH+ can launch and communicate with them.",
+	setup="Find execution machines and configure agent accounts.",
+	runtime="Track launches through SPAWN in this Tern session.",
+}
+local PREFS_ID="main.spawn-prefs"
+local ROSTER_ROW="spawn-agent"
 local PAGE_IDS={};for _,page in ipairs(PAGES) do PAGE_IDS[page.id]=true end
 local INTENT_KEY,INTENT_ROLE="spawn-launch-intent","spawn.launch.intent"
 local MAX_INTENTS=16
@@ -1255,9 +1270,6 @@ local function publish_intent(state,cx,kind,revision,record_id)
 		else "Spawn requested; the SPAWN window launches it."
 	cx:save()
 end
-local START_CONTENT="main.spawn-page.spawn-content"
-local START_TABLE=START_CONTENT..".spawn-roster"
-local START_BUTTON_MIN={h="2lines"}
 local function launch_blocked(record)
 	if not record.enabled then return "Disabled in Agent settings." end
 	if record.review_required then return "Review and approve the launch settings in Agent settings." end
@@ -1278,47 +1290,51 @@ end
 local function roster_ready(state)
 	return state.snapshot and state.snapshot.ready and not roster_failed(state)
 end
-local function roster_rows(state)
-	state.roster_keys=state.roster_keys or {}
+local function clear_start_selection(state)
+	state.roster_selected=nil
+	state.selection_authority=nil
+	state.selection_revision=nil
+	state.start_ticket=nil
+	state.roster_submitted=nil
+	state.intent_refused=nil
+end
+local function roster_options(state)
+	local options,records,keys={},{},{}
 	state.roster_sequence=state.roster_sequence or 0
-	local rows,records,keys={},{},{}
 	for _,record in ipairs(state.config.agents) do
-		local key=state.roster_keys[record.id]
+		local key=state.roster_keys and state.roster_keys[record.id]
 		if not key then
 			state.roster_sequence+=1
 			key="agent-"..tostring(state.roster_sequence)
 		end
 		keys[record.id]=key
 		records[key]=record
-		local blocked=launch_blocked(record)
-		local label,provider=agent_label(record,nil,state.config.agents)
-		table.insert(rows,{id=key,cells={
-			agent={text=label,icon=ProviderIcons.for_provider(provider)},
-			state={badge={text=if blocked then "Blocked" else "Available",tone=if blocked then "warning" else "success"}},
-		}})
+		local detail=if launch_blocked(record) then "Blocked" elseif launch_pending(state,record.id) then "Starting…" else "Available"
+		table.insert(options,{value=key,label=agent_label(record,nil,state.config.agents),detail=detail})
 	end
 	state.roster_keys=keys
 	state.roster_records=records
-	if state.roster_selected and not records[state.roster_selected] then
-		state.roster_selected=nil;state.roster_detail=nil
+	if state.roster_selected and (not records[state.roster_selected] or state.selection_authority~=state.snapshot.authority_id
+		or state.selection_revision~=state.snapshot.config_revision) then
+		clear_start_selection(state)
 	end
-	return rows
+	return options
 end
-local function select_start(state,key,detail)
+local function select_start(state,key)
 	if not roster_ready(state) or type(key)~="string" or not (state.roster_records and state.roster_records[key]) then return end
+	clear_start_selection(state)
 	state.roster_selected=key
-	state.roster_detail=detail
-	state.start_ticket=nil
-	state.roster_submitted=nil
-	state.intent_refused=nil
+	state.selection_authority=state.snapshot.authority_id
+	state.selection_revision=state.snapshot.config_revision
+	state.focus=ROSTER_ROW
+	state.editing=nil
 end
 local function start_selection(state,cx,ticket)
 	local selected=state.start_ticket
-	if state.page~="spawn" or not state.roster_detail or not selected or selected.token~=ticket
-		or selected.key~=state.roster_selected or not roster_ready(state) then return end
+	if state.page~="spawn" or not selected or selected.token~=ticket
+		or selected.key~=state.roster_selected or not roster_ready(state) or state.snapshot.migration then return end
 	if selected.authority~=state.snapshot.authority_id or selected.revision~=state.snapshot.config_revision then
-		state.start_ticket=nil
-		state.roster_detail=nil
+		clear_start_selection(state)
 		cx:toast("error","Couldn’t start "..selected.label,"Settings changed. Select the agent again.")
 		return
 	end
@@ -1333,130 +1349,77 @@ local function start_selection(state,cx,ticket)
 	state.roster_submitted=true
 	publish_intent(state,cx,"record",selected.revision,record.id)
 end
-local function page_nav(state)
-	local pages={}
-	for _,page in ipairs(PAGES) do
-		table.insert(pages,{id=page.id,label=if page.id=="spawn" then "Start" else page.label})
-	end
-	return ui.node("nav",{key="spawn-nav",variant="links",active=state.page,items=pages})
-end
-local function settings_review_page(state,review)
-	state.prefs_keys={};state.prefs_items={};state.prefs_actions={};state.prefs_values={}
+local function settings_review_sections(state,review)
 	local record=review.record
 	local label=agent_label({id=record.id,provider=Config.record_cli(record)})
-	local items={
-		{k="Agent",v=label},
-		{k="Launch mode",v=REVIEW_BACKEND[record.backend]},
+	local function fact(id,name,value)
+		return text_row(id,name,value,nil,"Read-only launch setting")
+	end
+	local rows={
+		fact("review-agent","Agent",label),
+		fact("review-mode","Launch mode",REVIEW_BACKEND[record.backend]),
 	}
-	local buttons={ui.button("Cancel",{key="settings-review-cancel",variant="quiet",min=START_BUTTON_MIN,actions={click="settings-review-cancel"}})}
-	local note
+	local lead
 	if review.pending then
-		note="Checking approval with the execution host."
+		lead="Checking approval with the execution host."
 	elseif reviewable_launch(record) then
-		table.insert(items,{k="Command",v=record.command})
-		table.insert(items,{k="Arguments",v="None saved"})
-		table.insert(items,{k="Working directory",v="Inherited launch directory"})
-		table.insert(items,{k="Execution account",v="Current account on the execution host"})
-		table.insert(items,{k="Placement",v=REVIEW_PLACEMENT[record.placement]})
-		table.insert(items,{k="Model",v="CLI default"})
-		table.insert(items,{k="Effort",v=record.effort or "CLI default"})
-		note="Account details are masked. The command uses PATH. Saving approval starts no agent."
-		state.prefs_actions[review.token]=action(state,"approve:"..record.id)
-		table.insert(buttons,ui.button("Confirm approval",{key="settings-review-confirm",variant="primary",min=START_BUTTON_MIN,
-			actions={click="prefs-action="..review.token}}))
+		table.insert(rows,fact("review-command","Command",record.command))
+		table.insert(rows,fact("review-arguments","Arguments","None saved"))
+		table.insert(rows,fact("review-directory","Working directory","Inherited launch directory"))
+		table.insert(rows,fact("review-account","Execution account","Current account on the execution host"))
+		table.insert(rows,fact("review-placement","Placement",REVIEW_PLACEMENT[record.placement]))
+		table.insert(rows,fact("review-model","Model","CLI default"))
+		table.insert(rows,fact("review-effort","Effort",record.effort or "CLI default"))
+		lead="Account details are masked. The command uses PATH. Saving approval starts no agent."
+		table.insert(rows,action_row("settings-review-confirm","Confirm approval","prefs-action="..review.token))
 	else
-		note="Approval blocked. A required launch detail cannot be shown safely. Edit the launch settings before reviewing again."
+		lead="Approval blocked. A required launch detail cannot be shown safely. Edit the launch settings before reviewing again."
 	end
-	local body={
-		ui.node("kv",{key="settings-review-facts",items=items}),
-		ui.text(note),
-		ui.node("row",{key="settings-review-actions",gap="sm",wrap=true},buttons),
-	}
-	return ui.node("col",{key="spawn-settings-review",gap="sm"},{
-		page_nav(state),
-		ui.card("Review launch settings",body,{key="settings-review",basis=1}),
-	})
+	table.insert(rows,action_row("settings-review-cancel","Cancel","settings-review-cancel","Return to Agent Settings."))
+	return {{id="settings-review",page=state.page,title="Review launch settings",rows=rows}},lead
 end
-local function spawn_page(state,cx)
-	local rows=if roster_ready(state) then roster_rows(state) else nil
-	local legend
-	local body={}
-	local wide=(cx.cols or 0)>=112
-	if not rows then
-		state.start_ticket=nil
+local function spawn_sections(state)
+	local section={id="spawn-roster",page="spawn",title="Saved agents",rows={}}
+	local rows=section.rows
+	if not roster_ready(state) then
+		clear_start_selection(state)
 		if roster_failed(state) then
-			table.insert(body,ui.card("Couldn’t load agents",{ui.button("Retry",{min=START_BUTTON_MIN,actions={click="refresh"}})},{key="spawn-roster",basis=1,tone="error"}))
+			table.insert(rows,action_row("refresh","Retry","refresh","Couldn’t load agents."))
 		else
-			table.insert(body,ui.node("shimmer",{text="Loading agents…",basis=1}))
-			table.insert(body,ui.node("skeleton",{key="spawn-roster",basis=1,shape="rows",rows=5}))
+			table.insert(rows,text_row("roster-loading","Loading agents…","","Waiting for the execution host.","Loading"))
 		end
-	elseif #rows==0 then
-		table.insert(body,ui.node("empty",{key="spawn-roster",basis=1,title="No agents configured",text="Add an agent in Setup."},{
-			ui.button("Open Setup",{min=START_BUTTON_MIN,actions={click="page-go:setup"}}),
-		}))
-	else
-		table.insert(body,ui.node("table",{key="spawn-roster",basis=if wide and state.roster_detail then 0.55 else 1,grow=1,
-			cols={{id="agent",head="Agent",grow=1,priority=1},{id="state",head="Status"}},
-			rows=rows,selectable=true,selected=state.roster_selected}))
-		local record=if state.roster_detail then state.roster_records[state.roster_selected] else nil
-		if record then
-			local label,provider=agent_label(record,nil,state.config.agents)
-			local blocked=launch_blocked(record)
-			local pending=launch_pending(state,record.id)
-			local ticket=state.start_ticket
-			local inert=blocked or (state.roster_submitted and "Choose the agent again for a new request.") or false
-			if pending or inert then
-				ticket=nil
-				state.start_ticket=nil
-			elseif not ticket or ticket.key~=state.roster_selected or ticket.authority~=state.snapshot.authority_id or ticket.revision~=state.snapshot.config_revision then
-				state.start_sequence=(state.start_sequence or 0)+1
-				state.start_epoch=state.start_epoch or string.format("%08x%08x",math.random(1,2147483647),math.random(1,2147483647))
-				ticket={token="start-"..state.start_epoch.."-"..tostring(state.start_sequence),key=state.roster_selected,
-					record_id=record.id,authority=state.snapshot.authority_id,revision=state.snapshot.config_revision,label=label}
-				state.start_ticket=ticket
-			end
-			local state_label=if blocked then "Blocked" elseif pending then "Starting…" else "Available"
-			local tone=if blocked then "warning" elseif pending then "pending" else "success"
-			local detail={
-				ui.node("kv",{items={{k="Provider",v=provider}}}),
-				ui.node("badge",{text=state_label,tone=tone}),
-			}
-			if blocked then table.insert(detail,ui.text(blocked)) end
-			if state.roster_submitted and not pending then table.insert(detail,ui.text("Choose the agent again for a new request.")) end
-			if state.intent_refused then table.insert(detail,ui.text(QUEUE_FULL)) end
-			table.insert(detail,ui.node("row",{gap="sm",wrap=true},{
-				ui.button("Start",{key="spawn-start",variant="primary",min=START_BUTTON_MIN,disabled=inert,busy=pending,
-					actions=if ticket then {click="spawn-start="..ticket.token} else nil}),
-				ui.button("Back",{variant="quiet",min=START_BUTTON_MIN,actions={click="spawn-back"}}),
-			}))
-			local keys={ui.span("Esc","key"),ui.span(" Back","muted")}
-			if ticket then
-				table.insert(keys,1,ui.span(" Start   ","muted"))
-				table.insert(keys,1,ui.span("S","key"))
-			end
-			table.insert(detail,ui.text(keys))
-			table.insert(body,ui.card(label,detail,{key="spawn-detail",basis=if wide then 0.35 else 1,grow=1,icon=ProviderIcons.for_provider(provider)}))
-		else
-			state.start_ticket=nil
-			legend=ui.text({ui.span("↑ / ↓","key"),ui.span(" Select   ","muted"),ui.span("Enter","key"),ui.span(" Open details","muted")})
-		end
+		return {section}
 	end
-	local children={
-		ui.node("row",{justify="between",align="center",wrap=true},{
-			ui.text(ui.span("SPAWN","title")),
-			ui.node("row",{gap="xs"},{
-				ui.button("Refresh",{variant="quiet",min=START_BUTTON_MIN,actions={click="refresh"}}),
-				ui.button(if state.advanced then "Close Advanced" else "Advanced",{variant="quiet",
-					min=START_BUTTON_MIN,actions={click=if state.advanced then "advanced-close" else "advanced-open"}}),
-				ui.button("Close",{variant="quiet",min=START_BUTTON_MIN,actions={click="close"}}),
-			}),
-		}),
-		page_nav(state),
-		ui.text(ui.span("Start an agent","strong")),
-		ui.node("row",{key="spawn-content",gap="md",align="start",wrap=true},body),
-	}
-	if legend then table.insert(children,legend) end
-	return ui.node("col",{key="spawn-page",gap="sm"},children)
+	local options=roster_options(state)
+	if #options==0 then
+		table.insert(rows,action_row("open-setup","Open Setup","page-go:setup","No agents configured. Add an agent in Setup."))
+		return {section}
+	end
+	table.insert(rows,choice_row(ROSTER_ROW,"Agent",state.roster_selected or "",options,"Choose one saved account."))
+	local record=state.roster_records[state.roster_selected]
+	if not record then return {section} end
+	local label,provider=agent_label(record,nil,state.config.agents)
+	local blocked=launch_blocked(record)
+	local pending=launch_pending(state,record.id)
+	local reason=blocked or (pending and "Starting…" or nil)
+		or (state.roster_submitted and "Choose the agent again for a new request." or nil)
+	local ticket=state.start_ticket
+	if reason then
+		state.start_ticket=nil
+	elseif not ticket then
+		state.start_sequence=(state.start_sequence or 0)+1
+		state.start_epoch=state.start_epoch or string.format("%08x%08x",math.random(1,2147483647),math.random(1,2147483647))
+		ticket={token="start-"..state.start_epoch.."-"..tostring(state.start_sequence),key=state.roster_selected,
+			record_id=record.id,authority=state.snapshot.authority_id,revision=state.snapshot.config_revision,label=label}
+		state.start_ticket=ticket
+	end
+	local status=if blocked then "Blocked" elseif pending then "Starting…" else "Available"
+	local hint=label.." · "..provider.." · "..status
+	if state.intent_refused then hint..="\n"..QUEUE_FULL end
+	local launch=action_row("spawn-start","Spawn Agent",if reason then "noop" else "spawn-start="..ticket.token,hint)
+	launch.disabled=reason
+	table.insert(rows,launch)
+	return {section}
 end
 local function migration_hold(state,problem)
 	if type(problem)=="table" then problem=problem.message or problem.code end
@@ -1660,6 +1623,7 @@ end
 local function request_page_context(state,entry)
 	clear_settings_review(state,false)
 	state.page_only=true;state.page_entry=entry;state.page=entry.page;state.native_window=entry.native_window
+	state.query=nil;state.search_cursor=nil;state.editing=nil;state.focus=nil
 	state.page_context_active=nil
 	state.page_context_request={entry=entry,nonce=string.format("page-%d-%08x-%08x",os.time(),math.random(1,2147483647),math.random(1,2147483647))}
 	state.notice="Waiting for SPAWN's own native context. Navigation has not created resources or completed setup."
@@ -1667,9 +1631,29 @@ end
 local function private_row(field)
 	return field~="provider" and field~="provider_family" and field~="account_label"
 end
+local function search_sections(sections,query)
+	local needle=text(query):match("^%s*(.-)%s*$"):lower()
+	if needle=="" then return sections end
+	local found={}
+	for _,section in ipairs(sections) do
+		local rows={}
+		local section_match=text(section.title):lower():find(needle,1,true)
+		for _,row in ipairs(section.rows) do
+			if section_match or text(row.label):lower():find(needle,1,true) or text(row.hint):lower():find(needle,1,true) then
+				table.insert(rows,row)
+			end
+		end
+		if #rows>0 then
+			table.insert(found,{id=section.id,page=section.page,title=section.title,rows=rows})
+		end
+	end
+	return found
+end
 local function prefs_view(state,sections,lead)
+	sections=search_sections(sections,state.query)
 	local previous=state.prefs_keys or {}
 	local keys,items,actions,values={},{},{},{}
+	local focus_order,controls={},{}
 	state.prefs_sequence=state.prefs_sequence or 0
 	local function alias(kind,raw,binding)
 		local identity=kind..":"..raw
@@ -1707,7 +1691,10 @@ local function prefs_view(state,sections,lead)
 				or id:match("^source%-") or id:match("^reply%-") or id:match("^review%-reply%-") or id:match("^bridge%-recover%-") or id:match("^bridge%-owner%-") then
 				row.id=alias("row",id,items)
 			end
-			if control.k=="action" and control.act:find(":",1,true) then
+			if id=="settings-review-confirm" then
+				local review=state.settings_review
+				actions[review.token]=action(state,"approve:"..review.record.id)
+			elseif control.k=="action" and control.act:find(":",1,true) then
 				control.act="prefs-action="..alias("action",control.act,actions)
 			elseif control.k=="choice" and (id=="managed-existing" or id=="agents-filter-provider" or field=="model") then
 				for _,option in ipairs(control.options) do
@@ -1719,9 +1706,14 @@ local function prefs_view(state,sections,lead)
 					end
 				end
 			end
+			if not row.disabled then
+				table.insert(focus_order,id)
+				controls[id]={item=row.id,control=control}
+			end
 		end
 	end
 	state.prefs_keys=keys;state.prefs_items=items;state.prefs_actions=actions;state.prefs_values=values
+	state.prefs_focus_order=focus_order;state.prefs_controls=controls
 	local editing=if state.editing then table.clone(state.editing) else nil
 	if editing then
 		editing.row=keys["row:"..editing.row] or editing.row
@@ -1733,7 +1725,8 @@ local function prefs_view(state,sections,lead)
 		if type(editing.option)=="string" then editing.option=keys["choice:"..editing.option] or editing.option end
 	end
 	local focus=if state.focus then keys["row:"..state.focus] or state.focus else nil
-	return ui.node("prefs",{title="SPAWN",lead=lead,pages=PAGES,page=state.page,sections=sections,focus=focus,editing=editing})
+	return ui.node("prefs",{key="spawn-prefs",
+		title="SPAWN",lead=lead,pages=PAGES,page=state.page,sections=sections,focus=focus,editing=editing,query=state.query,cursor=state.search_cursor})
 end
 local function view(state,cx)
 	local snapshot=if state.snapshot then Authority.clone(state.snapshot) else {version=2,host_key=state.host_key or "unknown",authority_id="unavailable",session_key="unknown",config_revision=0,records={},attempt_revision=0,attempts={},jobs={},replies={},request_sequences={},host_os=tern.runtime.os,host_shell=tern.getenv("SHELL") or tern.getenv("ComSpec") or "unknown",ready=false}
@@ -1747,35 +1740,16 @@ local function view(state,cx)
 	if state.scope_error or not state.binding then snapshot.ready=false;snapshot.error=state.scope_error or state.notice or "Host membership pending" end
 	local failure=observer_migration_error or state.reload_error or state.queue_error or state.transport_error
 	if failure then snapshot.ready=false;snapshot.error=failure end
-	local lead="Choose an agent, start a conversation, or manage its settings."
+	local lead=PAGE_LEADS[state.page]
 	local migration=state.snapshot and state.snapshot.migration
 	if state.notice==SETUP_RESULT_NOTICE and not (state.snapshot and setup_active(state)) then state.notice=nil end
-	if snapshot.error and (state.scope_error or state.reload_error or state.queue_error or state.transport_error or observer_migration_error) then
-		lead..=" Couldn’t load agents. Retry with Refresh."
-	elseif migration then
+	if migration then
 		lead="Review saved sources before starting an agent."
+	elseif snapshot.error and (state.scope_error or failure) then
+		if state.page~="spawn" then lead..=" Couldn’t load agents. Retry with Refresh." end
 	else
 		local notice=public_notice(state)
 		if notice then lead..=" "..notice end
-	end
-	local sections={}
-	if state.settings_review and not settings_review_matches(state,state.settings_review) then clear_settings_review(state,false) end
-	if not state.settings_review and state.snapshot then
-		if migration then sections=review_sections(state)
-		elseif state.page=="managed" then sections=managed_sections(state)
-		elseif state.page=="setup" then sections=setup_sections(state)
-		elseif state.page=="spawn" then sections={}
-		elseif state.page=="runtime" then sections=runtime_sections(state)
-		else sections=record_sections(state) end
-	end
-	if not state.binding and state.page_only then
-		table.insert(sections,{id="managed-page-entry",page=state.page,title="Prepare agents for ORCH+",rows={static_row("managed-page-context","Connecting to SPAWN",if state.page_context_request then "Waiting" else "Setup required","Refresh to reopen SPAWN on this execution machine.")}})
-	end
-	if not state.settings_review then
-		table.insert(sections,{id="refresh",page=state.page,title="Options",rows={
-			action_row("refresh",if migration then "Retry" else "Refresh","refresh","Reload saved settings and current agents."),
-			action_row("advanced",if state.advanced then "Close Advanced" else "Advanced",if state.advanced then "advanced-close" else "advanced-open","Additional settings and manual recovery.\nNot required for Guided setup."),
-		}})
 	end
 	local payload="SPAWN_STATE_V2 "..tern.json.encode(snapshot)
 	state.presentation_error=#payload>120000
@@ -1783,11 +1757,36 @@ local function view(state,cx)
 		lead..=" Snapshot exceeds capacity; preserved state was not truncated or reset."
 		payload="SPAWN_STATE_V2 "..tern.json.encode({version=2,host_key=snapshot.host_key,authority_id=snapshot.authority_id,session_key=snapshot.session_key,config_revision=snapshot.config_revision,records={},attempt_revision=snapshot.attempt_revision,attempts={},jobs={},replies={},request_sequences={},host_os=snapshot.host_os,host_shell=snapshot.host_shell,ready=false,error="Snapshot exceeds capacity; preserved state was not truncated or reset"})
 	end
+	local sections={}
+	if state.settings_review and not settings_review_matches(state,state.settings_review) then clear_settings_review(state,false) end
+	if state.settings_review then
+		sections,lead=settings_review_sections(state,state.settings_review)
+	elseif migration then
+		clear_start_selection(state)
+		sections=review_sections(state)
+	elseif state.page=="spawn" then
+		sections=spawn_sections(state)
+	elseif state.snapshot then
+		if state.page=="managed" then sections=managed_sections(state)
+		elseif state.page=="setup" then sections=setup_sections(state)
+		elseif state.page=="runtime" then sections=runtime_sections(state)
+		else sections=record_sections(state) end
+	end
+	if not state.binding and state.page_only then
+		table.insert(sections,{id="managed-page-entry",page=state.page,title="Prepare agents for ORCH+",rows={static_row("managed-page-context","Connecting to SPAWN",if state.page_context_request then "Waiting" else "Setup required","Refresh to reopen SPAWN on this execution machine.")}})
+	end
+	if not state.settings_review then
+		local options={}
+		if state.page~="spawn" or migration or not roster_failed(state) then
+			table.insert(options,action_row("refresh",if migration then "Retry" else "Refresh","refresh","Reload saved settings and current agents."))
+		end
+		if state.page~="spawn" then
+			table.insert(options,action_row("advanced",if state.advanced then "Close Advanced" else "Advanced",if state.advanced then "advanced-close" else "advanced-open","Additional settings and manual recovery."))
+		end
+		if #options>0 then table.insert(sections,{id="options",page=state.page,title="Options",rows=options}) end
+	end
 	local diagnostic=ui.text(payload);diagnostic.p=diagnostic.p or {};diagnostic.p.key="spawn-state";diagnostic.p.hidden=true
-	local own_page=state.page=="spawn" and not migration
-	local page=if own_page then spawn_page(state,cx)
-		elseif state.settings_review then settings_review_page(state,state.settings_review)
-		else ui.node("col",{key="spawn-settings",gap="xs"},{page_nav(state),prefs_view(state,sections,lead)})
+	local page=prefs_view(state,sections,lead)
 	local children={page,diagnostic}
 	-- Always publish a readable queue, including before a fresh Config's first click.
 	-- Only a matching queue identity can prove durable ACK removal.
@@ -1904,6 +1903,38 @@ local function cursor_index(value,cursor)
 	for index,unit in ipairs(units) do if unit>=target then return index,unit end end
 	return #bytes,units[#units]
 end
+local function search_key(state,key)
+	if key.ctrl or key.alt or key.meta then return false end
+	local query=state.query or ""
+	local cursor=state.search_cursor
+	if key.name=="escape" and query~="" then
+		state.query=nil;state.search_cursor=nil;state.focus=nil
+		return true
+	end
+	if cursor~=nil then
+		local index,column=cursor_index(query,cursor)
+		local bytes,units=boundaries(query)
+		if key.name=="left" then state.search_cursor=units[math.max(1,index-1)]
+		elseif key.name=="right" then state.search_cursor=units[math.min(#bytes,index+1)]
+		elseif key.name=="backspace" and index>1 then
+			state.query=query:sub(1,bytes[index-1]-1)..query:sub(bytes[index])
+			state.search_cursor=units[index-1]
+		elseif key.name=="delete" and index<#bytes then
+			state.query=query:sub(1,bytes[index]-1)..query:sub(bytes[index+1])
+		elseif type(key.text)=="string" and key.text~="" and not key.text:find("%c") and #query+#key.text<=256 then
+			state.query=query:sub(1,bytes[index]-1)..key.text..query:sub(bytes[index])
+			state.search_cursor=column+utf16_length(key.text)
+		else return false end
+		return true
+	end
+	if key.name~="paste" and type(key.text)=="string" and key.text:find("%S") and not key.text:find("%c") and #query+#key.text<=256 then
+		state.query=query..key.text
+		state.search_cursor=utf16_length(state.query)
+		state.focus=nil
+		return true
+	end
+	return false
+end
 local function open(state,cx,context_request)
 	if state.page_only and not state.binding and context_request==nil then state.notice="Waiting for SPAWN's own native context; refresh this page to retry";return end
 	verify(state,cx,function(session,err)
@@ -1928,7 +1959,8 @@ local function open(state,cx,context_request)
 		if context_request~=nil then state.page_context_active=nil end
 	end)
 end
-local definition={
+local definition
+definition={
 	font="sans",
 	init=function(cx,args,saved)
 		local discovery=nil;if #args>0 then discovery=decode(args[1]) end
@@ -1973,7 +2005,7 @@ local definition={
 		if event.ev=="action" and (event.act=="prefs-action" or literal_alias) then
 			prefs_action=literal_alias or event.value
 			local raw=state.prefs_actions and state.prefs_actions[prefs_action]
-			if state.page=="spawn" or not raw then return end
+			if not raw then return end
 			event=table.clone(event);event.act=raw;event.value=nil
 		elseif type(event.item)=="string" and (event.ev=="change" or event.ev=="activate") then
 			event=table.clone(event)
@@ -1983,16 +2015,26 @@ local definition={
 			end
 		end
 		local incoming=event
-		if event.ev=="select" and (event.id=="main.spawn-page.spawn-nav" or event.id=="main.spawn-settings.spawn-nav"
-			or event.id=="main.spawn-settings-review.spawn-nav") then
-			event={ev="action",act="page",value=event.item}
-		elseif event.id==START_TABLE and (event.ev=="select" or event.ev=="activate") then
-			if state.page=="spawn" then select_start(state,event.item,true) end
+		if event.id==PREFS_ID and event.ev=="activate" then state.search_cursor=nil end
+		if event.id==PREFS_ID and event.ev=="select" then
+			local item=(state.prefs_items and state.prefs_items[event.item]) or event.item
+			if state.prefs_controls and state.prefs_controls[item] then state.focus=item;state.search_cursor=nil end
 			return
-		elseif event.ev=="action" and event.act=="spawn-start" then
-			start_selection(state,cx,event.value);return
-		elseif event.ev=="action" and event.act=="spawn-back" then
-			state.roster_detail=nil;state.start_ticket=nil;return
+		end
+		if event.ev=="action" then
+			local ticket=text(event.act):match("^spawn%-start=(.+)$")
+			if ticket and event.id==PREFS_ID and event.value=="spawn-start" then
+				start_selection(state,cx,ticket);return
+			end
+		end
+		if event.id==PREFS_ID and event.item==ROSTER_ROW then
+			if state.page=="spawn" and roster_ready(state) and state.prefs_controls and state.prefs_controls[ROSTER_ROW] and not state.snapshot.migration then
+				if event.ev=="change" then select_start(state,event.value)
+				elseif event.ev=="activate" then
+					state.focus=ROSTER_ROW;state.editing={row=ROSTER_ROW,option=state.roster_selected}
+				end
+			end
+			return
 		end
 		if event.ev=="action" and event.id=="main" and event.act=="spawn.migration-result" then migration_result(state,event,cx);return end
 		if event.ev=="action" and event.id=="main" and event.act=="managed-migration-consent" then migration_consent(state,event,cx);return end
@@ -2001,7 +2043,7 @@ local definition={
 			if not entry then state.notice=why;return end
 			if state.native_window~=nil and state.native_window~=entry.native_window then state.notice="This SPAWN pane belongs to another native window; no page was rebound";return end
 			clear_settings_review(state,false)
-			if state.binding then state.page=entry.page;state.editing=nil;state.focus=nil;open(state,cx)
+			if state.binding then clear_start_selection(state);state.page=entry.page;state.editing=nil;state.focus=nil;state.query=nil;state.search_cursor=nil;open(state,cx)
 			else request_page_context(state,entry) end
 			return
 		end
@@ -2157,6 +2199,7 @@ local definition={
 			if state.managed_batch and state.managed_batch.status~="completed" and state.managed_batch.status~="failed" and (incoming.item=="managed-existing" or incoming.item=="managed-native") then state.notice="Wait for setup before choosing another agent.";return end
 		end
 		if event.ev=="change" then
+			if state.editing and type(state.editing.draft)~="string" and state.editing.row==incoming.item then state.editing=nil end
 			if incoming.item=="agents-filter-provider" then state.provider_filter=text(incoming.value);state.editing=nil
 			elseif incoming.item=="setup-device-mode" then
 				if state.setup_topology and (incoming.value=="single" or incoming.value=="multi") then
@@ -2210,7 +2253,10 @@ local definition={
 					elseif record and type(record[field])~="boolean" then editable=true end
 				end
 			end
-			if editable then state.focus=item;state.editing={row=item,draft="",cursor=0,revision=revision} end
+			local row=state.prefs_controls and state.prefs_controls[item]
+			if row and row.control.k=="choice" then
+				state.focus=item;state.editing={row=item,option=row.control.value}
+			elseif editable then state.focus=item;state.editing={row=item,draft="",cursor=0,revision=revision} end
 		elseif event.ev=="action" then
 			if event.act=="settings-review-cancel" then clear_settings_review(state,true);return end
 			if event.act=="advanced-open" or event.act=="advanced-close" then
@@ -2231,7 +2277,8 @@ local definition={
 				clear_settings_review(state,false)
 				if state.page_only and not state.binding then if state.page_entry then request_page_context(state,state.page_entry) end;return end
 				state.page=event.value;state.focus=nil;state.editing=nil;state.armed=nil
-				state.roster_detail=nil;state.start_ticket=nil
+				state.query=nil;state.search_cursor=nil
+				clear_start_selection(state)
 				open(state,cx);return
 			end
 			if event.act=="refresh" then
@@ -2701,27 +2748,70 @@ local definition={
 			return true
 		end
 		local editing=state.editing
-		if type(editing)~="table" then
-			if key.ctrl or key.alt or key.meta or key.shift then return false end
-			if state.page~="spawn" or not roster_ready(state) then return false end
-			if key.name=="escape" and state.roster_detail then
-				state.roster_detail=nil;state.start_ticket=nil;return true
-			elseif key.name=="s" and state.roster_detail and state.start_ticket then
-				start_selection(state,cx,state.start_ticket.token);return true
-			elseif key.name=="enter" and not state.roster_detail and state.roster_selected then
-				select_start(state,state.roster_selected,true);return true
-			elseif not state.roster_detail and (key.name=="up" or key.name=="down") then
-				local rows=roster_rows(state)
-				if #rows==0 then return false end
-				local index=0
-				for i,row in ipairs(rows) do if row.id==state.roster_selected then index=i;break end end
-				local next_index=if key.name=="up" then math.max(1,index-1) else math.min(#rows,index+1)
-				select_start(state,rows[next_index].id,false);return true
-			end
-			return false
+		local is_text=editing and type(editing.draft)=="string"
+		local unmodified=not (key.ctrl or key.alt or key.meta)
+		if key.name=="tab" and unmodified then
+			local order=state.prefs_focus_order or {}
+			if #order==0 then return false end
+			state.search_cursor=nil
+			local index=table.find(order,state.focus)
+			local next_index=if index then (index-1+(if key.shift then -1 else 1))%#order+1 elseif key.shift then #order else 1
+			state.editing=nil
+			state.focus=order[next_index]
+			return true
 		end
-		if key.name=="escape" then state.editing=nil;state.focus=nil;return true end
-		if type(editing.draft)~="string" then return false end
+		if key.name=="escape" and unmodified and not key.shift then
+			if editing then
+				state.editing=nil
+				if is_text then state.focus=nil end
+				return true
+			end
+			if search_key(state,key) then return true end
+			if state.page=="spawn" and state.roster_selected then clear_start_selection(state);state.focus=ROSTER_ROW;return true end
+		end
+		if not is_text then
+			if not editing and not state.settings_review and state.search_cursor~=nil and search_key(state,key) then return true end
+			if not unmodified or key.shift then return not editing and not state.settings_review and search_key(state,key) end
+			local row=(state.prefs_controls or {})[if editing then editing.row else state.focus]
+			local control=row and row.control
+			local activate=key.name=="enter" or key.name=="space" or key.text==" "
+			if editing and control and control.k=="choice" then
+				local options=control.options
+				local index=0
+				local current=state.prefs_keys["choice:"..(editing.option or "")] or editing.option
+				for at,option in ipairs(options) do if option.value==current then index=at;break end end
+				if key.name=="up" or key.name=="down" then
+					local next_index=if key.name=="up" then math.max(1,index-1) else math.min(#options,index+1)
+					if not options[next_index] then return false end
+					editing.option=options[next_index].value
+					return true
+				elseif activate then
+					if options[index] then definition.event(state,{ev="change",id=PREFS_ID,item=row.item,value=options[index].value},cx) end
+					return true
+				end
+				return false
+			end
+			if not editing and (key.name=="left" or key.name=="right") then
+				for at,page in ipairs(PAGES) do
+					if page.id==state.page then
+						local next_page=PAGES[at+(if key.name=="left" then -1 else 1)]
+						if not next_page then return false end
+						definition.event(state,{ev="action",id=PREFS_ID,act="page",value=next_page.id},cx)
+						return true
+					end
+				end
+			elseif activate and control then
+				if control.k=="action" then
+					definition.event(state,{ev="action",id=PREFS_ID,act=control.act,value=row.item},cx)
+				elseif control.k=="switch" then
+					definition.event(state,{ev="change",id=PREFS_ID,item=row.item,value=not control.on},cx)
+				else
+					definition.event(state,{ev="activate",id=PREFS_ID,item=row.item},cx)
+				end
+				return true
+			end
+			return not editing and not state.settings_review and search_key(state,key)
+		end
 		if key.name=="enter" then
 			if not editing.changed then state.editing=nil;state.focus=nil;return true end
 			if editing.row=="agents-filter-label" then state.label_filter=editing.draft

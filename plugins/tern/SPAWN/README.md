@@ -50,16 +50,16 @@ A linked development checkout (`tern plugin link`) is never updated by the plugi
 
 ## Use
 
-Open **SPAWN** from its status-bar segment (sparkle icon) or the command palette. There is no Files-pane button. The first time, SPAWN offers once to add the **Plugin segments** widget to the status bar if it is not placed. Either way it opens a real pane beside the active pane, not a floating menu. An unconfigured installation opens **Setup**; a configured one opens **Start an agent**. Opening either page starts nothing.
+Open **SPAWN** from its status-bar segment (sparkle icon) or the command palette. There is no Files-pane button. The first time, SPAWN offers once to add the **Plugin segments** widget to the status bar if it is not placed. Either way it opens a real pane beside the active pane, not a floating menu. An unconfigured installation opens **Setup**; a configured one opens **Spawn Agent**. Opening either page starts nothing. The sidebar lists **Spawn Agent**, **Agent Settings**, **ORCH+ Prep**, **Setup** and **Launch Status**, in that order.
 
 1. **Set up agents.** On **Setup**, the **Guided setup** heading already shows its device choices (**Single device** by default, or **Multi device**) and **Find execution machine(s)**, which stays grey and disabled until you choose Multi device. One **Start Guided setup — may use model credits** action follows. Or use **Add agent on current machine** for manual entry. The description identifies the execution host. The desktop and an attached remote host are different machines.
    Guided setup uses the working folder reported by that execution host. A desktop can display remote paths in its own format; SPAWN does not use that display path to launch the helper. If the host folder changes before startup, setup stops without starting a helper.
 2. **Approve once, in the helper.** Check the executable, arguments, account routing, folder and permission choices in the helper's own approval. After you submit it, SPAWN saves, prepares and verifies the roster automatically and shows progress, specific failures and the final result in its own pane. There is no review popup and no second click.
-3. **Start an agent.** Choose one eligible saved account. Each agent row shows Tern's own icon for its provider (a generic mark for an unknown one), its launch command underneath and a **Spawn** button. Disabled or review-required records show why they cannot start. This one page is SPAWN's own layout (a bold title, one bordered card per agent, Options cards) beside the same page navigation, because Tern's settings rows have no icon slot; every other page keeps the settings layout. Each click creates a separate session; it does not reuse an unrelated running pane.
-4. **Watch current agents.** **Current agents** shows current observations and lets you open the corresponding sessions. Failed/exited history, raw identifiers and request repair are under **Advanced**. Missing evidence means unknown, not stopped.
+3. **Start an agent.** In **Spawn Agent**, choose a saved account and check its status. Select **Spawn Agent** to start a new conversation for that account. Disabled or review-required accounts show why they cannot start.
+4. **Watch launches.** **Launch Status** tracks launches through SPAWN in this Tern session and summarizes other visible Tern sessions. **Advanced** shows failed and exited history, diagnostics and request recovery. Use the separate **SPAWN: Running agents** command to open a matching conversation when it is available in your window.
 5. **Finished launches clear themselves.** SPAWN observes its panes and moves definitively ended launches to history. This updates SPAWN's own records; it does not stop an agent or close its pane to make the status look successful.
 
-If an interrupted window request has a saved refusal, nothing ran: SPAWN acknowledges it with an info toast and continues with your next request. Other interrupted outcomes require **Running agents → Advanced → Transport review**. Inspect the retained outcome before acknowledging it; acknowledgement does not prove success, cancel an admitted job or authorize replay.
+If an interrupted window request has a saved refusal, nothing ran: SPAWN acknowledges it with an info toast and continues with your next request. Other interrupted outcomes require **Launch Status → Advanced → Transport review**. Inspect the retained outcome before acknowledging it; acknowledgement does not prove success, cancel an admitted job or authorize replay.
 
 ### Guided setup and review
 
@@ -83,7 +83,7 @@ Guided roster setup, managed setup and optional provider-backed readiness are se
 
 ### Prepare an agent for ORCH+
 
-Open **SPAWN → Setup → Prepare agents for ORCH+**. It works with an empty roster and needs no existing OMP setup agent. ORCH+'s setup link opens or focuses this same SPAWN page; SPAWN remains the roster and provisioning owner. The optional readiness link returns to ORCH+. Missing ORCH+ or a closed/stale source is a visible refusal, not permission to create another controller.
+Open **SPAWN → ORCH+ Prep**. Setup also offers **Prepare agents for ORCH+**. It works with an empty roster and needs no existing OMP setup agent. ORCH+'s setup link opens or focuses this same SPAWN page; SPAWN remains the roster and provisioning owner. The optional readiness link returns to ORCH+. Missing ORCH+ or a closed/stale source is a visible refusal, not permission to create another controller.
 
 An enabled ordinary roster record is not necessarily a managed worker. Managed setup prepares the fresh launch/input contract, repository working folder and reviewed mailbox helpers required by ORCH+. Merely loading a catalog does not create resources or establish provider readiness. ORCH+ owns its compact agent picker and loads the available catalog automatically; SPAWN owns the saved configurations and setup, not orchestration projects or conversations.
 
@@ -201,7 +201,7 @@ The host-owned launch state has a 120,000-byte ceiling (about 1.6 KB per launch)
 - Config forgets a settled, unchanged session only after two complete inspections of every native window agree it is absent. Another live window's empty or finished history is retained. Missing, partial, changing or unqualified client views hold cleanup; active launches and managed obligations always keep their sessions. Scopes created or changed during inspection are never added to its deletion set.
 - Each session keeps only its 26 most recent finished launches. Running launches are never trimmed.
 
-**Clear history** under **Advanced** on the Running agents page removes finished entries by hand.
+**Clear history** under **Advanced** on the Launch Status page removes finished entries by hand.
 
 ## Security
 
@@ -262,9 +262,9 @@ Mailbox helper regressions run outside Tern: `python3 tests/mailbox_posix.py` on
 ## Files
 
 - `plugin.toml`: package, Config block and `spawn.dispatch` block declaration
-- `provider_icons.luau`: the one provider-to-icon map, used by the window (tab icons) and the host (Start an agent rows)
+- `provider_icons.luau`: the provider icon and safe account label rules
 - `window.luau`: menus, status-bar launcher, request transport, pane allocation, outcome display, tab names, colours and icons
-- `host.luau`: Config, setup and Running agents block on the execution host
+- `host.luau`: the shared SPAWN preferences block on the execution host
 - `authority.luau`: saved configuration, reservations and request handling (the only writer of SPAWN's state)
 - `host_executor.luau`: tickets, shell detection, command rendering and submission, outcome observation
 - `launch_state.luau`: launch phases, automatic settlement and history trimming
