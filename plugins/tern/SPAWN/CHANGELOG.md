@@ -2,7 +2,7 @@
 
 ## 0.7.7
 
-- **The Windows helper checks ids like the other helpers.** It accepted an id or digest with a trailing line break, and a digest in upper case, which Linux, macOS and the codec refuse. A malformed reply id or digest is now refused as `invalid_schema`; a startup handle or owner with a trailing line break is refused as `binding_mismatch`. A missing header field is reported as a schema fault before the binding is compared (SKILLS-309).
+- **The Windows helper checks ids like the other helpers.** It accepted ids with a trailing line break and an assignment digest in upper case, which Linux, macOS and the codec refuse. A malformed `action_id` or assignment digest is now refused as `invalid_schema`, after the binding checks; a startup handle or owner with a trailing line break is refused as `binding_mismatch`. A missing header field is reported as a schema fault before the binding is compared (SKILLS-309).
 
 ## 0.7.5
 
