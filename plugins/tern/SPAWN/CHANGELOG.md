@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.7
+
+- **The Windows helper checks ids like the other helpers.** It accepted ids and digests with a trailing line break or the wrong case, which Linux, macOS and the codec refuse. It now refuses them as `invalid_schema`, and a missing header field is a schema fault before any binding check (SKILLS-309).
+
 ## 0.7.5
 
 - **A reply missing a header field is refused the same way on Windows.** The Windows helper answered `binding_mismatch` for a reply with a missing or extra header field, where Linux and macOS answer `invalid_schema`. It now checks the fields first, and only present values that disagree with this generation are a binding mismatch (SKILLS-216).
