@@ -142,6 +142,17 @@ end
 local function redraw(state: State, cx: BlockCx)
     if live(state) then pcall(function() cx:render() end) end
 end
+local function chooseCheckpoint(state: State, cx: BlockCx, value: string): boolean
+    local plan = state.plan
+    if not plan or state.plan_id ~= plan.plan_id or state.picker or cx.pane ~= state.panel or not live(state) then return false end
+    local planId, checkpointId = value:match("^([^:]+):([^:]+)$")
+    if planId ~= plan.plan_id or not checkpointId or not hasCheckpoint(plan, checkpointId) then return false end
+    state.checkpoint = { plan_id = plan.plan_id, checkpoint_id = checkpointId }
+    return true
+end
+local function canBrowse(state: State): boolean
+    return state.source == nil and state.selection == nil and state.error ~= nil
+end
 local function offerPlans(state: State, cx: BlockCx)
     if state.picker then return end
     local revision = (state.picker_revision or 0) + 1
@@ -189,9 +200,10 @@ local function refresh(state: State, cx: BlockCx)
         if not live(state) then return end
         state.reading = false
         if discovering and not state.discover_pid then refresh(state, cx); return end
-        if result == nil then
+        if result == nil or result.timed_out then
             state.plan = nil; publish(state, nil)
-            state.error = problem or "Could not start the read-only source reader. Tern 0.9.8+ and Python 3 are required."
+            state.error = if result then "The plan read timed out." else
+                problem or "Could not start the read-only source reader. Tern 0.9.8+ and Python 3 are required."
             state.failures = (state.failures or 0) + 1
             redraw(state, cx)
             later(state, selection.retryDelay(state, polling.delay(state.source ~= nil and state.source.ssh ~= nil, state.failures), tern.now()), function() refresh(state, cx) end)
@@ -210,7 +222,6 @@ local function refresh(state: State, cx: BlockCx)
                 publish(state, nil)
                 -- Persist the waiting view (selection.saveState) so a plugin reload resumes it.
                 if not state.waitSaved then state.waitSaved = pcall(function() cx:save() end) end
-                offerPlans(state, cx)
                 redraw(state, cx)
                 later(state, delay :: number, function() refresh(state, cx) end)
                 return
@@ -219,13 +230,15 @@ local function refresh(state: State, cx: BlockCx)
                 -- No window asked recently: keep the binding and the open view, say so, and poll slowly (the same
                 -- discovery step) so a later plan is found, a closed pane is dropped and an ended process ends the view.
                 publish(state, nil)
-                offerPlans(state, cx)
                 redraw(state, cx)
                 later(state, delay :: number, function() refresh(state, cx) end)
                 return
             end
             if outcome.action == "none" then
-                offerPlans(state, cx)
+                state.error = selection.WAITING
+                publish(state, nil)
+                redraw(state, cx)
+                later(state, selection.WAIT_MS, function() refresh(state, cx) end)
                 return
             end
             if outcome.action == "active" then
@@ -244,7 +257,6 @@ local function refresh(state: State, cx: BlockCx)
                 pcall(function() cx:toast("error", view.readError(message)) end)
                 cx:exit(1); return
             end
-            offerPlans(state, cx)
             state.terminal = false
             state.failures = (state.failures or 0) + 1
             redraw(state, cx)
@@ -254,7 +266,7 @@ local function refresh(state: State, cx: BlockCx)
         state.terminal = decoded and type(envelope) == "table" and envelope.terminal == true
         local plan = if decoded and type(envelope) == "table" then envelope.plan else nil
         local invalid = if type(plan) == "table" then view.validate(plan) else nil
-        if result.status ~= 0 or not decoded or envelope.ok ~= true or type(plan) ~= "table" then
+        if result.status ~= 0 or not decoded or type(envelope) ~= "table" or envelope.ok ~= true or type(plan) ~= "table" then
             state.plan = nil; publish(state, nil)
             state.error = if decoded and type(envelope) == "table" and type(envelope.error) == "string" then envelope.error else "Could not read the selected source. Check its location, access and Python 3."
         elseif invalid ~= nil then
@@ -332,7 +344,8 @@ tern.block.define("list", {
         local checkpoint = state.checkpoint
         local selectedCheckpoint = if state.plan and checkpoint and checkpoint.plan_id == state.plan.plan_id then checkpoint.checkpoint_id else nil
         local cols = if cx then cx.cols else nil
-        return view.draw(tern.ui, state.plan, source, state.error, state.updated, sync, selectedCheckpoint, type(cols) == "number" and cols >= 112)
+        return view.draw(tern.ui, state.plan, source, state.error, state.updated, sync, selectedCheckpoint,
+            type(cols) == "number" and cols >= 112, canBrowse(state))
     end,
     title = function(state: State): string
         return view.displayTitle(state.plan, state.source and state.source.path)
@@ -340,19 +353,29 @@ tern.block.define("list", {
     save = function(state: State): any
         return selection.saveState(state)
     end,
+    key = function(state: State, key: Key, cx: BlockCx): boolean
+        if key.ctrl or key.alt or key.meta or key.shift or (key.name ~= "up" and key.name ~= "down") then return false end
+        local plan = state.plan
+        if not plan or #plan.checkpoints < 2 then return false end
+        local choice = state.checkpoint
+        local position = view.checkpointIndex(plan, if choice and choice.plan_id == plan.plan_id then choice.checkpoint_id else nil)
+        local nextPosition = position + (if key.name == "up" then -1 else 1)
+        local checkpoint = plan.checkpoints[nextPosition]
+        if not checkpoint then return false end
+        return chooseCheckpoint(state, cx, plan.plan_id .. ":" .. checkpoint.id)
+    end,
     event = function(state: State, event: UiEvent, cx: BlockCx)
         local literalCheckpoint = if event.ev == "action" and event.value == nil and type(event.act) == "string"
             then event.act:match("^todo%-checkpoint=(.*)$") else nil
         if event.ev == "action" and (event.act == "todo-checkpoint" or literalCheckpoint) then
-            local plan = state.plan
             local value = literalCheckpoint or event.value
-            if not plan or state.plan_id ~= plan.plan_id or state.picker or state.finished or instances[state.panel] ~= state
-                or cx.pane ~= state.panel or type(value) ~= "string" then return end
-            local planId, checkpointId = value:match("^([^:]+):([^:]+)$")
-            if planId == plan.plan_id and checkpointId and hasCheckpoint(plan, checkpointId) then
-                state.checkpoint = { plan_id = plan.plan_id, checkpoint_id = checkpointId }
+            if type(value) == "string" and chooseCheckpoint(state, cx, value) then
                 pcall(function() cx:render() end)
             end
+            return
+        end
+        if event.ev == "action" and event.act == "browse-plans" and canBrowse(state) and live(state) then
+            offerPlans(state, cx)
             return
         end
         local catalog = state.picker
@@ -387,7 +410,11 @@ tern.block.define("list", {
             return
         end
         if selection.wakeEvent(event) then
-            if live(state) and selection.wake(state) then later(state, 1, function() refresh(state, cx) end) end
+            if live(state) and (selection.wake(state) or (state.source ~= nil and state.source.publication ~= nil and state.terminal)) then
+                -- A deliberate reattach can retry the exact source after a clear.
+                -- The reader still refuses a different process, path or plan id.
+                later(state, 1, function() refresh(state, cx) end)
+            end
             return
         end
         local selected = state.selection

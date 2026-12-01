@@ -8,7 +8,6 @@ local view = {}
 local STATES = { pending = true, active = true, blocked = true, done = true }
 local STATE_LABELS = { pending = "Pending", active = "Active", blocked = "Blocked", done = "Done" }
 local KINDS = { file = "File", step = "Step", validation = "Check" }
-local CHECKPOINT_BUTTON_MIN = { h = "2lines" }
 local MAX_CHECKPOINTS, MAX_TASKS, MAX_ITEMS, MAX_ENTITIES = 30, 20, 30, 500
 local PLAN_ID = "^plan%-%x%x%x%x%x%x%x%x%x%x%x%x$"
 local ENTITY_ID = "^[a-z][a-z0-9_%-]*$"
@@ -206,48 +205,62 @@ local READ_ERRORS = {
     { "this session published a different plan", "A different plan is published. Attach the intended plan." },
     { "This file now belongs to a different plan.", "The source has a different plan. Attach the intended plan." },
     { "the published file now belongs to a different plan", "The source has a different plan. Attach the intended plan." },
+    { "SSH plan read timed out.", "The SSH plan read timed out." },
+    { "The plan read timed out.", "The plan read timed out." },
+    { "PLAN checkpoint block exceeds", "The checkpoint block exceeds 1 MiB." },
+    { "PLAN needs one explicit TERN-SESSION checkpoint block", "The plan needs one explicit checkpoint block." },
     { "Source returned an invalid checkpoint report", "The source returned an invalid checkpoint report." },
     { "Could not start the read-only source reader", "Could not start the source reader. Check Python 3 and Tern." },
 }
 
 function view.readError(errorText: string): string
+    local remotePrefix = "Remote PLAN: "
+    if errorText:sub(1, #remotePrefix) == remotePrefix then errorText = errorText:sub(#remotePrefix + 1) end
     for _, message in READ_ERRORS do
         if errorText:sub(1, #message[1]) == message[1] then return message[2] end
     end
     return "Check the plan source and your access."
 end
 
-local function checkpointDetail(ui, plan, labels, selected, sourcePath, wide)
-    local buttons, checkpoint = {}, nil
-    local canSelect = #plan.checkpoints > 1 and type(plan.plan_id) == "string" and plan.plan_id:match(PLAN_ID) ~= nil
-    for index, candidate in ipairs(plan.checkpoints) do
-        if candidate.id == selected then checkpoint = candidate end
-        if canSelect and #candidate.id <= 40 and candidate.id:match(ENTITY_ID) then
-            local label = labels[candidate.id]
-            local boundary = utf8.offset(label, 25)
-            local caption = if boundary then label:sub(1, boundary - 1) .. "…" else label
-            table.insert(buttons, ui.button(tostring(index) .. ". " .. caption, {
-                key = "detail-" .. candidate.id, title = label, min = CHECKPOINT_BUTTON_MIN,
-                variant = "quiet", on = candidate.id == selected,
-                actions = { click = "todo-checkpoint=" .. plan.plan_id .. ":" .. candidate.id },
-            }))
+-- Return the pane's surviving choice, the checkpoint containing the current
+-- entity, or the first checkpoint. Keyboard and draw use the same order.
+function view.checkpointIndex(plan: any, selected: string?): number
+    local current = plan.current
+    local default = 1
+    for index, checkpoint in plan.checkpoints do
+        if checkpoint.id == selected then return index end
+        if checkpoint.id == current then default = index end
+        for _, task in checkpoint.tasks or {} do
+            if task.id == current then default = index end
+            for _, item in task.items or {} do
+                if item.id == current then default = index end
+            end
         end
     end
-    local facts = {{ k = "Status", v = STATE_LABELS[checkpoint.state] }}
-    local tasks = checkpoint.tasks or {}
-    if #tasks > 0 then
-        local done = 0
-        for _, task in ipairs(tasks) do if task.state == "done" then done += 1 end end
-        table.insert(facts, { k = "Tasks", v = tostring(done) .. "/" .. tostring(#tasks) .. " done" })
-    end
-    local details = { ui.node("kv", { key = "checkpoint-facts", items = facts }) }
+    return default
+end
+
+local function checkpointDetail(ui, plan, checkpoint, sourcePath, wide)
+    local details, items = {}, {}
     if checkpoint.reason then
         table.insert(details, ui.text(safeReason(checkpoint.reason, sourcePath)))
     end
-    if #buttons > 0 then
-        table.insert(details, ui.node("row", { key = "checkpoint-picker", gap = "xs", wrap = true }, buttons))
+    for _, task in checkpoint.tasks or {} do
+        table.insert(items, row(plan, { id = task.id, depth = 2, state = task.state, reason = task.reason },
+            safeText(task.text, "Task", sourcePath), sourcePath))
+        for _, item in task.items or {} do
+            table.insert(items, row(plan, {
+                id = item.id, depth = 3, kind = item.kind, state = item.state, reason = item.reason, path = item.path,
+            }, safeText(item.text, "Description withheld", sourcePath), sourcePath))
+        end
     end
-    return ui.card(labels[selected], details, { key = "checkpoint-detail", basis = if wide then 0.35 else nil })
+    if #items > 0 then
+        table.insert(details, ui.node("checklist", {
+            key = "checkpoint-children", mode = "full", phases = { { id = checkpoint.id, items = items } },
+        }))
+    end
+    if #details == 0 then return nil end
+    return ui.card("Details", details, { key = "checkpoint-detail", basis = if wide then 0.5 else nil })
 end
 
 -- The one hidden, keyed node the window reads through the pane surface (lib/plan_publish says what it holds).
@@ -263,23 +276,27 @@ end
 
 -- `sync` is the optional text of the hidden plan-sync node, drawn in every state.
 -- An explicit checkpoint id takes precedence over the checkpoint containing the current item.
-function view.draw(ui, plan, source, errorText, updated, sync, selectedCheckpointId, wide)
+function view.draw(ui, plan, source, errorText, updated, sync, selectedCheckpointId, wide, canChoosePlan)
     local function main(children, dock)
         if sync then table.insert(children, view.syncNode(ui, sync)) end
         return { main = ui.col(children), dock = dock }
     end
     if errorText then
+        local fallback = if canChoosePlan then ui.el("button", {
+            key = "browse-plans", text = "Browse plans", actions = { click = "browse-plans" },
+        }) else nil
         if errorText:match("^No plan is published for this session yet%.") then
-            return main({ ui.node("progress", { key = "checkpoints", label = "Waiting for a plan…" }) })
+            return main({ ui.node("progress", { key = "checkpoints", label = "Waiting for a plan…" }), fallback })
         end
         if errorText:match("^Waiting for a plan is paused") then
-            return main({ ui.text("Waiting for a plan is paused.") })
+            return main({ ui.text("Waiting for a plan is paused."), fallback })
         end
         return main({
             ui.node("checklist", {
                 key = "checkpoints", mode = "full",
-                phases = {{ id = "error", items = {{ id = "error", text = "Couldn’t load plans", status = "blocked", note = view.readError(errorText) }} }},
+                phases = {{ id = "error", items = {{ id = "error", text = "Couldn’t load plan", status = "blocked", note = view.readError(errorText) }} }},
             }),
+            fallback,
         })
     end
     if not plan then
@@ -289,49 +306,39 @@ function view.draw(ui, plan, source, errorText, updated, sync, selectedCheckpoin
         })
     end
     local sourceLabel, sourcePath = sourceDisplay(source)
-    local detailed = false
+    local currentIndex = view.checkpointIndex(plan, nil)
+    local selected = plan.checkpoints[if selectedCheckpointId then view.checkpointIndex(plan, selectedCheckpointId) else currentIndex]
+    local selectors = {}
     for _, checkpoint in plan.checkpoints do
-        if checkpoint.tasks and #checkpoint.tasks > 0 then detailed = true; break end
-    end
-    local phase = { id = "checkpoints", items = {} }
-    local phases = if detailed then {} else { phase }
-    local checkpointLabels = {}
-    local checkpointId, currentCheckpointId = nil, nil
-    for _, entity in view.entities(plan) do
-        local fallback = if entity.depth == 1 then "Checkpoint" elseif entity.depth == 2 then "Task" else "Description withheld"
-        local label = safeText(entity.text, fallback, sourcePath)
-        if entity.depth == 1 then
-            checkpointId = entity.id
-            checkpointLabels[checkpointId] = label
-            if detailed then
-                phase = { id = entity.id, title = label, items = {} }
-                table.insert(phases, phase)
-            end
-        end
-        if plan.current == entity.id then currentCheckpointId = checkpointId end
-        table.insert(phase.items, row(plan, entity, label, sourcePath))
+        local label = safeText(checkpoint.text, "Checkpoint", sourcePath)
+        local current = if plan.current == checkpoint.id then "Current · " else ""
+        local active = selected.id == checkpoint.id
+        -- The native button chip is measured at its full label width. A
+        -- button-role action row gives the text the pane's wrapping width.
+        table.insert(selectors, ui.el("div", {
+            key = "checkpoint-" .. checkpoint.id, class = "todo-checkpoint", min = { h = "2lines" },
+            attrs = { role = "button", tabindex = "0", ["aria-pressed"] = if active then "true" else "false" },
+            actions = { click = "todo-checkpoint=" .. plan.plan_id .. ":" .. checkpoint.id },
+        }, { ui.text({
+            ui.span(current .. label, if active then "strong" else nil),
+            ui.span(" · " .. STATE_LABELS[checkpoint.state], "muted"),
+        }) }))
     end
     local sourceInfo = { ui.text({ ui.span("Source · " .. sourceLabel, "muted") }) }
     if type(updated) == "string" and updated:match("^%d%d%d%d%-%d%d%-%d%d %d%d:%d%d:%d%d UTC$") then
         table.insert(sourceInfo, ui.text({ ui.span("Last read " .. updated, "muted") }))
     end
-    local overview = { ui.span(progress(plan), "muted") }
-    if currentCheckpointId then table.insert(overview, ui.span(" · Phase " .. checkpointLabels[currentCheckpointId], "muted")) end
-    local selected = if checkpointLabels[selectedCheckpointId] then selectedCheckpointId else currentCheckpointId or plan.checkpoints[1].id
     local children = {
         ui.text({ ui.span(view.displayTitle(plan, sourcePath), "title") }),
-        ui.text(overview),
+        ui.text({ ui.span(progress(plan), "muted") }),
     }
-    local checklist = ui.node("checklist", {
-        key = "checkpoints", mode = "full", phases = phases, basis = if wide then 0.65 else nil,
-    })
-    local detail = checkpointDetail(ui, plan, checkpointLabels, selected, sourcePath, wide)
-    if wide then
-        table.insert(children, ui.node("row", { key = "plan-body", gap = "sm", align = "start" }, { checklist, detail }))
+    local detail = checkpointDetail(ui, plan, selected, sourcePath, wide)
+    local checkpoints = ui.node("col", { key = "checkpoints", basis = if wide and detail then 0.5 else nil }, selectors)
+    if wide and detail then
+        table.insert(children, ui.node("row", { key = "plan-body", gap = "sm", align = "start" }, { checkpoints, detail }))
     else
-        -- Full-width checklist phases can wrap. Let the main column measure them before it places the detail.
-        table.insert(children, checklist)
-        table.insert(children, detail)
+        table.insert(children, checkpoints)
+        if detail then table.insert(children, detail) end
     end
     return main(children, ui.col(sourceInfo))
 end

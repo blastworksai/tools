@@ -41,6 +41,20 @@ def native_button(tree, title):
     return None
 
 
+LONG_CHECKPOINT = "Final garden inspection before the seasonal open day " * 3 + "and write the results"
+
+
+def published_plan(state='pending'):
+    value = plan(state=state)
+    value['schema'] = 2
+    value['checkpoints'][0]['tasks'] = [{'id': 'seed', 'text': 'Find seeds', 'state': 'done'}]
+    value['checkpoints'].append({
+        'id': 'inspect', 'text': LONG_CHECKPOINT, 'state': 'blocked', 'reason': 'Wait for rain',
+        'tasks': [{'id': 'plant', 'text': 'Check seedlings', 'state': 'blocked', 'reason': 'Waiting for water'}],
+    })
+    return value
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--evidence', required=True, type=Path)
@@ -57,18 +71,23 @@ def main():
         shutil.copytree(ROOT, base/'plugin', ignore=shutil.ignore_patterns('.git', '__pycache__', '*.local'))
         manifest=base/'plugin/plugin.toml'
         manifest.write_text(manifest.read_text().replace('id = "todo"','id = "todo-test"'))
-        local = base/'Local plan.md'
         remote = base/'SSH plan.md'
         glitch = base/'glitch'
         plans = write_glitch_fixture(glitch)
+        local = plans/'Local plan.md'
+        companion = glitch/'_local/tern-todo/bin'
+        companion.mkdir(parents=True)
+        for name in ('todo.py', 'publication.py', 'process_identity.py'):
+            shutil.copyfile(ROOT/'bin'/name, companion/name)
         manual_a = plans/'First selected plan.md'
         manual_b = plans/'Second selected plan.md'
         write_plan(manual_a, {**plan('plan-111111111111'), 'title': 'First selected plan'})
         write_plan(manual_b, {**plan('plan-222222222222'), 'title': 'Second selected plan'})
-        write_plan(local, plan())
+        write_plan(local, published_plan(), large=True)
+        canonical_hash = hashlib.sha256(local.read_bytes()).hexdigest()
         remote_value = plan('plan-abcdef123456')
         remote_value['title'] = 'SSH interactive task'
-        write_plan(remote, remote_value)
+        write_plan(remote, remote_value, large=True)
         path = stack.enter_context(loopback_ssh(base/'ssh'))
         env = dict(os.environ, PATH=str(base/'cli')+os.pathsep+path, TERN_CONFIG_DIR=str(config),
                    TERN_DAEMON_SOCKET=str(base/'daemon.sock'), TODO_PUBLICATION_ROOT=str(base/'publications'), STENCIL_GPU='cpu',
@@ -111,10 +130,18 @@ tern.timer(100, captureFixtureState)
                 raise AssertionError(result)
             return result
         def rows():
-            return ctl('tree', '.sf-ck-item').get('nodes', [])
+            return ctl('tree', '.todo-checkpoint').get('nodes', [])
         def has_row(state, text=None):
-            current = rows()
-            return len(current)==1 and ('st-'+state) in current[0]['class'] and (text is None or text in current[0].get('text',''))
+            for row in rows():
+                rendered = json.dumps(row, ensure_ascii=False)
+                if f'· {state.title()}' in rendered and (text is None or text in rendered):
+                    return True
+            return False
+        def click(node):
+            x, y, width, height = node['rect']
+            ctl('click', str(int(x + width / 2)), str(int(y + height / 2)))
+        def text_visible(text):
+            return text in json.dumps(ctl('tree'), ensure_ascii=False)
         def observed(source):
             location=config/'plugin-data/todo-test/fixture-state.json'
             try:return json.loads(location.read_text()).get(str(source),{})
@@ -124,15 +151,16 @@ tern.timer(100, captureFixtureState)
             return value.get('plan',{}).get('checkpoints',[{}])[0].get('state')==state
         def action(name):
             ctl('plugins', 'run', 'plugin.todo-test.'+name)
-        def choose_plan(title):
+        def dismiss_overlays():
             for _ in range(4):
                 tree = json.dumps(ctl('tree'))
                 if 'tn-signin-pill' not in tree and 'Yes, show plugin buttons' not in tree:
                     break
                 ctl('key', 'Escape')
+        def choose_plan(title):
+            dismiss_overlays()
             node = wait_for(lambda:native_button(ctl('tree'), title), f'native button for {title}', 8)
-            x, y, width, height = node['rect']
-            ctl('click', str(int(x + width / 2)), str(int(y + height / 2)))
+            click(node)
         log = open(base/'process.log', 'w+')
         try:
             processes.append(subprocess.Popen([TERN,'daemon','--socket',str(base/'daemon.sock')],env=env,stdout=log,stderr=log,start_new_session=True))
@@ -146,7 +174,7 @@ tern.timer(100, captureFixtureState)
             evidence['luau_view_tests_passed']=library['passed']
             if not args.contracts_only:
                 if args.published:
-                    first=int(command('new','session','interactive-test','--',sys.executable,base/'plugin/tests/publication_fixture.py','--wrapper',base/'plugin/bin/todo.py',local,base/'publication-command.json',base/'publication-ready.json',base/'publications').strip())
+                    first=int(command('new','session','interactive-test','--',sys.executable,base/'plugin/tests/publication_fixture.py','--wrapper',companion/'todo.py',local,base/'publication-command.json',base/'publication-ready.json',base/'publications').strip())
                     wait_for(lambda:(base/'publication-ready.json').exists(),'agent publishes its plan',8)
                 else:
                     first=int(command('new','session','interactive-test','--','/bin/sh').strip())
@@ -161,19 +189,38 @@ tern.timer(100, captureFixtureState)
                 assert metadata['pane']==first and metadata['child']['pid']>0, metadata
                 evidence['native_process_window_metadata']=metadata
                 action('show' if args.published else 'test_local')
-                wait_for(lambda:has_row('pending','Prove the outcome'),'local source checklist')
-                evidence['checks'].append('explicit local checkpoint block renders native pending state')
+                wait_for(lambda:has_row('pending','Prove the outcome'),'local checkpoint action row')
+                assert len(rows()) == 2 and text_visible('Find seeds') and not text_visible('Check seedlings')
+                assert not text_visible('Choose a plan')
+                assert hashlib.sha256(local.read_bytes()).hexdigest() == canonical_hash
+                evidence['checks'].append('ordinary local attach renders the large synthetic canonical plan with no manual selection and no write')
+
+                panel = wait_for(lambda:observed(local).get('panel'), 'local panel')
+                dismiss_overlays()
+                command('focus', panel)
+                wait_for(lambda:has_row('blocked','Final garden inspection'), 'second checkpoint action')
+                short_row, wrapped_row = rows()
+                assert wrapped_row['rect'][3] > short_row['rect'][3], 'long native checkpoint text did not wrap'
+                click(wrapped_row)
+                wait_for(lambda:text_visible('Check seedlings') and text_visible('Waiting for water'), 'pointer selects blocked child detail')
+                assert not text_visible('Find seeds') and len(rows()) == 2
+                command('focus', panel)
+                ctl('resize', '1120', '620')
+                assert text_visible('Check seedlings')
+                ctl('key', 'Up')
+                wait_for(lambda:text_visible('Find seeds') and not text_visible('Check seedlings'), 'keyboard selects first checkpoint')
+                evidence['checks'].append('native pointer and keyboard each select one of two checkpoint rows; child status survives resize')
                 assert not ctl('tree','.ft-plugin[data-plugin="todo-test"]').get('nodes'),'TODO must not register a Files-pane button'
                 action('settings')
                 wait_for(lambda:'Do you use Glitch?' in json.dumps(ctl('tree')),'TODO Settings pane opens in a new pane',8)
                 evidence['checks'].append('TODO: Open Settings opens the settings pane; no Files-pane button exists')
                 command('focus',first)
-                write_plan(local,plan(state='done'))
+                write_plan(local,published_plan(state='done'),large=True)
                 wait_for(lambda:has_row('done'),'automatic source refresh')
                 evidence['checks'].append('canonical edit automatically renders done without an agent hook')
                 command('focus',first)
                 action('show');action('show')
-                assert len(rows())==1,rows()
+                assert len(rows())==2,rows()
                 evidence['checks'].append('repeated show preserves one panel per tab')
                 write_plan(local,plan('plan-999999999999'))
                 wait_for(lambda:'different plan' in observed(local).get('error','') and not observed(local).get('plan'),'identity replacement refusal')
@@ -181,12 +228,15 @@ tern.timer(100, captureFixtureState)
                 command('plugin','reload','todo-test')
                 wait_for(lambda:'different plan' in observed(local).get('error','') and observed(local).get('saved',{}).get('plan_id')=='plan-123456abcdef','restored identity refusal')
                 evidence['checks'].append('plugin restore retains the pinned source/id, never a source-pane number')
-                write_plan(local,plan())
+                write_plan(local,published_plan(),large=True)
+                command('focus',first)
+                action('show')
                 wait_for(lambda:source_state(local,'pending'),'original source restored')
                 local.write_text('# No checkpoint block\n')
                 wait_for(lambda:'checkpoint block' in observed(local).get('error','') and not observed(local).get('plan'),'source failure invalidation')
+                wait_for(lambda:text_visible('The plan needs one explicit checkpoint block.') and not rows(),'native read failure clears old checkpoint actions')
                 evidence['checks'].append('source loss clears old success and reaches the native error view')
-                write_plan(local,plan())
+                write_plan(local,published_plan(),large=True)
                 second=int(command('new','tab','interactive-test','--','/bin/sh').strip())
                 command('focus',second)
                 wait_for(lambda:ctl('state').get('focused',{}).get('id')==second and any(p.get('id')==second for p in ctl('state').get('panes',[])), 'second fixture pane published in the native window')
@@ -194,7 +244,7 @@ tern.timer(100, captureFixtureState)
                 wait_for(lambda:source_state(remote,'pending'),'real SSH source response in native host',12)
                 evidence['checks'].append('real loopback SSH key-authenticated source reaches native host view state')
                 remote_value['checkpoints'][0]['state']='done'
-                write_plan(remote,remote_value)
+                write_plan(remote,remote_value,large=True)
                 wait_for(lambda:source_state(remote,'done'),'SSH canonical edit refresh',20)
                 evidence['checks'].append('SSH source edits automatically refresh native view state')
                 remote.unlink()
@@ -215,15 +265,29 @@ tern.timer(100, captureFixtureState)
                     assert observed(local)['failures']==failures,'ended publication kept polling'
                     os.kill(json.loads((base/'publication-ready.json').read_text())['pid'],0)
                     evidence['checks'].append('clearing the publication removes old success without closing the agent')
+
+                    (base/'publication-command.json').write_text(json.dumps({'command':'publish'}))
+                    wait_for(lambda:json.loads((base/'publication-ready.json').read_text()).get('command')=='publish','same-agent publication rollover')
+                    command('focus',first)
+                    action('show')
+                    wait_for(lambda:source_state(local,'pending'),'same plan after ordinary reattach')
+                    assert observed(local)['panel'] == panel
+                    evidence['checks'].append('the same plan and process publish again and ordinary reattach renews the pinned view')
+                    (base/'publication-command.json').write_text(json.dumps({'command':'clear'}))
+                    wait_for(lambda:observed(local).get('terminal') is True,'second publication clear')
                     old=observed(local)['panel'];command('close',old)
                     command('focus',first)
                     wait_for(lambda:all(p.get('id')!=old for p in ctl('state').get('panes',[])),'old TODO panel closes')
                     action('show')
+                    wait_for(lambda:text_visible('Waiting for a plan…'),'attached pane waits when no publication exists')
+                    assert not text_visible('Choose a plan')
+                    choose_plan('Browse plans')
                     choose_plan('First selected plan')
                     wait_for(lambda:source_state(manual_a, 'pending'), 'first chosen plan renders')
                     third = int(command('new','tab','interactive-test','--','/bin/sh').strip())
                     command('focus',third)
                     action('show')
+                    choose_plan('Browse plans')
                     choose_plan('Second selected plan')
                     wait_for(lambda:source_state(manual_b, 'pending'), 'second chosen plan renders')
                     write_plan(manual_a, {**plan('plan-111111111111', state='done'), 'title': 'First selected plan'})
@@ -248,7 +312,7 @@ tern.timer(100, captureFixtureState)
                     assert status==1 and ended.get('terminal') is True and vacant['state']=='none'
                     evidence['checks'].append('replacement agent in the same unlisted live launcher cannot inherit the ended agent publication')
 
-                evidence['visual_qualification']='Native checklists and picker actions observed; additional source lifecycle checks use host callback state.'
+                evidence['visual_qualification']='Native action rows, child checklist and picker observed; additional lifecycle checks use host callback state.'
             else:
                 evidence['visual_qualification']='Native module/controller contracts only; no window or live agent queried.'
             evidence['runtime']=command('--version').strip()
