@@ -121,9 +121,9 @@ local function render()
 	local known = #model.accounts > 0 or phase == "ready"
 	-- The local companion can mix cached and paired readings without source qualification.
 	-- Details opens on the attached host, which applies its own platform check.
-	local show_quotas = known and setup_module.platform_hold() == nil
-	status_segments, rendered_ids = presentation.segments(display_model(model), if show_quotas then prefs else nil)
-	if not prefs.enabled then
+	local platform_held = setup_module.platform_hold() ~= nil
+	status_segments, rendered_ids = presentation.segments(display_model(model), if known and not platform_held then prefs else nil)
+	if platform_held or not prefs.enabled then
 		-- launcher only
 	elseif phase == "setup_required" then
 		table.insert(status_segments, { text = "USAGE setup required", icon = "gauge", tone = "muted", command = DIAGNOSTICS })
