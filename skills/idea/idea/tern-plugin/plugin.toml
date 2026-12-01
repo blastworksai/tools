@@ -1,0 +1,6 @@
+schema = 1
+id = "idea"
+name = "Idea"
+version = "0.3.3"
+description = "Opens the local idea page above the pane that asked for it."
+window = "window.luau"

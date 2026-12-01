@@ -40,6 +40,12 @@ Each stage writes one evidence file, so you can see where a build stands and a s
 **Any other agent:** the prompts are in [`prompts.md`](prompts.md).
 Paste them one stage at a time, in order, and let the agent finish each stage before the next.
 
+On a host with Glitch, stage 0 offers a second road.
+The section "When Glitch is installed" in [`studio/SKILL.md`](studio/SKILL.md) hands the plan to `/glitch-plan` and the build to `/glitch-execute`.
+It also suggests `/idea` for a new idea, and never starts it.
+The planning brief for it is in [`studio/references/planning-brief.md`](studio/references/planning-brief.md).
+The general road needs no Glitch.
+
 Each stage writes a file into a `studio/` folder at the root of your project, from `studio/00-frame.md` to `studio/09-runtime-models.md`.
 To resume, start the skill again in the same project.
 It reads that folder.
@@ -53,6 +59,7 @@ The file format is in [`studio/references/evidence.md`](studio/references/eviden
 - An agent that can read and write files, run shell commands and use git.
 - A way to start fresh sub-agents or fresh sessions for the lanes. Without it, the skill still works, but you run each lane yourself in a new chat.
 - A project in a git repository.
+- For the Glitch road only: Glitch, with its `/idea`, `/glitch-plan` and `/glitch-execute` skills.
 
 ## The limits
 
