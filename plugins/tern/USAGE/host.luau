@@ -399,7 +399,6 @@ end
 
 local function controls(): Node
 	return ui.node("row", { role = "usage-controls" }, {
-		ui.text(ui.span("USAGE", "strong")),
 		ui.button("Refresh", { min = BUTTON_MIN, busy = refresh.requesting, actions = { click = "refresh" }, title = "Request fresh headless provider reads" }),
 		ui.text(ui.link("Configure", "usage://config")),
 	})
@@ -433,16 +432,13 @@ local function bottom_view(): Node
 			local state = quota_state(window, now_ms)
 			local badge = FRESHNESS[state]
 			local key = row_key(account.id)
-			local text = quota_text(window, state, now_ms)
-			local countdown = if window ~= nil and window.used ~= nil and window.resets_at_ms ~= nil and state ~= "reset_passed"
-				then presentation.countdown(window.resets_at_ms, now_ms, true) else nil
-			if countdown ~= nil then table.insert(text, ui.span(" · " .. countdown, "muted")) end
+			local used = if window ~= nil then window.used else nil
 			table.insert(rows, ui.node("row", { key = key, role = "usage-compact-account", gap = "xs" }, {
 				ui.button(account_label(account, account.account_label, index), {
-					variant = "quiet", size = "sm", min = BUTTON_MIN, icon = presentation.icons[account.provider] or "gauge",
+					variant = "quiet", size = "sm", icon = presentation.icons[account.provider] or "gauge",
 					actions = { click = "open_account=" .. key },
 				}),
-				ui.text(text),
+				ui.text(if used ~= nil then ui.span(percent_text(used), "mono") else ui.span("—", "muted")),
 				ui.badge(badge[1], badge[2]),
 			}))
 		end
@@ -612,8 +608,7 @@ local function rebuild_snapshot()
 	render_all()
 end
 
--- Every accounts/account block shows a countdown (compact rows for their
--- selected window, cards for each window) while any reset is still ahead.
+-- Render ticks advance visible countdowns and keep quota state current across resets.
 local function countdown_needed(): boolean
 	if model == nil then return false end
 	local shown = false

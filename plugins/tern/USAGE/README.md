@@ -2,12 +2,14 @@
 
 USAGE shows how much of each AI subscription you have used, for every account you defined in [SPAWN](../SPAWN/README.md), inside [Tern](https://docs.stencil.so/tern/).
 
+In the Bottom layout, each entry has the account name, quota and state.
+
 ```text
-Codex · Work      ◔ 8% used · Resets in 03d 09:32:55
-Codex · Personal  ◔ 7% used · login expired · 1d 2h old · Resets in 03d 20:33:01
-Claude · Personal ● 100% used · Resets in 01d 02:00:00
-Muse · Main       ◔ 35% used last-known · stale · 2h 10m old · Resets in 01d 23:56:25
-Kimi · Main       ◇ —  usage source could not read this account
+Codex · Work       8%    Fresh
+Codex · Personal   7%    Stale
+Claude · Personal  100%  Fresh
+Muse · Main        35%   Stale
+Kimi · Main        —     Unavailable
 ```
 
 USAGE reads the usage figures through each provider's own CLI or account endpoint, the same figures the CLI's `/usage` view shows. It does this headlessly: it never types into your agent sessions, never starts a model turn and never signs in for you. Percentages always mean **used**.
@@ -147,7 +149,7 @@ USAGE has no Files pane button. Its buttons live in Tern's status bar:
 | Layout | Where | Shows |
 | --- | --- | --- |
 | **Accounts** (default) | A sidebar split to the right of your current pane. | An Account, Quota and State table, or the same facts in compact groups when space is tight. Select an account to see its details and open its floating pop-out. |
-| **Bottom** | A split below your current pane (22% high), as wide as that pane. | Compact rows that wrap onto as many lines as the roster needs. |
+| **Bottom** | A split below your current pane (22% high), as wide as that pane. | Compact entries show each account's name, quota and state. Entries wrap as needed. Select a name to open its floating pop-out. |
 
 The number of rows always follows your SPAWN roster; there is no fixed limit. USAGE panes are ordinary Tern panes: resize them, and scroll when the roster does not fit. The layout choice is stored per Tern installation and survives reloads. A saved Wide choice opens Accounts until you choose a layout. Changing it only replaces USAGE's own pane and never moves or closes your other panes. Account PIPs show only that account and have no Refresh or Configure buttons of their own.
 
@@ -169,25 +171,21 @@ Provider icons appear in every layout.
 
 **Colours.** Current percentages and their ring are coloured on a gradient from green (0% used) to red (100% used), in 10% steps. Last-known, stale and unavailable values stay grey, so an old reading never looks live. A value kept because the provider login failed is shown as a warning instead, because signing in fixes it and waiting does not. The status-bar summary uses Tern's three status tones: green, amber from 70% and red from 90%; a failed login is amber.
 
-**Account rows** show one quota per account: a measured weekly quota when there is one (the account-wide pool before model-specific pools), otherwise the next measured window. In Bottom, the countdown next to it belongs to that same quota:
-
-```text
-8% used · Resets in 03d 09:32:55
-```
-
-`03d` means **3 days left**, not a date. The countdown ticks every second without contacting the provider. When the reset time passes it says **Reset passed**, and the value becomes last-known until the next refresh. When the provider gave no reset time, no countdown is shown; USAGE never makes one up.
+**Account rows** show one quota per account. They use a measured weekly quota when available, with the account-wide pool before model-specific pools. Otherwise, they show the next measured window. After the reset time passes, the value becomes last-known until the next refresh.
 
 **Selected account details and pop-outs** list every window separately, for example 5-hour, weekly and model-specific weekly quotas, each with its own bar, reset date and time zone, countdown and the time it was measured.
+
+The countdown ticks every second without contacting the provider and shows **Reset passed** after the reset time. It appears only when the provider supplies a reset time.
 
 **Current, last-known and unavailable.** The header always accounts for the whole roster, for example `14 accounts · 7 current · 2 last-known · 5 unavailable`:
 
 - **current**: measured by the latest read and still inside its window;
-- **last-known**: an earlier measurement, kept with its original measurement and reset times. The row says why and how old it is:
+- **last-known**: an earlier measurement, kept with its original measurement and reset times. Open the account details for the reason and measurement age:
   - `login expired`, `signed out` or `login refused`: the latest read failed because of the provider login. These rows are shown as warnings, whatever their age. Sign in again with the provider's CLI as the account's OS user.
   - `last-known · stale`: the measurement is more than 15 minutes old, whatever kept it (for example Muse's cached allowance, or a Grok read that failed for another reason).
   - `last-known · Reset passed`: the window has reset since it was measured.
   - `last-known`: a recent read failed for a reason that is not the login.
-- **unavailable**: never measured, or nothing usable to show. The row says why, for example "usage credentials unavailable on source", "signed in with an API key; no subscription quota", "provider login expired; open the provider's CLI once to renew it", "runs on another machine over SSH", or "headless usage reads are off".
+- **unavailable**: never measured, or nothing usable to show. The account details can explain why, for example "usage credentials unavailable on source", "signed in with an API key; no subscription quota", "provider login expired; open the provider's CLI once to renew it", "runs on another machine over SSH", or "headless usage reads are off".
 
 Unknown usage is never shown as 0%. A real 0% is shown as 0%.
 
