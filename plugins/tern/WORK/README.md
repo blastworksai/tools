@@ -20,10 +20,11 @@ This revision does **not** yet claim qualified real-device support on macOS, Win
 
 - Lists every registry entry whose `status` is `active`.
 - Shows each workspace's kind and configured GitHub repository.
-- Selects a row when you click it and remembers the selection locally in Tern KV.
+- Scroll the workspace list and click a row to see its details below the list.
+- With WORK focused, use **Up** and **Down** to move the highlight, or **Home** and **End** to go to the first or last row. Press **Enter** to open its details. WORK remembers the workspace when you open its details.
 - Opens the repository's GitHub URL through Tern's normal link handling.
 - **Refresh** rereads the host configuration and registry without reopening the pane. A read/configuration error is shown separately from a valid registry with no active workspaces.
-- **Setup** configures the ACP or CLI agent on the execution host. **Work On** uses that host-owned configuration, not a desktop client's Coding agents preference.
+- **Setup** configures the ACP or CLI agent on the execution host. **Back to Workspaces** keeps your draft without saving it. **Work On** uses that host-owned configuration, not a desktop client's Coding agents preference.
 - **Work On** starts one configured agent beside the clicking WORK pane and prepares the prompt below. WORK cannot start SPAWN agents, and saved SPAWN agents add nothing to the workspace cards.
 
   ```text

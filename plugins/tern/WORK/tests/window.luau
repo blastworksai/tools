@@ -114,7 +114,7 @@ local function new_window(name: string, panel_tab: number?): any
 		name = name, splits = {}, agents = {}, copies = {}, toasts = {}, runs = {}, focuses = {}, next_pane = 100,
 		exit_created = false, spawn_snapshot = spawn_snapshot(), surface_reads = 0, timers = {},
 		request_carrier = {},
-		handlers = {}, commands = {}, file_buttons = {}, panels = 0, prompts = {}, closed = {},
+		handlers = {}, commands = {}, file_buttons = {}, panels = 0, prompts = {}, closed = {}, moves = {}, focused = 12,
 	}
 	local panes = {
 		[11] = { pane = 11, block = "tern-work.panel", kind = "plugin", title = "WORK", tab = panel_tab or 2 },
@@ -140,7 +140,10 @@ local function new_window(name: string, panel_tab: number?): any
 	end
 	function cx.session:tabs(): { any } return {} end
 	function cx.session:tab_of(id: number): number? return if panes[id] ~= nil then panes[id].tab else nil end
-	function cx.session:focused(): number return 12 end
+	function cx.session:focused(): number return window.focused end
+	function cx.session:layout(tab: number): any
+		return if tab == panes[11].tab and window.root ~= nil then { root = window.root } else nil
+	end
 	function cx.session:block_types(): { any } return { { kind = "spawn.spawner" } } end
 	function cx.session:surface(pane: number, options: any): any
 		window.surface_reads += 1
@@ -158,6 +161,7 @@ local function new_window(name: string, panel_tab: number?): any
 	function cx.layout:focus(pane: number)
 		assert(panes[pane] ~= nil, "focus target exists")
 		table.insert(window.focuses, pane)
+		window.focused = pane
 	end
 	function cx.layout:close(pane: number) table.insert(window.closed, pane) end
 	function cx.layout:split(target: number, direction: string, launch: any): number
@@ -171,16 +175,33 @@ local function new_window(name: string, panel_tab: number?): any
 	function cx.agents:start(options: any): number
 		window.next_pane += 1
 		local pane = window.next_pane
-		panes[pane] = { pane = pane, kind = "agent", exited = if window.exit_created then 1 else nil }
+		assert(window.focused == 11, "ACP starts at the clicked WORK pane after approval")
+		panes[pane] = { pane = pane, kind = "agent", tab = panes[11].tab, exited = if window.exit_created then 1 else nil }
 		table.insert(window.agents, { options = options, pane = pane })
-		return pane
+		local pair = { split = "right", { pane = 11 }, { pane = pane } }
+		if window.displace_agent then
+			panes[99] = { pane = 99, kind = "agent", tab = panes[11].tab }
+			window.root = { split = "down", { pane = 11 }, { split = "right", { pane = 99 }, { pane = pane } } }
+		else
+			window.root = pair
+		end
+		return if window.wrong_agent_pane then 12 else pane
+	end
+	function cx.layout:move(pane: number, target: number, direction: string, reveal: any): boolean
+		table.insert(window.moves, { pane = pane, target = target, direction = direction, focus = reveal.focus })
+		if window.fail_move then return false end
+		if not window.ignore_move then
+			window.root = { split = "down", { split = "right", { pane = target }, { pane = pane } }, { pane = 99 } }
+		end
+		return true
 	end
 	function cx:copy(text: string) table.insert(window.copies, text) end
 	function cx:toast(level: string, text: string, sub: string?) table.insert(window.toasts, { level = level, text = text, sub = sub }) end
 	function cx:run(pane: number, text: string) table.insert(window.runs, { pane = pane, text = text }) end
 	function cx:window_key(): string return name end
-	function cx:new_block(): number?
+	function cx:new_block(kind: string, _args: any, how: string, opts: any): number?
 		window.panels += 1
+		window.open_args = { kind = kind, how = how, target = opts and opts.target, dir = opts and opts.dir }
 		return nil
 	end
 	window.cx = cx
@@ -211,12 +232,17 @@ check(segments[1].command == "plugin.tern-work.show_projects", "segment runs the
 status_window.handlers.window_start(status_window.cx)
 check(#status_window.prompts == 1 and status_window.prompts[1] == "tern-work", "status-bar prompt ensured once on window start for tern-work")
 status_window.commands.show_projects.run(status_window.cx)
-check(status_window.panels == 1, "segment command opens the WORK panel exactly once")
+check(status_window.panels == 1 and status_window.open_args.kind == "tern-work.panel"
+	and status_window.open_args.how == "beside" and status_window.open_args.target == 12
+	and status_window.open_args.dir == "left", "segment opens WORK once to the left of the active pane")
 check(status_window.toasts[#status_window.toasts].level == "error", "open_panel reports an unavailable host honestly")
 
 local held = new_window("panel-in-tab", 1)
+held.handlers.window_start(held.cx)
+held.focused = 11
 held.commands.show_projects.run(held.cx)
-check(held.panels == 0 and #held.closed == 1 and held.closed[1] == 11, "a click with WORK already in the focused tab closes it instead of opening a second")
+check(held.panels == 0 and #held.closed == 1 and held.closed[1] == 11
+	and held.focused == 12, "toggle closes WORK and restores the previous pane in its tab")
 
 local function follow(window: any, url: string, pane: number?): any
 	return window.route({ url = url, pane = pane, mods = {} }, window.cx)
@@ -248,11 +274,39 @@ check(first.agents[1].options.command == "tern acp", "ACP execution command come
 check(first.agents[1].options.cwd == "/glitch", "execution cwd is the preserved Glitch root")
 check(first.focuses[1] == 11, "ACP placement uses clicked pane, not focused pane authorization")
 check(#first.copies == 0 and #second.copies == 0 and #second.agents == 0 and #second.splits == 0, "other window receives no launch or clipboard")
-check(#first.runs == 0, "ACP never types into a terminal")
+check(#first.runs == 0 and #first.moves == 0, "ACP already beside WORK needs no move or terminal typing")
+
+first = new_window("acp-move")
+first.displace_agent = true
+local drift_request = request_fixture(agent("acp", "linux", { "tern", "acp" }))
+first.request_carrier.record = drift_request
+first.focused = 11
+follow(first, work_url(drift_request), 11)
+first.focused = 12
+timers(first)
+follow(first, work_url(drift_request), 11)
+local move = first.moves[1]
+check(#first.agents == 1 and #first.moves == 1 and move.pane == first.agents[1].pane
+	and move.target == 11 and move.direction == "right" and move.focus
+	and first.cx.session:pane(99) ~= nil, "after focus drift, only the returned agent moves beside the clicked WORK pane")
+
+for _, outcome in ipairs({ "fail_move", "ignore_move", "wrong_agent_pane" }) do
+	first = new_window(outcome)
+	first.displace_agent, first[outcome] = true, true
+	first.request_carrier.record = request_fixture(agent("acp", "linux", { "tern", "acp" }))
+	local launch_url = work_url(first.request_carrier.record)
+	follow(first, launch_url, 11)
+	timers(first)
+	local toast = first.toasts[#first.toasts]
+	follow(first, launch_url, 11)
+	check(#first.agents == 1 and #first.moves == (if outcome == "wrong_agent_pane" then 0 else 1)
+		and toast.level == "error" and string.find(toast.sub, "may already be open", 1, true) ~= nil,
+		outcome .. " reports uncertain placement and prevents a second start")
+end
 
 first, second = new_window("cli-first"), new_window("cli-second")
 launch(first, agent("cli", "linux", { "claude", "--label", "two words" }))
-check(#first.splits == 1 and #first.agents == 0, "CLI uses a terminal split, not ACP")
+check(#first.splits == 1 and first.splits[1].target == 11 and #first.agents == 0, "CLI splits to the right of the clicked WORK pane")
 check(first.splits[1].launch.command == "claude --label 'two words'", "CLI command uses host argv")
 check(first.splits[1].launch.cwd == "/glitch", "CLI also starts at the Glitch root")
 check(#first.copies == 1 and first.copies[1] == "/work-on alpha", "CLI prompt goes to clicking-window clipboard")
@@ -352,14 +406,16 @@ local catalog = {
 	},
 }
 local projects_stub = {}
-function projects_stub.load(): (any, string?)
+local catalog_notice: string? = nil
+function projects_stub.load(context_only: boolean?): (any, string?)
 	local current = { root = catalog.root, agent = catalog.agent, items = catalog.items }
 	if files[path] ~= nil then
 		local configured = tern.json.decode(files[path])
 		current.root = configured.glitch_root
 		current.agent = configured.agent
 	end
-	return current, nil
+	if catalog_notice ~= nil and not context_only then current.items = {} end
+	return current, if context_only then nil else catalog_notice
 end
 function projects_stub.load_selection(current: any): any return projects.selection(current, nil) end
 function projects_stub.selection(current: any, selected: any): any return projects.selection(current, selected) end
@@ -416,27 +472,30 @@ setfenv(panel_chunk, setmetatable({
 	end,
 }, { __index = environment }))
 local panel = panel_chunk()
-local block_cx = { pane = 11, cols = 70, frames = {} }
+local block_cx = { pane = 11, cols = 70, rows = 42, frames = {} }
 function block_cx:frame(ops: any) table.insert(self.frames, ops) end
 function block_cx:render() end
 local state = panel.init(block_cx, {}, nil)
 local function workspace_view(): any
-	local found = { hrefs = {}, keys = {} }
+	local found = { hrefs = {}, keys = {}, order = {} }
 	walk(panel.view(state, block_cx).main, function(node: any)
+		if node.p and node.p.key ~= nil then table.insert(found.order, node.p.key) end
+		if node.k == "scroll" and node.p.key == "workspace-scroll" then found.scroll = node end
 		if node.k == "table" and node.p.key == "workspace-table" then found.table = node.p end
 		if node.k == "card" and node.p.key == "workspace-detail" then found.detail = node.p end
-		if node.k == "row" and node.p.key == "workspace-picker" then found.side_by_side = true end
 		if type(node.p) == "table" and node.p.key == "work-on-request" then found.record = node.p end
 		if type(node.href) == "string" then table.insert(found.hrefs, node.href) end
 	end)
-	for _, row in ipairs(found.table.rows) do table.insert(found.keys, row.id) end
+	if found.table ~= nil then
+		for _, row in ipairs(found.table.rows) do table.insert(found.keys, row.id) end
+	end
 	table.sort(found.keys)
 	return found
 end
 
 local old_view = workspace_view()
 check(old_view.table.selectable and old_view.detail == nil and #old_view.hrefs == 0, "native selection precedes Work On")
-local table_id = "main.workspace-table"
+local table_id = "main.workspace-scroll.workspace-table"
 panel.event(state, { ev = "select", id = table_id, item = "zeta" }, block_cx)
 local selected = workspace_view()
 check(selected.detail ~= nil and selected.table.selected == "zeta" and #selected.hrefs == 1, "pointer selection opens one selected detail and one Work On")
@@ -445,9 +504,13 @@ action(panel, state, "refresh", block_cx)
 local refreshed = workspace_view()
 check(table.concat(refreshed.keys, ",") == "alpha,zeta" and refreshed.table.selected == "zeta", "stable workspace selection survives native refresh and reorder")
 block_cx.cols = 150
-check(workspace_view().side_by_side == true, "wide WORK places the table and detail side by side")
+local function detail_below_list(nodes: any): boolean
+	return table.find(nodes.order, "workspace-scroll") < table.find(nodes.order, "workspace-detail")
+		and nodes.detail.basis == nil and nodes.detail.grow == nil
+end
+check(detail_below_list(workspace_view()), "wide WORK keeps natural-height details below the list")
 block_cx.cols = 70
-check(workspace_view().side_by_side ~= true, "compact WORK places detail below the table")
+check(detail_below_list(workspace_view()), "compact WORK keeps natural-height details below the list")
 
 catalog.root = "/fixture-private-root"
 catalog.agent = agent("cli", "linux", { "claude", "--fixture-private-argument" })
@@ -515,32 +578,94 @@ for index = 1, 36 do
 	table.insert(catalog.items, { id = id, name = id, kind = "coding" })
 end
 action(panel, state, "refresh", block_cx)
-local first_page = workspace_view()
-panel.key(state, { name = "down" }, block_cx)
-local keyed_picker = workspace_view()
-panel.key(state, { name = "enter" }, block_cx)
-check(keyed_picker.table.selected == "fixture-02" and keyed_picker.detail == nil
-	and workspace_view().table.selected == "fixture-02" and workspace_view().detail ~= nil,
-	"arrow keys highlight workspaces without opening detail until Enter")
-action(panel, state, "workspace-next", block_cx)
-workspace_view()
-action(panel, state, "workspace-next", block_cx)
-local last_page = workspace_view()
+local scroll_catalog = workspace_view()
+check(#scroll_catalog.keys == 36 and scroll_catalog.keys[1] == "fixture-01"
+	and scroll_catalog.keys[36] == "fixture-36" and scroll_catalog.scroll.p.max.h == "10lines"
+	and scroll_catalog.scroll.c[1].p == scroll_catalog.table and scroll_catalog.table.selectable,
+	"all workspace IDs are in one bounded native scroll table")
+panel.event(state, { ev = "select", id = "main.workspace-table", item = "fixture-36" }, block_cx)
+panel.event(state, { ev = "activate", id = table_id, item = "absent-workspace" }, block_cx)
+check(workspace_view().table.selected == "fixture-01" and state.request == nil,
+	"the old table ID and an unknown workspace ID cannot open details or prepare a launch")
+for index = 2, 36 do
+	check(panel.key(state, { name = "down" }, block_cx), "Down reaches each workspace")
+	check(state.selection.workspace_id == string.format("fixture-%02d", index), "Down selects the exact workspace ID")
+end
+local keyed_last = workspace_view()
+check(keyed_last.table.selected == "fixture-36" and keyed_last.detail == nil
+	and keyed_last.record == nil and #keyed_last.hrefs == 0,
+	"keyboard selection reaches the last workspace without preparing a launch")
+check(panel.key(state, { name = "up" }, block_cx) and state.selection.workspace_id == "fixture-35", "Up moves to the previous workspace")
+check(panel.key(state, { name = "home" }, block_cx) and state.selection.workspace_id == "fixture-01", "Home moves to the first workspace")
+check(panel.key(state, { name = "end" }, block_cx) and state.selection.workspace_id == "fixture-36", "End moves to the last workspace")
+check(panel.key(state, { name = "enter" }, block_cx), "Enter opens the highlighted workspace details")
+local keyed_detail = workspace_view()
+check(keyed_detail.detail ~= nil and keyed_detail.table.selected == "fixture-36"
+	and #keyed_detail.hrefs == 1 and tern.json.decode(keyed_detail.record.spans[1].t).workspace == "fixture-36",
+	"Enter prepares only the selected workspace's explicit Work On link")
+panel.key(state, { name = "home" }, block_cx)
+check(workspace_view().record == nil and state.request == nil,
+	"keyboard movement from open details invalidates their launch request")
 panel.event(state, { ev = "select", id = table_id, item = "fixture-36" }, block_cx)
 local final_detail = workspace_view()
-check(#first_page.keys == 12 and first_page.keys[1] == "fixture-01"
-	and #last_page.keys == 12 and last_page.keys[12] == "fixture-36"
-	and final_detail.table.selected == "fixture-36" and final_detail.detail ~= nil and #final_detail.hrefs == 1,
-	"compact WORK keeps the last workspace reachable with one detail and one Work On")
+check(final_detail.table.selected == "fixture-36" and final_detail.detail ~= nil and #final_detail.hrefs == 1
+	and state.request.workspace == "fixture-36",
+	"pointer selection from the nested table opens the last workspace details")
+
 block_cx.cols = 150
 local wide_catalog = workspace_view()
+block_cx.rows = 31
+local short_catalog = workspace_view()
+block_cx.rows = 12
+local minimum_catalog = workspace_view()
+for _, view in ipairs({ wide_catalog, short_catalog, minimum_catalog }) do
+	check(#view.keys == 36 and view.table.selected == "fixture-36" and view.scroll.p.max.h == "10lines"
+		and table.find(view.order, "work-controls") < table.find(view.order, "workspace-scroll")
+		and detail_below_list(view) and view.hrefs[1] == final_detail.hrefs[1],
+		"width-only and height-only resize preserve controls, bounded scroll, selection and details")
+end
 block_cx.cols = 70
-workspace_view()
-action(panel, state, "refresh", block_cx)
-local compact_restored = workspace_view()
-check(#wide_catalog.keys == 36 and wide_catalog.table.selected == "fixture-36"
-	and compact_restored.keys[12] == "fixture-36" and compact_restored.table.selected == "fixture-36",
-	"resize and refresh keep the selected workspace and the compact page")
+block_cx.rows = 42
+
+do
+	local root_only = tern.json.encode({ glitch_root = "/glitch/" })
+	files[path] = root_only
+	catalog_notice = "setup_required: Agent is missing."
+	local missing = panel.init(block_cx, {}, { selection = { workspace_id = "fixture-36" }, detail = true })
+	panel.view(missing, block_cx)
+	local draft = missing.setup
+	draft.args[1].text = "incomplete-draft"
+	action(panel, missing, "setup-back", block_cx)
+	local returned = tern.json.encode(panel.view(missing, block_cx).main)
+	check(missing.screen == "workspaces" and missing.selection.workspace_id == "fixture-36"
+		and returned:find("fixture-36", 1, true) and returned:find("Complete Setup", 1, true)
+		and not returned:find("work-on-request", 1, true), "Back shows readable workspaces and gates launch with missing settings")
+
+	catalog.items = table.clone(catalog.items)
+	table.insert(catalog.items, { id = "new-workspace", name = "new-workspace", kind = "coding" })
+	local external_edit = root_only .. "\n"
+	files[path] = external_edit
+	action(panel, missing, "refresh", block_cx)
+	local reloaded = tern.json.encode(panel.view(missing, block_cx).main)
+	check(missing.screen == "workspaces" and missing.selection.workspace_id == "fixture-36"
+		and reloaded:find("new-workspace", 1, true) and reloaded:find("Complete Setup", 1, true)
+		and not reloaded:find("tern://work?request=", 1, true) and missing.request == nil,
+		"workspace Refresh loads new entries and keeps Work On gated")
+	action(panel, missing, "setup-open", block_cx)
+	check(missing.setup == draft and missing.setup.args[1].text == "incomplete-draft" and writes == 0,
+		"the Setup draft survives workspace Refresh without a write")
+	panel.view(missing, block_cx)
+	action(panel, missing, "setup-save", block_cx)
+	check(writes == 0 and files[path] == external_edit and draft.hold:find("changed outside Setup", 1, true),
+		"workspace Refresh preserves Setup's original snapshot for the external edit check")
+	panel.view(missing, block_cx)
+	action(panel, missing, "refresh", block_cx)
+	check(missing.screen == "setup" and missing.setup ~= draft and missing.setup.args[1].text == "tern"
+		and missing.setup.expected.text == external_edit and writes == 0,
+		"explicit Setup Refresh resets the draft and reads the new snapshot")
+	files[path], catalog_notice = nil, nil
+end
+
 catalog.items = small_catalog
 action(panel, state, "refresh", block_cx)
 
@@ -578,7 +703,7 @@ check(state.setup.args[1].text == "A😀雪Z", "standalone setup native undo res
 
 catalog.root, catalog.agent = nil, nil
 state.catalog.root, state.catalog.agent = nil, nil
-state.setup = nil
+state.setup, state.screen = nil, "workspaces"
 panel.view(state, block_cx)
 action(panel, state, "setup-open", block_cx)
 check(state.setup.root == "" and state.setup.root_readonly == false, "fresh installed Setup starts with an editable empty root")
@@ -599,7 +724,7 @@ check(saved.glitch_root == "/fresh/glitch" and saved.agent.kind == "acp" and sav
 files[path] = tern.json.encode({ glitch_root = "/preserved/" })
 catalog.root, catalog.agent = nil, nil
 state.catalog.root, state.catalog.agent = nil, nil
-state.setup = nil
+state.setup, state.screen = nil, "workspaces"
 panel.view(state, block_cx)
 action(panel, state, "setup-open", block_cx)
 check(state.setup.root == "/preserved/" and state.setup.root_readonly == true, "root-only upgrade preserves and locks its existing root")
@@ -618,7 +743,7 @@ check(writes == 2 and files[path] ~= old_text and state.setup.hold ~= nil, "exte
 
 local function open_config(document: any)
 	files[path] = tern.json.encode(document)
-	state.setup = nil
+	state.setup, state.screen = nil, "workspaces"
 	panel.view(state, block_cx)
 	action(panel, state, "setup-open", block_cx)
 	panel.view(state, block_cx)
@@ -724,7 +849,7 @@ local function reopen_fresh()
 	files[path] = nil
 	catalog.root, catalog.agent = nil, nil
 	state.catalog.root, state.catalog.agent = nil, nil
-	state.setup = nil
+	state.setup, state.screen = nil, "workspaces"
 	state.attempted = nil
 	state.notice = nil
 	panel.view(state, block_cx)

@@ -9,7 +9,7 @@ local REQUEST_BYTES = 64 * 1024
 local CLAIM_DELAY_MS = 25
 local CLAIM_ATTEMPTS = 40
 local pending: { [number]: string } = {}
-local previous_non_panel: number? = nil
+local previous_non_panel: { [number]: number } = {}
 
 local function pane_info(cx: any, pane_id: number): any?
 	local ok, pane = pcall(function() return cx.session:pane(pane_id) end)
@@ -40,15 +40,20 @@ local function panel_in_focused_tab(cx: any): number?
 	return nil
 end
 
+local function remember_focus(cx: WindowCx, pane: number?)
+	if pane == nil or panel_pane(cx, pane) ~= nil then return end
+	local tab = cx.session:tab_of(pane)
+	if tab ~= nil then previous_non_panel[tab] = pane end
+end
+
 tern.on("window_start", function(cx)
 	-- Offers the status bar once per install when it is off (WORK's launcher lives there).
 	status_prompt.ensure(cx, "tern-work")
-	local focused = cx.session:focused()
-	if focused ~= nil and panel_pane(cx, focused) == nil then previous_non_panel = focused end
+	remember_focus(cx, cx.session:focused())
 end)
 
 tern.on("focus", function(event, cx)
-	if event.pane ~= nil and panel_pane(cx, event.pane) == nil then previous_non_panel = event.pane end
+	remember_focus(cx, event.pane)
 end)
 
 local function valid_request(workspace_id: any, cwd: any): boolean
@@ -85,18 +90,52 @@ local function read_request(cx: any, pane: number, token: string): any?
 	return request
 end
 
-local function start_acp(command: string, request: any, work_pane: number, cx: any): boolean
-	local focus_ok = pcall(function() cx.layout:focus(work_pane) end)
-	if not focus_ok or not origin_ok(cx, work_pane) then
+local function is_right_pair(tree: TabTree?, work_pane: number, agent_pane: number): boolean
+	if tree == nil or tree.split == nil then return false end
+	local left, right = tree[1], tree[2]
+	if tree.split == "right" and left ~= nil and right ~= nil
+		and left.pane == work_pane and right.pane == agent_pane then return true end
+	return is_right_pair(left, work_pane, agent_pane) or is_right_pair(right, work_pane, agent_pane)
+end
+
+local function live_agent(cx: WindowCx, pane: number): boolean
+	local info = pane_info(cx, pane)
+	return info ~= nil and info.pane == pane and info.kind == "agent" and info.exited == nil
+end
+
+local function agent_is_beside_work(cx: WindowCx, work_pane: number, agent_pane: number): boolean
+	local tab = cx.session:tab_of(work_pane)
+	if tab == nil or cx.session:tab_of(agent_pane) ~= tab then return false end
+	local layout = cx.session:layout(tab)
+	return layout ~= nil and is_right_pair(layout.root, work_pane, agent_pane)
+end
+
+local function place_acp(cx: WindowCx, work_pane: number, agent_pane: number): boolean
+	if not origin_ok(cx, work_pane) or not live_agent(cx, agent_pane) then return false end
+	if agent_is_beside_work(cx, work_pane, agent_pane) then return true end
+	if not origin_ok(cx, work_pane) or not live_agent(cx, agent_pane) then return false end
+	return cx.layout:move(agent_pane, work_pane, "right", { focus = true })
+		and origin_ok(cx, work_pane) and live_agent(cx, agent_pane)
+		and agent_is_beside_work(cx, work_pane, agent_pane)
+end
+
+local function start_acp(command: string, request: any, work_pane: number, cx: WindowCx): boolean
+	local focused, at_origin = pcall(function()
+		cx.layout:focus(work_pane)
+		return cx.session:focused() == work_pane and origin_ok(cx, work_pane)
+	end)
+	if not focused or not at_origin then
 		refuse(cx, request.workspace, "The WORK pane is no longer available.")
 		return false
 	end
-	local ok, pane = pcall(function()
+	local started, pane = pcall(function()
 		return cx.agents:start({ prompt = "/work-on " .. request.workspace, cwd = request.cwd, command = command, how = "split" })
 	end)
-	local info = if ok and type(pane) == "number" then pane_info(cx, pane) else nil
-	if info == nil or info.exited ~= nil then
-		cx:toast("error", "Couldn’t confirm " .. request.workspace .. " opened", "Check the agent pane before trying again.")
+	local checked, placed = pcall(function()
+		return started and type(pane) == "number" and place_acp(cx, work_pane, pane)
+	end)
+	if not checked or not placed then
+		cx:toast("error", "Couldn’t place the agent beside WORK", "An agent for " .. request.workspace .. " may already be open. Check its pane before trying again.")
 		return true
 	end
 	cx:toast("success", "Opened " .. request.workspace, "Tern queued the workspace prompt for the ACP agent.")
@@ -190,10 +229,11 @@ tern.route.link(function(link, cx)
 	return { handled = true }
 end)
 
-local function open_panel(cx: any): number?
-	local pane = cx:new_block(PANEL_BLOCK, {}, "beside")
+local function open_panel(cx: WindowCx)
+	local active = cx.session:focused()
+	remember_focus(cx, active)
+	local pane = if active ~= nil then cx:new_block(PANEL_BLOCK, {}, "beside", { target = active, dir = "left" }) else nil
 	if pane == nil then cx:toast("error", "WORK unavailable", "WORK must run on the Glitch host that owns workspaces/registry.json.") end
-	return pane
 end
 
 tern.command({
@@ -205,8 +245,12 @@ tern.command({
 	run = function(cx)
 		local existing = panel_in_focused_tab(cx)
 		if existing ~= nil then
+			local tab = cx.session:tab_of(existing)
+			local previous = if tab ~= nil then previous_non_panel[tab] else nil
 			cx.layout:close(existing)
-			if previous_non_panel ~= nil and panel_pane(cx, previous_non_panel) == nil then cx.layout:focus(previous_non_panel) end
+			if previous ~= nil and cx.session:tab_of(previous) == tab and panel_pane(cx, previous) == nil then
+				cx.layout:focus(previous)
+			end
 			return
 		end
 		open_panel(cx)
