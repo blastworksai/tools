@@ -11,38 +11,38 @@ $ErrorActionPreference='Stop'
 if ($env:OS -ne 'Windows_NT') { throw 'Windows only.' }
 $utf8=New-Object Text.UTF8Encoding($false,$true)
 $workerPath=(Resolve-Path -LiteralPath $WorkerPath).Path
-$tokens=$null; $errors=$null
-# The worker's functions, loaded the same way mailbox_helpers.ps1 loads them.
-$ast=[Management.Automation.Language.Parser]::ParseFile($workerPath,[ref]$tokens,[ref]$errors)
-if ($errors.Count -ne 0) { throw ($errors | Out-String) }
-foreach ($definition in $ast.FindAll({param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst]},$true)) {
- . ([scriptblock]::Create($definition.Extent.Text))
-}
-# The shared helpers (Fixture, ReplyBytes, InstallReply, ReadReply, StartHelper, FinishHelper...):
-# top-level declarations only, so nothing from the suite's own try body is loaded or run.
-$ast=[Management.Automation.Language.Parser]::ParseFile((Resolve-Path -LiteralPath $HelpersPath).Path,[ref]$tokens,[ref]$errors)
-if ($errors.Count -ne 0) { throw ($errors | Out-String) }
-foreach ($statement in $ast.EndBlock.Statements) {
- if ($statement -is [Management.Automation.Language.FunctionDefinitionAst]) { . ([scriptblock]::Create($statement.Extent.Text)) }
+# The worker's functions, then the shared helpers (Fixture, ReplyBytes, InstallReply, ReadReply,
+# StartHelper, FinishHelper...): top-level declarations only, so no nested declaration replaces a
+# function under test and nothing from either file's own body runs.
+foreach ($file in @($workerPath,(Resolve-Path -LiteralPath $HelpersPath).Path)) {
+ $tokens=$null; $errors=$null
+ $ast=[Management.Automation.Language.Parser]::ParseFile($file,[ref]$tokens,[ref]$errors)
+ if ($errors.Count -ne 0) { throw ($errors | Out-String) }
+ foreach ($statement in $ast.EndBlock.Statements) {
+  if ($statement -is [Management.Automation.Language.FunctionDefinitionAst]) { . ([scriptblock]::Create($statement.Extent.Text)) }
+ }
 }
 $Owner='regression_owner_1234'; $script:capacityDepth=0; $script:gateWaitMs=0
 $engine=(Get-Process -Id $PID).Path
 $children=New-Object 'System.Collections.Generic.List[System.Diagnostics.Process]'
 $results=New-Object 'System.Collections.Generic.List[string]'; $failed=0
 $testRoot=$null
+# 'accepted' only when the operation returned; a refusal is always 'refused <first line>'.
 function Outcome([scriptblock]$Operation) {
- try { $null=& $Operation; return 'accepted' } catch { return ($_.Exception.Message -split "`n")[0].Trim() }
+ try { $null=& $Operation; return 'accepted' } catch { return ('refused '+($_.Exception.Message -split "`n")[0].Trim()) }
 }
 function Case([string]$Name,[string]$Expected,[scriptblock]$Operation) {
  $actual=Outcome $Operation
- $ok=($actual -ceq $Expected); if (-not $ok) { $script:failed++ }
+ $want=$Expected; if ($Expected -cne 'accepted') { $want='refused '+$Expected }
+ $ok=($actual -ceq $want); if (-not $ok) { $script:failed++ }
  $results.Add(('{0} {1}: expected {2}, got {3}' -f $(if ($ok) {'PASS'} else {'FAIL'}),$Name,$Expected,$actual))
 }
 # Installs one reply and reads it in process. A refusal must leave the journal untouched, in memory
 # and on disk, so a later check (such as the ACK's) cannot be what refused it.
 function Reply([scriptblock]$Change) {
  Fixture; $reply=Decode (ReplyBytes 1); & $Change $reply
- $bytes=Encode $reply; InstallReply $bytes 1
+ # The transport carries the reply's own message_id, so a malformed one reaches the reply check.
+ $bytes=Encode $reply; InstallReply $bytes 1 ([string]$reply.message_id)
  $disk=[Convert]::ToBase64String((ReadFile $journalPath 1572864)); $next=$journal.reply_next; $consumed=@($journal.consumed).Count
  try { $read=ReadReply }
  catch {
@@ -57,9 +57,9 @@ function Template([string]$FieldName) {
       source=@{kind='template';template_id='template';revision='r1';input='text';custom_fields=@{$FieldName='value'}}}
  ProposedWork $p
 }
-# Starts the worker against this case's own mailbox. A refusal must exit nonzero with empty stdout,
-# and the error message itself must be the code: the first line on Windows PowerShell, the last
-# banner line ("| code") on pwsh 7, after removing ANSI colour codes.
+# Starts the worker against this case's own mailbox. A refusal must exit nonzero with empty stdout and
+# exactly one error record whose whole message is one line: on Windows PowerShell the line before
+# "At <path>:<line>", on pwsh 7 the banner lines after the "~~~" underline, after removing ANSI codes.
 function Entry([string]$HandleSuffix='',[string]$OwnerSuffix='') {
  Fixture
  $args=@('-Root:',$Root,'-Handle:',($Handle+$HandleSuffix),'-Owner:',($Owner+$OwnerSuffix),'-Mode:','consume')
@@ -70,10 +70,19 @@ function Entry([string]$HandleSuffix='',[string]$OwnerSuffix='') {
  }
  if ($result.out.Length -gt 0) { throw ('refusal wrote stdout: '+$result.out.Trim()) }
  $lines=@(($result.err -replace "\x1b\[[0-9;]*m",'') -split "\r?\n" | ForEach-Object { $_.Trim() } | Where-Object { $_.Length -gt 0 })
- if ($lines.Count -eq 0) { throw ('exit '+$result.code+' with no message') }
- $message=$lines[0]
- if ($message.StartsWith('Exception:')) { $banner=@($lines | Where-Object { $_ -match '^\|\s*\S' }); if ($banner.Count -gt 0) { $message=($banner[-1] -replace '^\|\s*','') } }
- throw $message
+ $text=$lines -join ' / '
+ if ($PSVersionTable.PSEdition -eq 'Desktop') {
+  # message / At <path>:<n> char:<n> / + source / + ~~~ / + CategoryInfo ... / + FullyQualifiedErrorId : <message>
+  $records=@($lines | Where-Object { $_.StartsWith('+ FullyQualifiedErrorId') })
+  if ($lines.Count -lt 2 -or -not $lines[1].StartsWith('At ') -or $records.Count -ne 1 -or $records[0] -cne ('+ FullyQualifiedErrorId : '+$lines[0])) { throw ('unexpected error shape: '+$text) }
+  throw $lines[0]
+ }
+ # Exception: <path>:<n> / Line | / <n> | source / | ~~~ / | <message lines>
+ $underline=@(for ($i=0;$i -lt $lines.Count;$i++) { if ($lines[$i] -match '^\|\s*~+$') { $i } })
+ if (@($lines | Where-Object { $_ -ceq 'Line |' }).Count -ne 1 -or $underline.Count -ne 1) { throw ('unexpected error shape: '+$text) }
+ $message=@($lines | Select-Object -Skip ($underline[0]+1))
+ if ($message.Count -ne 1 -or $message[0] -notmatch '^\|\s*\S') { throw ('unexpected error shape: '+$text) }
+ throw ($message[0] -replace '^\|\s*','')
 }
 try {
  $testRoot=Join-Path ([IO.Path]::GetTempPath()) ('spawn-reply-ids-'+[Guid]::NewGuid().ToString('N'))
@@ -93,6 +102,12 @@ try {
  Case 'action_id with space' 'invalid_schema' { Reply {param($r) $r.action_id='bad id'} }
  # Fix 7: trailing line feed and case.
  Case 'action_id trailing LF' 'invalid_schema' { Reply {param($r) $r.action_id='action'+$lf} }
+ Case 'message_id trailing LF' 'invalid_schema' { Reply {param($r) $r.message_id='reply_1'+$lf} }
+ Case 'report_request valid' 'accepted' { Reply {param($r) $r.kind='report_request'; $r.payload=@{request_id='request';requested_kind='HEARTBEAT';reason='why'}} }
+ Case 'request_id trailing LF' 'invalid_schema' { Reply {param($r) $r.kind='report_request'; $r.payload=@{request_id='request'+$lf;requested_kind='HEARTBEAT';reason='why'}} }
+ Case 'owner_decision valid' 'accepted' { Reply {param($r) $r.kind='owner_decision'; $r.gate_id='gate'; $r.gate_revision=1; $r.payload=@{choice_id='choice';answer='yes'}} }
+ Case 'gate_id trailing LF' 'invalid_schema' { Reply {param($r) $r.kind='owner_decision'; $r.gate_id='gate'+$lf; $r.gate_revision=1; $r.payload=@{choice_id='choice';answer='yes'}} }
+ Case 'choice_id trailing LF' 'invalid_schema' { Reply {param($r) $r.kind='owner_decision'; $r.gate_id='gate'; $r.gate_revision=1; $r.payload=@{choice_id='choice'+$lf;answer='yes'}} }
  Case 'assignment digest uppercase' 'invalid_schema' { Reply {param($r) $r.payload.assignment_sha256=('A'*64)} }
  Case 'assignment digest trailing LF' 'invalid_schema' { Reply {param($r) $r.payload.assignment_sha256=('a'*64)+$lf} }
  Case 'custom field name trailing LF' 'invalid_schema' { Template ('my-field'+$lf) }
@@ -103,7 +118,9 @@ try {
 } finally {
  # Every cleanup step runs even if an earlier one fails.
  foreach ($child in $children) {
-  try { if (-not $child.HasExited) { $child.Kill(); $null=$child.WaitForExit(5000) } } catch { $failed++; $results.Add('FAIL cleanup: '+$_.Exception.Message) }
+  try {
+   if (-not $child.HasExited) { $child.Kill(); if (-not $child.WaitForExit(5000)) { $failed++; $results.Add('FAIL cleanup: helper '+$child.Id+' still running after kill') } }
+  } catch { $failed++; $results.Add('FAIL cleanup: '+$_.Exception.Message) }
   try { $child.Dispose() } catch { }
  }
  if ($null -ne $testRoot -and (Test-Path -LiteralPath $testRoot)) {
