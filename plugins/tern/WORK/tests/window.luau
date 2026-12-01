@@ -480,6 +480,7 @@ local function workspace_view(): any
 	local found = { hrefs = {}, keys = {}, order = {} }
 	walk(panel.view(state, block_cx).main, function(node: any)
 		if node.p and node.p.key ~= nil then table.insert(found.order, node.p.key) end
+		if node.k == "scroll" and node.p.key == "workspace-scroll" then found.scroll = node end
 		if node.k == "table" and node.p.key == "workspace-table" then found.table = node.p end
 		if node.k == "card" and node.p.key == "workspace-detail" then found.detail = node.p end
 		if type(node.p) == "table" and node.p.key == "work-on-request" then found.record = node.p end
@@ -494,7 +495,7 @@ end
 
 local old_view = workspace_view()
 check(old_view.table.selectable and old_view.detail == nil and #old_view.hrefs == 0, "native selection precedes Work On")
-local table_id = "main.workspace-table"
+local table_id = "main.workspace-scroll.workspace-table"
 panel.event(state, { ev = "select", id = table_id, item = "zeta" }, block_cx)
 local selected = workspace_view()
 check(selected.detail ~= nil and selected.table.selected == "zeta" and #selected.hrefs == 1, "pointer selection opens one selected detail and one Work On")
@@ -504,7 +505,7 @@ local refreshed = workspace_view()
 check(table.concat(refreshed.keys, ",") == "alpha,zeta" and refreshed.table.selected == "zeta", "stable workspace selection survives native refresh and reorder")
 block_cx.cols = 150
 local function detail_below_list(nodes: any): boolean
-	return table.find(nodes.order, "workspace-table") < table.find(nodes.order, "workspace-detail")
+	return table.find(nodes.order, "workspace-scroll") < table.find(nodes.order, "workspace-detail")
 		and nodes.detail.basis == nil and nodes.detail.grow == nil
 end
 check(detail_below_list(workspace_view()), "wide WORK keeps natural-height details below the list")
@@ -577,48 +578,53 @@ for index = 1, 36 do
 	table.insert(catalog.items, { id = id, name = id, kind = "coding" })
 end
 action(panel, state, "refresh", block_cx)
-local first_page = workspace_view()
-check(first_page.keys[1] == "fixture-01" and #first_page.keys < 36
-	and table.find(first_page.order, "workspace-pages") < table.find(first_page.order, "workspace-table"),
-	"pagination appears above the bounded workspace list")
-panel.event(state, { ev = "select", id = table_id, item = "fixture-36" }, block_cx)
-check(workspace_view().table.selected == "fixture-01" and workspace_view().record == nil,
-	"selection events for an off-page workspace cannot create a launch")
-panel.key(state, { name = "down" }, block_cx)
-local keyed_picker = workspace_view()
-panel.key(state, { name = "enter" }, block_cx)
-check(keyed_picker.table.selected == "fixture-02" and keyed_picker.detail == nil
-	and workspace_view().table.selected == "fixture-02" and workspace_view().detail ~= nil,
-	"arrow keys highlight workspaces without opening detail until Enter")
-action(panel, state, "workspace-next", block_cx)
-local current_page = workspace_view()
-check(current_page.table.selected == nil and current_page.record == nil,
-	"a page with no selected workspace exposes no action for the previous page")
-while current_page.keys[#current_page.keys] ~= "fixture-36" do
-	assert(panel.key(state, { name = "page_down" }, block_cx), "last workspace is reachable by keyboard")
-	local next_page = workspace_view()
-	assert(next_page.keys[1] ~= current_page.keys[1], "page navigation must advance")
-	current_page = next_page
+local scroll_catalog = workspace_view()
+check(#scroll_catalog.keys == 36 and scroll_catalog.keys[1] == "fixture-01"
+	and scroll_catalog.keys[36] == "fixture-36" and scroll_catalog.scroll.p.max.h == "10lines"
+	and scroll_catalog.scroll.c[1].p == scroll_catalog.table and scroll_catalog.table.selectable,
+	"all workspace IDs are in one bounded native scroll table")
+panel.event(state, { ev = "select", id = "main.workspace-table", item = "fixture-36" }, block_cx)
+panel.event(state, { ev = "activate", id = table_id, item = "absent-workspace" }, block_cx)
+check(workspace_view().table.selected == "fixture-01" and state.request == nil,
+	"the old table ID and an unknown workspace ID cannot open details or prepare a launch")
+for index = 2, 36 do
+	check(panel.key(state, { name = "down" }, block_cx), "Down reaches each workspace")
+	check(state.selection.workspace_id == string.format("fixture-%02d", index), "Down selects the exact workspace ID")
 end
+local keyed_last = workspace_view()
+check(keyed_last.table.selected == "fixture-36" and keyed_last.detail == nil
+	and keyed_last.record == nil and #keyed_last.hrefs == 0,
+	"keyboard selection reaches the last workspace without preparing a launch")
+check(panel.key(state, { name = "up" }, block_cx) and state.selection.workspace_id == "fixture-35", "Up moves to the previous workspace")
+check(panel.key(state, { name = "home" }, block_cx) and state.selection.workspace_id == "fixture-01", "Home moves to the first workspace")
+check(panel.key(state, { name = "end" }, block_cx) and state.selection.workspace_id == "fixture-36", "End moves to the last workspace")
+check(panel.key(state, { name = "enter" }, block_cx), "Enter opens the highlighted workspace details")
+local keyed_detail = workspace_view()
+check(keyed_detail.detail ~= nil and keyed_detail.table.selected == "fixture-36"
+	and #keyed_detail.hrefs == 1 and tern.json.decode(keyed_detail.record.spans[1].t).workspace == "fixture-36",
+	"Enter prepares only the selected workspace's explicit Work On link")
+panel.key(state, { name = "home" }, block_cx)
+check(workspace_view().record == nil and state.request == nil,
+	"keyboard movement from open details invalidates their launch request")
 panel.event(state, { ev = "select", id = table_id, item = "fixture-36" }, block_cx)
 local final_detail = workspace_view()
-check(final_detail.table.selected == "fixture-36" and final_detail.detail ~= nil and #final_detail.hrefs == 1,
-	"mouse and keyboard paging reach the last workspace and open only its detail")
+check(final_detail.table.selected == "fixture-36" and final_detail.detail ~= nil and #final_detail.hrefs == 1
+	and state.request.workspace == "fixture-36",
+	"pointer selection from the nested table opens the last workspace details")
 
 block_cx.cols = 150
 local wide_catalog = workspace_view()
-block_cx.cols = 70
 block_cx.rows = 31
 local short_catalog = workspace_view()
-check(wide_catalog.keys[#wide_catalog.keys] == "fixture-36" and wide_catalog.table.selected == "fixture-36"
-	and short_catalog.keys[#short_catalog.keys] == "fixture-36" and short_catalog.table.selected == "fixture-36"
-	and detail_below_list(wide_catalog) and detail_below_list(short_catalog),
-	"width-only and height-only resize preserve the selected workspace and vertical details")
 block_cx.rows = 12
-local minimum_page = workspace_view()
-check(#minimum_page.keys == 1 and minimum_page.keys[1] == "fixture-36"
-	and table.find(minimum_page.order, "workspace-pages") < table.find(minimum_page.order, "workspace-table"),
-	"short pane keeps pagination controls and a selected row")
+local minimum_catalog = workspace_view()
+for _, view in ipairs({ wide_catalog, short_catalog, minimum_catalog }) do
+	check(#view.keys == 36 and view.table.selected == "fixture-36" and view.scroll.p.max.h == "10lines"
+		and table.find(view.order, "work-controls") < table.find(view.order, "workspace-scroll")
+		and detail_below_list(view) and view.hrefs[1] == final_detail.hrefs[1],
+		"width-only and height-only resize preserve controls, bounded scroll, selection and details")
+end
+block_cx.cols = 70
 block_cx.rows = 42
 
 catalog_notice = "setup_required: Agent is missing."
