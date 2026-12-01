@@ -403,8 +403,8 @@ if section == nil or section == "plan_import" then
 		"wildcard scopes match nothing that escapes the project (parent segment, absolute path)")
 	check(not rules.path_in_scope("src/**", "src/../../secret") and not rules.path_in_scope("*", "C:/Windows/x") and not rules.path_in_scope("**", "../x"),
 		"wildcard scopes also refuse an embedded parent segment and a drive path")
-	check(rules.path_in_scope("**", "..config/agent.txt") and rules.path_in_scope("*", "..config") and not rules.path_in_scope("**", "..") and not rules.path_in_scope("**", "..\\secret"),
-		"a name that merely starts with two dots is an ordinary path; only a leading `..` segment escapes")
+	check(rules.path_in_scope("**", "..config/agent.txt") and rules.path_in_scope("*", "..config") and not rules.path_in_scope("**", "..") and rules.path_in_scope("**", "..\\notes.txt"),
+		"a name that merely starts with two dots (even `..\\notes.txt`) is an ordinary path; only a leading `..` segment escapes")
 	check(not rules.path_in_scope("*", "../secret") and not rules.path_in_scope("**", "../secret") and not rules.path_in_scope("*", "/etc/passwd")
 		and not rules.path_in_scope("**", "/etc/passwd") and not rules.path_in_scope("*", "c:/x") and not rules.path_in_scope("**", "c:/x"),
 		"`*` and `**` still refuse a parent segment, an absolute path and a drive path")
@@ -628,7 +628,7 @@ if section == nil or section == "plan_import" then
 	check(not has(two_tasks("AFTER this step, run it.").depends_on or {}, "this") and not has(two_tasks("AFTER this step, run it.").depends_on or {}, "step"), "prose AFTER still ignores ordinary words")
 	-- A task may really be called AND: only the exact lower-case word separates ids, and the edge is kept.
 	local and_plan = importer.parse(plan({ "# Feature: X", "### Checkpoint 1 — One", "#### Task AND — First", "**INDEPENDENT**", "Work.",
-		"#### Task A2 — Second", "DEPENDS: AND", "Work." }))
+		"#### Task A2 — Second", "**INDEPENDENT**", "DEPENDS: AND", "Work." }))
 	check(and_plan ~= nil and has(and_plan.checkpoints[1].tasks[2].depends_on or {}, "AND"), "DEPENDS: AND keeps the edge to a task really named AND")
 	local sep_plan = importer.parse(plan({ "# Feature: X", "### Checkpoint 1 — One", "#### Task A1 — First", "**INDEPENDENT**", "Work.",
 		"#### Task A2 — Second", "**INDEPENDENT**", "Work.", "#### Task A3 — Third", "DEPENDS: A1 and A2", "Work." }))

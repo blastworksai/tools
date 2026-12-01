@@ -192,8 +192,8 @@ function M.path_in_scope(entry: string, p: string): boolean
 	if not first then return M.path_within(entry, p) end
 	local _, wildcards = entry:gsub("[%*%?]", "")
 	if entry:find("[%[{]") or wildcards > 8 then return false end
-	-- A wildcard never reaches outside the project: a leading `..` SEGMENT, an absolute path or a drive path matches nothing (`..config` is an ordinary name).
-	if p:sub(1, 1) == "/" or p:match("^%a:") ~= nil or p == ".." or p:sub(1, 3) == "../" or p:sub(1, 3) == "..\\" then return false end
+	-- A wildcard never reaches outside the project: a leading `..` SEGMENT (git paths use `/`, so `..\x` is an ordinary file name), an absolute path or a drive path matches nothing (`..config` is an ordinary name).
+	if p:sub(1, 1) == "/" or p:match("^%a:") ~= nil or p == ".." or p:sub(1, 3) == "../" then return false end
 	if glob_match(entry, p, 1, 1, {}) then return true end
 	for index = #p, 1, -1 do
 		if p:sub(index, index) == "/" and glob_match(entry, p:sub(1, index - 1), 1, 1, {}) then return true end
