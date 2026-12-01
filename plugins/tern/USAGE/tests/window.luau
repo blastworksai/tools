@@ -484,11 +484,20 @@ local started = os.clock()
 for _ = 1, 200 do timed.status({}) end
 check((os.clock() - started) / 200 < 0.004, "the status formatter stays within its 4 ms budget")
 -- Status reads the window's companion. Details opens on the attached host.
-local function setup_required_window()
-	local w = launch(false, true)
+local function setup_required_window(w)
+	w = w or launch(false, true)
 	w:tick()
 	w:reply("ensure", nil, { code = "setup_required", message = "Set up USAGE" })
 	return w
+end
+local function check_held_startup(w, platform)
+	local starting_bar = w.status({})
+	setup_required_window(w)
+	local bar = w.status({})
+	check(#bar == 1 and bar[1].text == "USAGE",
+		platform .. " with local setup required and a remote host shows only the launcher")
+	check(#starting_bar == 1 and starting_bar[1].text == "USAGE",
+		platform .. " while the local companion starts shows only the launcher")
 end
 local function texts(w)
 	local out = {}
@@ -513,6 +522,7 @@ check(runtime.json.encode(hold_off.picks[#hold_off.picks]):find("PLATFORM HOLD Â
 	"local Setup keeps the Windows hold explanation")
 reset_store({ [STATUS_KEY] = { version = 1, migration_complete = true, enabled = true, selected = {} } })
 local hold_on = on_host("remote")
+check_held_startup(hold_on, "Windows")
 ready(hold_on, roster)
 local remote_bar = hold_on.status({})
 check(#remote_bar == 1 and remote_bar[1].text == "USAGE", "a platform hold does not add a status chip")
@@ -532,7 +542,8 @@ hold_on.commands.details.run(hold_on.cx)
 check(#hold_on.created == 1 and hold_on.created[1].kind == "usage.accounts" and #hold_on.requests == 0,
 	"the launcher still opens Details in the attached session without reading the local companion")
 os_override = "macos"
-local mac_hold = launch(false, true)
+local mac_hold = on_host("remote")
+check_held_startup(mac_hold, "macOS")
 ready(mac_hold, roster)
 check(#mac_hold.status({}) == 1 and mac_hold.status({})[1].text == "USAGE",
 	"a macOS window withholds local companion quotas")
