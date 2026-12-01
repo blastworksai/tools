@@ -2,12 +2,12 @@
 
 ## 0.6.8
 
-- **The oldest open question is the one shown.** Ids were compared as text, so a worker with gate-9 and gate-10 open showed gate-10 first in health. Gates and landing items are now ordered by the number in their id (SKILLS-309).
-- **A late confirm no longer reports a false change.** Confirming "Forget this orchestration" after more than 60 seconds showed "The orchestration changed" although the forget went ahead. It now ends at pending, with no notice (SKILLS-309).
-- **A plan with a repeated check imports.** A task listing the same validation check twice could never run, because both copies got one id and the manifest refused it. The second copy gets its own id; other check ids are unchanged (SKILLS-309).
-- **"DEPENDS: none" and prose "AFTER" lines import.** "DEPENDS: none" and an "AFTER this step" sentence no longer fail the import. A prose AFTER line keeps only task ids such as A1 or 1A (SKILLS-309).
+- **The oldest open question is the one shown.** Ids were compared as text, so a worker with gate-9 and gate-10 open showed gate-10 first in health. The worker's gate and landing lookups now each select the eligible item with the lowest numeric ID suffix (SKILLS-309).
+- **A late confirm no longer reports a false change.** Confirming "Forget this orchestration" after more than 60 seconds showed "The orchestration changed" although the forget went ahead. Once the window sees the saved forget request, it shows pending without a false change notice (SKILLS-309).
+- **A task can run with repeated validation check bullets.** Repeating an executable check bullet used to give both copies the same ID, which the manifest refused. Each copy now gets its own ID (SKILLS-309).
+- **Dependency parsing accepts "DEPENDS: none" and ignores ordinary words in prose "AFTER" lines.** A prose `AFTER` line keeps tokens shaped like task IDs, such as `A1` or `1A`. Each retained ID must name an existing task, and the dependencies must be free of cycles (SKILLS-309).
 - **A wildcard scope stays inside the project.** A `*` or `**` scope entry no longer admits `../`, absolute or drive paths. Names that only start with two dots stay in scope (SKILLS-309).
-- **Smaller fixes.** A fresh usage reading taken in the same second as the window's clock shows as current, not "observation time unknown". A removed plan node linked from several cards gives one duplicate-provenance conflict, not one per card. The orchestration menu lists "Forget this orchestration…" once (SKILLS-309).
+- **Smaller fixes.** A fresh usage reading from the same clock second can now show as current. A removed plan node linked from several cards gives one duplicate-provenance conflict, not one per card. The orchestration menu lists "Forget this orchestration…" once (SKILLS-309).
 
 ## 0.6.7
 
