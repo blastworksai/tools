@@ -248,6 +248,22 @@ if section=='page_navigation' then
   end
   return nil
  end
+ local function search_for(query)
+  check(definition.key(state,{name=query:sub(1,1),text=query},cx),'start a page search for '..query)
+  local props=pane()
+  check(props.query==query and props.cursor==#query,'the source page applies the search')
+  return props
+ end
+ local function press(row)
+  check(row and row.control.k=='action','the source action remains visible under search')
+  definition.event(state,{ev='action',id=native,act=row.control.act,value=row.id},cx)
+ end
+ local function check_destination(page,id)
+  local props=pane()
+  local rowId=state.prefs_keys['row:'..id] or id
+  check(props.page==page and props.query==nil and props.cursor==nil and find_row(props,rowId),
+   page..' shows '..id..' after navigation from a filtered page')
+ end
  for index,page in ipairs(pages) do
   navigate(page[1])
   local prefs=pane()
@@ -281,10 +297,43 @@ if section=='page_navigation' then
  check(definition.key(state,{name='left'},cx) and pane().page=='setup','keyboard changes the active sidebar page')
  navigate('spawn')
  check(find_row(pane(),'open-setup')~=nil and not find_row(pane(),'advanced'),'empty roster has a native setup action and no inert Advanced')
- check(A.edit(state.binding,snapshot().config_revision,'replace-records',{records={record('page-fixture')}}),'seed a disposable launch choice')
+ navigate('setup')
+ definition.event(state,{ev='action',id=native,act='advanced-open'},cx)
+ press(find_row(search_for('Inspect or re-prepare agents'),'setup-managed-advanced'))
+ check_destination('managed','managed-existing')
+ for _,addition in ipairs({
+  {'Add agent on this machine','setup-add-local','local-agent'},
+  {'Add SSH record manually','setup-add-ssh','ssh-agent'},
+ }) do
+  navigate('setup')
+  press(find_row(search_for(addition[1]),addition[2]))
+  check_destination('agents','settings-review:'..addition[3])
+ end
+ navigate('managed')
+ local existing=assert(find_row(pane(),'managed-existing'))
+ for _,option in ipairs(existing.control.options) do
+  if state.prefs_values[option.value]=='local-agent' then
+   definition.event(state,{ev='change',id=native,item=existing.id,value=option.value},cx)
+   break
+  end
+ end
+ press(find_row(search_for('Review agent settings'),'managed-review-agent'))
+ check_destination('agents','settings-review:local-agent')
+ check(state.provider_filter=='Local agent' and state.label_filter=='Default','managed review keeps the selected agent filters')
+ navigate('runtime')
+ search_for('Reload saved settings')
  definition.event(state,{ev='action',id='main',act='page',value='start'},cx)
+ check_destination('setup','setup-add-local')
+ check(A.edit(state.binding,snapshot().config_revision,'replace-records',{records={record('page-fixture')}}),'seed a disposable launch choice')
+ navigate('setup')
+ search_for('Reload saved settings')
+ definition.event(state,{ev='action',id='main',act='page',value='start'},cx)
+ check_destination('spawn','spawn-agent')
  local roster=assert(find_row(pane(),'spawn-agent'))
  check(state.page=='spawn' and roster.control.value=='','ordinary start entry opens the unselected roster')
+ definition.event(state,{ev='activate',id=native,item=roster.id},cx)
+ check(state.editing and state.editing.row==roster.id,'the native roster activates a choice editor')
+ check(definition.key(state,{name='tab'},cx) and state.editing==nil,'Tab still closes the choice editor and advances focus')
  definition.event(state,{ev='change',id=native,item=roster.id,value=roster.control.options[1].value},cx)
  local launch=assert(find_row(pane(),'spawn-start'))
  navigate('setup');navigate('spawn')
@@ -357,6 +406,13 @@ do
  definition.key(state,{name='left'},cx)
  definition.key(state,{name='backspace'},cx)
  check(state.editing.draft=='/fixture/x' and state.editing.cursor==9,'replacement text keeps UTF-16 caret and deletion boundaries')
+ for _,shift in ipairs({false,true}) do
+  local focused=state.focus
+  local key=if shift then 'Shift+Tab' else 'Tab'
+  check(definition.key(state,{name='tab',shift=shift},cx),key..' is handled while editing a replacement')
+  check(state.editing and state.editing.draft=='/fixture/x' and state.editing.cursor==9 and state.focus==focused and writes==beforeWrites,
+   key..' keeps the uncommitted text, caret and focus')
+ end
  check(definition.key(state,{name='escape'},cx) and state.editing==nil and writes==beforeWrites and snapshot().records[1].cwd==original.cwd,
   'Escape abandons the replacement without touching the saved value')
 end
@@ -393,6 +449,7 @@ edited=activate()
 edited.fresh_arguments={'--fresh','--task','fixture-private-review-argument'};edited.task_argument_index=3
 edited.model='model-new';edited.profile='profile-new';edited.selector_evidence='fixture-only-selector-evidence'
 check(definition.key(state,{name='paste',text=runtime.json.encode(edited)},cx),'replacement JSON uses the ordinary paste path')
+check(definition.key(state,{name='tab',shift=true},cx),'Shift+Tab keeps the full-record editor active for explicit commit')
 check(definition.key(state,{name='enter'},cx),'full-record JSON saves through existing keyboard commit')
 local changed=snapshot()
 check(changed.config_revision==baseline.config_revision+1,'full-record save uses one canonical revision increment')

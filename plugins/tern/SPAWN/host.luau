@@ -211,6 +211,10 @@ local function setup_client(inventory,window)
 	end
 	return found
 end
+local function navigate_page(state,page)
+	state.page=page
+	state.query=nil;state.search_cursor=nil
+end
 local function reload(state)
 	if not state.binding then return false end
 	local snapshot,err=Authority.snapshot(state.binding,Executor.epoch())
@@ -226,10 +230,11 @@ local function reload(state)
 		end
 	end
 	if state.choose_start_page then
-		state.page="setup"
+		local page="setup"
 		for _,record in ipairs(snapshot.records) do
-			if not record.review_required and type(record.command)=="string" and record.command:find("%S") and (record.backend~="native-agent" or type(record.prompt)=="string" and record.prompt:find("%S")) then state.page="spawn";break end
+			if not record.review_required and type(record.command)=="string" and record.command:find("%S") and (record.backend~="native-agent" or type(record.prompt)=="string" and record.prompt:find("%S")) then page="spawn";break end
 		end
+		navigate_page(state,page)
 		state.choose_start_page=nil
 	end
 	local obligation,probe_error=Authority.setup_probe_read(state.host_key)
@@ -1622,8 +1627,8 @@ local function runtime_sections(state)
 end
 local function request_page_context(state,entry)
 	clear_settings_review(state,false)
-	state.page_only=true;state.page_entry=entry;state.page=entry.page;state.native_window=entry.native_window
-	state.query=nil;state.search_cursor=nil;state.editing=nil;state.focus=nil
+	state.page_only=true;state.page_entry=entry;state.native_window=entry.native_window
+	navigate_page(state,entry.page);state.editing=nil;state.focus=nil
 	state.page_context_active=nil
 	state.page_context_request={entry=entry,nonce=string.format("page-%d-%08x-%08x",os.time(),math.random(1,2147483647),math.random(1,2147483647))}
 	state.notice="Waiting for SPAWN's own native context. Navigation has not created resources or completed setup."
@@ -2043,7 +2048,7 @@ definition={
 			if not entry then state.notice=why;return end
 			if state.native_window~=nil and state.native_window~=entry.native_window then state.notice="This SPAWN pane belongs to another native window; no page was rebound";return end
 			clear_settings_review(state,false)
-			if state.binding then clear_start_selection(state);state.page=entry.page;state.editing=nil;state.focus=nil;state.query=nil;state.search_cursor=nil;open(state,cx)
+			if state.binding then clear_start_selection(state);navigate_page(state,entry.page);state.editing=nil;state.focus=nil;open(state,cx)
 			else request_page_context(state,entry) end
 			return
 		end
@@ -2276,8 +2281,7 @@ definition={
 			if event.act=="page" and PAGE_IDS[event.value] then
 				clear_settings_review(state,false)
 				if state.page_only and not state.binding then if state.page_entry then request_page_context(state,state.page_entry) end;return end
-				state.page=event.value;state.focus=nil;state.editing=nil;state.armed=nil
-				state.query=nil;state.search_cursor=nil
+				navigate_page(state,event.value);state.focus=nil;state.editing=nil;state.armed=nil
 				clear_start_selection(state)
 				open(state,cx);return
 			end
@@ -2505,11 +2509,11 @@ definition={
 				end,if route.user=="" then route.cwd else nil)
 				return
 			end
-			if op=="managed-open" then state.page="managed";return end
+			if op=="managed-open" then navigate_page(state,"managed");return end
 			local review_id=op:match("^managed%-review:(.+)$")
 			if review_id then
 				local record=record_by_id(state,review_id)
-				if record then state.page="agents";state.provider_filter=record.provider;state.label_filter=record.account_label;state.editing=nil end
+				if record then navigate_page(state,"agents");state.provider_filter=record.provider;state.label_filter=record.account_label;state.editing=nil end
 				return
 			end
 			local enable_id=op:match("^managed%-enable:(.+)$")
@@ -2659,7 +2663,7 @@ definition={
 				while record_by_id(state,id) do n+=1;id=base.."-"..tostring(n) end
 				local records=Authority.clone(state.config.agents)
 				table.insert(records,{id=id,provider=if op=="add-ssh" then "SSH agent" else "Local agent",account_label="Default",backend=if op=="add-ssh" then "ssh-command" else "local-terminal",enabled=true,placement="tab",arguments={},review_required=true,review_reason="Review this account's launch command and routing"})
-				state.page="agents";mutate(state,cx,expected,"replace-records",{records=records});return
+				navigate_page(state,"agents");mutate(state,cx,expected,"replace-records",{records=records});return
 			end
 			if op=="launch-setup" then
 				if setup_active(state) then state.notice="Guided setup is already active. Review its result or finish the original helper first.";return end
@@ -2751,6 +2755,7 @@ definition={
 		local is_text=editing and type(editing.draft)=="string"
 		local unmodified=not (key.ctrl or key.alt or key.meta)
 		if key.name=="tab" and unmodified then
+			if is_text then return true end
 			local order=state.prefs_focus_order or {}
 			if #order==0 then return false end
 			state.search_cursor=nil
