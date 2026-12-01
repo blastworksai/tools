@@ -87,7 +87,13 @@ pause()
 local state=definition.init(cx,{runtime.json.encode({host={name='fixture'},native_window='fixture-window'})},nil)
 check(state.binding~=nil and state.snapshot~=nil,'host opens through original native membership boundary')
 pause()
-local function prefs()pause();return definition.view(state,cx).main.children[1].c[2].p end
+local function prefs()
+ pause()
+ for _,node in ipairs(definition.view(state,cx).main.children) do
+  if node.k=='prefs' and node.p.key=='spawn-prefs' then return node.p end
+ end
+ error('shared SPAWN preferences view is missing')
+end
 local function rows_of(page)
  state.page=page
  local found,ordered,sections={},{},{}

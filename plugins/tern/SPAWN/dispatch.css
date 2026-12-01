@@ -5,3 +5,12 @@
 [data-surface='plugin.spawn.dispatch'] [data-role='spawn.dispatch.lease'] {
 	display: none;
 }
+
+/* Keep the preferences document within the pane so only its rows scroll. */
+.sf-main[data-surface='plugin.spawn.spawner'] {
+	position: relative;
+}
+.sf-main[data-surface='plugin.spawn.spawner'] > [data-id='main.spawn-prefs'] {
+	position: absolute;
+	inset: 0;
+}
