@@ -296,4 +296,16 @@ do
 	local off = fixture(); off.installed = true; off:open(); off:settle(page({ record("a") })); off:tick(); off:usage({}, nil, nil, "display_disabled")
 	check(detail(off):find("enable Show usage in ORCH+ in USAGE", 1, true) ~= nil and detail(off):find("Tern's own usage widget", 1, true) == nil, "USAGE installed but disabled: old text, no hint")
 end
+do
+	-- SKILLS-309: the picker's clock has whole-second granularity while readings carry real milliseconds,
+	-- so a reading taken earlier in the same second is current, not "observation time unknown".
+	local function detail(f) return f.form.spec.items[1].detail end
+	local same_second = fixture(); same_second:open(); same_second:settle(page({ record("a") }))
+	same_second:usage({ same_second:reading("a", { observed_at_ms = same_second.wall * 1000 + 500 }) }, true); same_second:tick(); same_second:usage({}, true)
+	check(detail(same_second):find("current", 1, true) ~= nil and detail(same_second):find("observation time unknown", 1, true) == nil and detail(same_second):find("42%%") ~= nil,
+		"a usage reading 500 ms after the whole-second clock shows as current")
+	local future = fixture(); future:open(); future:settle(page({ record("a") }))
+	future:usage({ future:reading("a", { observed_at_ms = future.wall * 1000 + 5000 }) }, true); future:tick(); future:usage({}, true)
+	check(detail(future):find("observation time unknown", 1, true) ~= nil, "a reading from the real future is still refused")
+end
 return "picker_ui: " .. checks .. " checks"

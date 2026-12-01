@@ -443,6 +443,17 @@ if section == nil or section == "board" then
 	check(#removal.removed == 2, "removed checkpoint and child task remain visible retained history, not silently deleted")
 	local retired = 0; for _, item in ipairs(removal.updates) do local metadata = projection(item.fields.text); if metadata and metadata.retired then retired += 1 end end
 	check(retired == 2, "unmodified removed hierarchy cards get explicit historical provenance")
+	-- SKILLS-309: two native cards on one removed source node are ONE ambiguity, reported once, and both stay as removed history.
+	local twin
+	for i, item in ipairs(description.creates) do if item.task_id == "B1" then twin = board.lanes[1].cards[i] end end
+	assert(twin, "the board holds a card for task B1")
+	local twin_copy = table.clone(twin); twin_copy.id = "twin-of-removed-card"; table.insert(board.lanes[1].cards, twin_copy)
+	local twinned = assert(project(removed, "/host/plan.md", board, "Work"))
+	local twin_conflicts, twin_removed = 0, 0
+	for _, item in ipairs(twinned.conflicts) do if item.task_id == "B1" and item.code == "duplicate_provenance" then twin_conflicts += 1 end end
+	for _, item in ipairs(twinned.removed) do if item.task_id == "B1" then twin_removed += 1 end end
+	check(twin_conflicts == 1 and twin_removed == 2, "two cards on one removed node give one duplicate_provenance conflict and two removed entries (got " .. twin_conflicts .. " conflicts, " .. twin_removed .. " removed)")
+	table.remove(board.lanes[1].cards)
 	local lower = assert(parser.parse([[# Feature: Concrete source
 ## CP1 — Delivery
 ### Task A1 — Change a file

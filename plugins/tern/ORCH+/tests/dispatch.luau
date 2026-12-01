@@ -21,7 +21,7 @@ local sections = { fixture = true, core = true, control_rebind = true, receipts 
 	project_observation = true, project_repository_guards = true, migration_start_guards = true, enrol_route_cancel = true,
 	project_history_reuse = true, project_reserve = true, rollover_location = true, project_start_rollover = true,
 	legacy_observation = true, legacy_worker_roles = true, current_observation = true, compaction_retry = true, catalog_paging = true,
-	make_room = true, rollover_paused_budget = true, coordinator_fast_window = true, coordinator_fast_window_start = true, coordinator_fast_window_rollover = true }
+	make_room = true, id_order = true, rollover_paused_budget = true, coordinator_fast_window = true, coordinator_fast_window_start = true, coordinator_fast_window_rollover = true }
 assert(section == nil or sections[section], "unknown dispatch test section: " .. tostring(section))
 local runtime, environment = tern, getfenv()
 -- Absence stays absent; explicit JSON null remains available to negative wire tests.
@@ -8968,5 +8968,26 @@ if section == nil or section == "make_room" then
 	check(config.deploy_room(d) == false, "64 deploys still running refuse a 65th")
 	d.deploys["dep-7"].status = "deployed"
 	check(config.deploy_room(d) == true and d.deploys["dep-7"] == nil, "a settled deploy is evicted to make room")
+end
+if section == nil or section == "id_order" then
+	-- SKILLS-309: ids are prefix .. unpadded serial, so the oldest open gate or landing item is the lowest serial, not the lowest string.
+	-- gate_for and landing_open are file-local; this copy of dispatch.luau exports exactly those two names through a patched final line (production source untouched).
+	local source = runtime.fs.read(root .. "/dispatch.luau")
+	local patched, replaced = source:gsub("\nreturn M%s*$", "\nM.__test_gate_for, M.__test_landing_open = gate_for, landing_open\nreturn M\n")
+	check(replaced == 1, "dispatch.luau still ends in a single `return M` the probe can extend")
+	local chunk = assert(loadstring(patched, "dispatch-id-order"))
+	setfenv(chunk, setmetatable({ tern = fake, require = function(n) return load(n, "") end }, { __index = environment }))
+	local probe = chunk()
+	local function gate(id, worker) return { id = id, worker_id = worker or "worker-1", phase = "pending" } end
+	local d = { gates = { ["gate-10"] = gate("gate-10"), ["gate-8"] = gate("gate-8"), ["gate-9"] = gate("gate-9"), ["gate-1"] = gate("gate-1", "worker-2") } }
+	check(probe.__test_gate_for(d, { worker_id = "worker-1" }).id == "gate-8", "the oldest open gate is gate-8, not gate-10")
+	d.gates["gate-8"].phase = "acknowledged"
+	check(probe.__test_gate_for(d, { worker_id = "worker-1" }).id == "gate-9", "with gate-8 closed the oldest open gate is gate-9, not gate-10")
+	d.gates["gate-9"].phase = "resolved"
+	check(probe.__test_gate_for(d, { worker_id = "worker-1" }).id == "gate-10" and probe.__test_gate_for(d, { worker_id = "worker-3" }) == nil, "a lone gate-10 is still found; another worker has none")
+	local function item(id) return { id = id, status = "granted", worker_id = "worker-1", holder = { worker_id = "worker-1" }, grants = { {} } } end
+	local landing = { landing = { items = { ["landing-10"] = item("landing-10"), ["landing-8"] = item("landing-8"), ["landing-9"] = item("landing-9") } } }
+	check(probe.__test_landing_open(landing, "worker-1", true).id == "landing-8", "the oldest held landing item is landing-8, not landing-10")
+	check(probe.__test_landing_open(landing, "worker-1").id == "landing-8" and probe.__test_landing_open(landing, "worker-2") == nil, "the unbound lookup picks the same oldest item; another worker holds none")
 end
 return "dispatch" .. (if section then "/" .. section else "") .. ": " .. tostring(checks) .. " checks passed"

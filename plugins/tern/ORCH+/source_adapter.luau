@@ -516,13 +516,17 @@ function M.plan_to_board(plan: any, path: string, snapshot: any, lane: string, y
 			else table.insert(result.updates, { task_id = id, card_id = card.id, fields = fields, done = done, check_required = done ~= nil and done ~= card.done }) end
 		end
 	end
+	local reported = {}
 	for _, source in ipairs(source_cards) do
 		if yield_step then yield_step() end
 		if not present[source.task_id] then
 			table.insert(result.removed, source)
 			local matches = indexed[source.task_id]
 			if #matches ~= 1 then
-				table.insert(result.conflicts, { task_id = source.task_id, code = "duplicate_provenance" })
+				if not reported[source.task_id] then
+					reported[source.task_id] = true
+					table.insert(result.conflicts, { task_id = source.task_id, code = "duplicate_provenance" })
+				end
 				continue
 			end
 			local card = matches[1]
