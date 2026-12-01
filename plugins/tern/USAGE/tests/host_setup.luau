@@ -13,6 +13,17 @@ local module = chunk()
 local renders = 0
 local cx = { render = function() renders += 1 end }
 local state = module.new()
+local function read_response(expected_status, expected_id)
+	local node = module.response_node(state)
+	check(node.p and node.p.hidden == true and node.p.key == module.NODE and node.p.role == module.NODE,
+		"the native response node stays hidden and keyed")
+	local spans = node.p.spans
+	local span = if type(spans) == "table" and #spans == 1 then spans[1] else spans
+	local response = module.parse(if type(span) == "table" then span.t else span)
+	check(response ~= nil and response.status == expected_status and response.request_id == expected_id,
+		"the window can parse the correlated " .. expected_status .. " response from its native node")
+end
+read_response("request_required", nil)
 local function changed() changes += 1 end
 local serial = 0
 local function request(op, payload)
@@ -55,13 +66,14 @@ check(module.decode(runtime.json.encode(request("configure", { changes = { metad
 
 -- setup_state: the runtime check never installs, and only public setup fields leave the host.
 local first = send(request("setup_state", {}))
-check(state.response.request_id == first.request_id and state.response.status == "pending", "pending correlation")
+read_response("pending", first.request_id)
 send(request("setup_state", {}))
 check(#calls == 1, "one in-flight host Setup request per block")
 check(reply("ensure", { ok = true }).options.install_dependencies == false, "opening host Setup never installs dependencies")
 reply("setup_state", { source = { device_id = "11111111-1111-4111-8111-111111111111", generation = "g" },
 	settings = { role = "standalone", metadata_enabled = false, capacity_enabled = true, sharing_bind = "10.0.0.2", sharing_port = 49443 },
 	peers = { { device_id = "peer", revoked = false } }, certificate_fingerprint = string.rep("a", 64) })
+read_response("done", first.request_id)
 local value = state.response.value
 check(state.response.status == "done" and state.response.ok and value.settings.capacity_enabled == true and value.settings.metadata_enabled == false
 	and value.source.device_id == "11111111-1111-4111-8111-111111111111", "host state answers with the settings Setup shows")
@@ -97,20 +109,21 @@ reply("binding_candidates", { accounts = { { id = "claude-work", scope_id = "dev
 check(state.response.value.accounts[1].id == "claude-work", "binding candidates come from this host's SPAWN roster")
 
 -- Failures keep the companion's own code and fixed text.
-send(request("binding_candidates", {}))
+local failed = send(request("binding_candidates", {}))
 reply("binding_candidates", nil, { code = "source_metadata_disabled", message = "Headless usage reads are off." })
+read_response("failed", failed.request_id)
 check(not state.response.ok and state.response.status == "failed" and state.response.code == "source_metadata_disabled", "host refusal preserved")
 send({ version = 1, request_id = "bad-one", op = "configure", payload = { changes = { role = "hub" } } })
 check(#calls == 0 and state.response.request_id == "bad-one" and state.response.code == "invalid_request", "an invalid request is answered, never run")
 module.event(state, { ev = "action", act = "usage.capacity", value = runtime.json.encode(request("setup_state", {})) }, cx, changed)
 check(#calls == 0, "unrelated actions cannot reach host Setup")
 
-local view = runtime.json.encode(module.view(state))
-check(view:find(module.NODE, 1, true) ~= nil and view:find("USAGE_SETUP v1", 1, true) ~= nil, "keyed versioned response rendered")
-local parsed = module.parse(module.PREFIX .. runtime.json.encode(state.response))
-check(parsed ~= nil and parsed.request_id == "bad-one" and module.parse("USAGE_CAPACITY v1\n{}") == nil, "windows parse only this protocol's responses")
-send(request("configure", { changes = { display_enabled = true }, consent = { display = true } }))
+read_response("failed", "bad-one")
+check(module.parse("USAGE_CAPACITY v1\n{}") == nil, "windows parse only this protocol's responses")
+local recovered = send(request("configure", { changes = { display_enabled = true }, consent = { display = true } }))
+read_response("pending", recovered.request_id)
 local displayChange = reply("configure", { settings = { display_enabled = true } })
+read_response("done", recovered.request_id)
 check(state.response.ok and displayChange.payload.changes.display_enabled and displayChange.payload.consent.display,
 	"confirmed display preference reaches the companion rather than a window-only setting")
 return "PASS " .. checks .. " host setup checks"

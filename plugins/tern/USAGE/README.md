@@ -12,7 +12,7 @@ Kimi · Main       ◇ —  usage source could not read this account
 
 USAGE reads the usage figures through each provider's own CLI or account endpoint, the same figures the CLI's `/usage` view shows. It does this headlessly: it never types into your agent sessions, never starts a model turn and never signs in for you. Percentages always mean **used**.
 
-![USAGE in the narrow sidebar (right) with two account PIPs open (left): per-window bars, reset times, countdowns and observation times](assets/screenshots/usage-views.png)
+![USAGE in the account sidebar (right) with two account PIPs open (left): per-window bars, reset times, countdowns and observation times](assets/screenshots/usage-views.png)
 
 *Narrow sidebar with two account PIPs, taken on a pre-release build. Account labels are blurred. Wording and colours differ slightly in 2.0.0: the source reads "headless read", and current values use the [colour gradient](#reading-the-numbers).*
 
@@ -140,17 +140,16 @@ USAGE has no Files pane button. Its buttons live in Tern's status bar:
 - Clicking an account segment opens that account's detail pane, which shows its reset time and countdown. Tern's status segments have no tooltip, width or height API, so nothing more is claimed on hover. If the segment cannot be clicked, use the **USAGE Account N** commands in the Command Palette.
 - A selection is stored under the SPAWN scope and account id, so a rename keeps it. A removed account draws nothing and no row is invented; its tick is kept in case it returns. The checkboxes are checked against the current account list each time, so a stale one cannot change anything.
 - Fresh install: master Off, nothing ticked, so the bar shows only the launcher. Upgrade or reinstall with retained USAGE data: master On, with exactly the accounts the old first-three summary showed (provider order), chosen once when the first account list arrives. Whether an install is fresh or retained is decided at its first start, before the companion creates any data.
-- With the master Off (the default on a fresh install) the bar shows only the **USAGE** launcher. The setup-required, platform-hold, loading, partial and refresh-progress notices appear only while the master is On. **USAGE Diagnostics** and **USAGE Setup** always list the platform hold and the missing setup, whatever the master says.
+- With the master Off (the default on a fresh install) the bar shows only the **USAGE** launcher. The setup-required, loading, partial and refresh-progress notices appear only while the master is On. **USAGE Diagnostics** and **USAGE Setup** always list the platform hold and the missing setup, whatever the master says.
 
 ### Layouts
 
 | Layout | Where | Shows |
 | --- | --- | --- |
-| **Narrow** (default) | A sidebar split to the right of your current pane (22% wide). | One compact row per account. Clicking an account opens a floating account PIP with its full details. |
-| **Wide** | A wider sidebar (45%). | Full detail cards for every account. |
+| **Accounts** (default) | A sidebar split to the right of your current pane. | An Account, Quota and State table, or the same facts in compact groups when space is tight. Select an account to see its details and open its floating pop-out. |
 | **Bottom** | A split below your current pane (22% high), as wide as that pane. | Compact rows that wrap onto as many lines as the roster needs. |
 
-The number of rows always follows your SPAWN roster; there is no fixed limit. USAGE panes are ordinary Tern panes: resize them, and scroll when the roster does not fit. The layout choice is stored per Tern installation and survives reloads. Changing it only replaces USAGE's own pane and never moves or closes your other panes. Account PIPs show only that account and have no Refresh or Configure buttons of their own.
+The number of rows always follows your SPAWN roster; there is no fixed limit. USAGE panes are ordinary Tern panes: resize them, and scroll when the roster does not fit. The layout choice is stored per Tern installation and survives reloads. A saved Wide choice opens Accounts until you choose a layout. Changing it only replaces USAGE's own pane and never moves or closes your other panes. Account PIPs show only that account and have no Refresh or Configure buttons of their own.
 
 Provider icons appear in every layout.
 
@@ -164,13 +163,13 @@ Provider icons appear in every layout.
 
 ### Reading the numbers
 
-**Platform hold comes first.** The current/last-known presentation below applies on qualified Linux source hosts. On macOS and Windows, USAGE replaces account readings and healthy status summaries with an explicit not-qualified hold. Setup and Diagnostics remain available for evaluation and recovery, but catalog status, retained data or a successful companion start never upgrades a reading to healthy.
+**Platform hold comes first.** The current/last-known presentation below applies on qualified Linux source hosts. A macOS or Windows source remains on hold pending qualification. Local Setup and Diagnostics explain that hold. A window on either platform can still display valid readings from a supported source.
 
 **Used, not remaining.** Every percentage is the share of the quota already used. A full bar means 100% used. Where a provider reports *remaining* (Antigravity), USAGE converts it.
 
 **Colours.** Current percentages and their ring are coloured on a gradient from green (0% used) to red (100% used), in 10% steps. Last-known, stale and unavailable values stay grey, so an old reading never looks live. A value kept because the provider login failed is shown as a warning instead, because signing in fixes it and waiting does not. The status-bar summary uses Tern's three status tones: green, amber from 70% and red from 90%; a failed login is amber.
 
-**Compact rows** show one quota per account: a measured weekly quota when there is one (the account-wide pool before model-specific pools), otherwise the next measured window. The countdown next to it belongs to that same quota:
+**Account rows** show one quota per account: a measured weekly quota when there is one (the account-wide pool before model-specific pools), otherwise the next measured window. In Bottom, the countdown next to it belongs to that same quota:
 
 ```text
 8% used · Resets in 03d 09:32:55
@@ -178,7 +177,7 @@ Provider icons appear in every layout.
 
 `03d` means **3 days left**, not a date. The countdown ticks every second without contacting the provider. When the reset time passes it says **Reset passed**, and the value becomes last-known until the next refresh. When the provider gave no reset time, no countdown is shown; USAGE never makes one up.
 
-**Detail cards** (wide layout and account PIPs) list every window separately, for example 5-hour, weekly and model-specific weekly quotas, each with its own bar, reset date and time zone, countdown and the time it was measured.
+**Selected account details and pop-outs** list every window separately, for example 5-hour, weekly and model-specific weekly quotas, each with its own bar, reset date and time zone, countdown and the time it was measured.
 
 **Current, last-known and unavailable.** The header always accounts for the whole roster, for example `14 accounts · 7 current · 2 last-known · 5 unavailable`:
 

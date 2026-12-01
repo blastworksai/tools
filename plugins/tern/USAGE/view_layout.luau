@@ -1,8 +1,36 @@
 --!strict
 -- Window-local ownership: never close, replace, move or type into an owner pane.
 local layout = {}
-local MODES = { narrow = { dir = "right", ratio = 0.22 }, wide = { dir = "right", ratio = 0.45 }, bottom = { dir = "down", ratio = 0.22 } }
+-- Native reference: at 1280 CSS px, 156 cells are available across the tab.
+-- The Account, Quota and State columns fit together at 68 cells. Leave two
+-- cells for the pane frame when deriving the initial split.
+local REFERENCE_COLUMNS = 156
+local CONFIG_COLUMNS = 40
+local MAX_OWNER_SHARE = 0.62
+layout.ACCOUNT_TABLE_COLS = 68
+local MODES = {
+	narrow = { dir = "right", ratio = (layout.ACCOUNT_TABLE_COLS + 2) / REFERENCE_COLUMNS },
+	bottom = { dir = "down", ratio = 0.22 },
+}
+
+-- Tern's ratio is local to the target leaf. A sibling pane can already have
+-- claimed part of the tab. Account for it without moving or resizing that pane.
+local function width_share(node: any, id: number, share: number): number?
+	if node == nil then return nil end
+	if node.pane ~= nil then return if node.pane == id then share else nil end
+	local ratio = if node.split == "right" then node.ratio else nil
+	local left = if type(ratio) == "number" then share * ratio else share
+	local right = if type(ratio) == "number" then share * (1 - ratio) else share
+	return width_share(node[1], id, left) or width_share(node[2], id, right)
+end
+
+local function right_ratio(cx: any, owner: any, ratio: number): number
+	local tab = if owner.tab ~= nil then cx.session:layout(owner.tab) else nil
+	local share = if tab ~= nil then width_share(tab.root, owner.pane, 1) else nil
+	return math.min(MAX_OWNER_SHARE, ratio / (share or 1))
+end
 function layout.mode(): string
+	-- A retained Wide preference reads as Accounts until the user picks a layout.
 	local value = tern.kv.get("usage_layout")
 	return if type(value) == "string" and MODES[value] ~= nil then value else "narrow"
 end
@@ -50,7 +78,10 @@ function layout.new()
 		local target = self:owner(cx, old or anchor)
 		if target == nil then return nil end
 		local options = MODES[mode]
-		local fresh = cx:new_block("usage.accounts", { mode }, "beside", { target = target, dir = options.dir, ratio = options.ratio, focus = false })
+		local owner = pane(cx, target)
+		if owner == nil then return nil end
+		local ratio = if mode == "bottom" then options.ratio else right_ratio(cx, owner, options.ratio)
+		local fresh = cx:new_block("usage.accounts", { mode }, "beside", { target = target, dir = options.dir, ratio = ratio, focus = false })
 		if fresh == nil then return nil end
 		self.owners[fresh] = target
 		if old ~= nil and owned(cx, old, "usage.accounts") then cx.layout:close(old); self.owners[old] = nil end
@@ -90,17 +121,24 @@ function layout.new()
 		if owner == nil then return false end
 		return open_detail(cx, owner, source.tab, account)
 	end
-	function self:config(cx: any, origin: number?)
+	function self:config(cx: any, origin: number?, focus: boolean?): number?
 		local target = origin or cx.session:focused()
 		local current = pane(cx, target)
-		if current == nil then return end
+		if current == nil then return nil end
 		for _, item in cx.session:panes() do
 			if item.block == "usage.config" and item.tab == current.tab then
-				cx.layout:focus(item.pane); return
+				if focus ~= false then cx.layout:focus(item.pane) end
+				return item.pane
 			end
 		end
-		local owner = self:owner(cx, target) or target
-		cx:new_block("usage.config", {}, "beside", { target = owner, dir = "right", ratio = 0.28, focus = true })
+		local owner = pane(cx, self:owner(cx, current.pane))
+		if owner == nil then return nil end
+		local ratio = right_ratio(cx, owner, CONFIG_COLUMNS / REFERENCE_COLUMNS)
+		local fresh = cx:new_block("usage.config", {}, "beside", {
+			target = owner.pane, dir = "right", ratio = ratio, focus = focus ~= false,
+		})
+		if fresh ~= nil then self.owners[fresh] = owner.pane end
+		return fresh
 	end
 	return self
 end
