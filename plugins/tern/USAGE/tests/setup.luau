@@ -37,15 +37,6 @@ setfenv(host_chunk, setmetatable({ tern = runtime, require = function(name)
 	return module
 end }, { __index = environment }))
 local host_block = host_chunk()
-local function role_node(node, role)
-	if type(node) ~= "table" then return nil end
-	if type(node.p) == "table" and node.p.role == role then return node end
-	for _, child in node.c or {} do
-		local found = role_node(child, role)
-		if found ~= nil then return found end
-	end
-	return nil
-end
 local setup = load("setup")
 local id = "11111111-1111-4111-8111-111111111111"
 local other = "22222222-2222-4222-8222-222222222222"
@@ -66,10 +57,15 @@ local function fresh()
 		function cx.hosts:current() live(); return { id = 2, kind = "remote", name = remote.name, state = "connected" } end
 		cx.session = {}
 		function cx.session:panes() live(); return remote.panes end
+		function cx.session:focused() live(); return remote.focus end
+		function cx.session:layout() live(); return { root = { pane = 11 } } end
+		cx.layout = { focus = forbidden }
 		function cx.session:surface(pane, options)
 			live()
 			if remote.block == nil or pane ~= remote.pane then return nil end
-			local node = role_node(host_block.view(remote.block), host_block.NODE)
+			assert(options.root == "main." .. host_block.NODE, "Setup prefers the exact response key")
+			local node = host_block.response_node(remote.block)
+			assert(node.p.hidden == true and node.p.key == host_block.NODE, "Setup reads the hidden keyed native node")
 			return { surface = { id = "config", role = "plugin.usage.config", mode = "block" }, main = { id = options.root, k = node.k, p = node.p } }
 		end
 		function cx.session:event(pane, event)
@@ -80,10 +76,11 @@ local function fresh()
 		end
 		function cx:new_block(kind, _args, _how, options)
 			live()
-			assert(kind == "usage.config" and options.focus == false, "only the host's config block is opened, without stealing focus")
+			assert(kind == "usage.config", "only the host's config block may open")
+			remote.options = options
 			remote.opened += 1
 			remote.pane, remote.block = 77, host_block.new()
-			table.insert(remote.panes, { pane = 77, block = kind })
+			table.insert(remote.panes, { pane = 77, tab = 1, block = kind })
 			return 77
 		end
 	elseif state.local_host then
@@ -102,13 +99,19 @@ end
 local function start(remote, local_host)
 	state = { rpc = {}, ui = {}, clipboard = {}, toasts = {}, kv = {}, context = 0, widgets = nil, setting_writes = 0, changed = 0, hosts = {},
 		timers = {}, host_rpc = {}, local_host = local_host,
-		remote = if remote then { name = remote, panes = {}, events = {}, opened = 0, changes = 0 } else nil }
+		remote = if remote then { name = remote, panes = { { pane = 11, tab = 1 } }, focus = 11,
+			events = {}, opened = 0, changes = 0 } else nil }
 	state.source = { source = { device_id = id },
 		settings = { role = "standalone", metadata_enabled = false, export_enabled = false, sharing_bind = runtime.json.null, sharing_port = 0 },
 		peers = {}, hub = runtime.json.null, certificate_fingerprint = string.rep("a", 64) }
 	state.diagnostics = { group_id = id, export_fields = { "provider", "principal/account identity", "organization/workspace/tenant scope", "account label", "subscription", "quota windows", "reset/observation times", "source/agent label" } }
 	state.status_opened = 0
-	state.entry = setup.new(function(cx) cx:toast("info", "changed"); state.changed += 1 end, function(cx) state.status_opened += 1 end)
+	local layouts = load("view_layout").new()
+	state.entry = setup.new(function(cx) cx:toast("info", "changed"); state.changed += 1 end, function(cx, focus)
+		if focus == false then return layouts:config(cx, nil, focus) end
+		state.status_opened += 1
+		return nil
+	end)
 	state.entry:open(fresh())
 	return state
 end
@@ -288,6 +291,10 @@ end
 remote_menu({ role = "standalone", metadata_enabled = false, capacity_enabled = false })
 check(#state.rpc == 0, "Setup on a window attached to a remote host does not configure this window's companion")
 check(state.remote.opened == 1 and state.remote.events[1].act == "usage.setup", "the request goes to the attached host's config block")
+local background = state.remote.options
+check(background.focus == false and background.target == 11 and background.dir == "right"
+	and background.ratio > 0.2 and background.ratio < 0.3 and state.remote.focus == 11,
+	"attached Setup uses the shared Configuration split without taking focus from its owner")
 check(state.toasts[1][1] == "USAGE Setup configures host vm-b"
 	and state.ui[1].options.placeholder == "USAGE Setup — host vm-b (attached source) · standalone · " .. other,
 	"Setup names the attached machine it configures and that machine's installation")

@@ -19,9 +19,11 @@ local POLL_MS = 15000
 -- when the collector publishes, a refresh completes, or the idle poll runs.
 local STATUS_MS = 1000
 local RENDER_MS = 1000
--- Tern reports pane width in cells; match the split breakpoint used by TODO.
-local SIDE_BY_SIDE_COLS = 112
 local ACCOUNT_TABLE = "usage-accounts"
+-- Measured against the 68-cell table with a mixed roster and stale quota ages.
+-- Budget extra cells for longer labels so Tern does not hide a fact to fit them.
+local TABLE_LABEL_BYTES = 28
+local TABLE_QUOTA_BYTES = 23
 local BUTTON_MIN = { h = "2lines" }
 local ACCOUNT_COLUMNS: { Col } = {
 	{ id = "account", head = "Account", grow = 1, priority = 3 },
@@ -32,6 +34,7 @@ local ACCOUNT_COLUMNS: { Col } = {
 type BlockState = {
 	kind: string,
 	mode: string,
+	legacy_wide: boolean?,
 	account: string?,
 	selected: string?,
 	problem: string?,
@@ -365,7 +368,7 @@ local function window_detail_node(window: UsageWindow, now_ms: number, selected:
 	return ui.node("col", { role = "usage-quota", gap = "xs" }, children)
 end
 
-local function account_detail(account: Account, now_ms: number, label: string, key: string?, wide: boolean?): Node
+local function account_detail(account: Account, now_ms: number, label: string, key: string?): Node
 	local summary = presentation.account_window(account)
 	local details: { Node } = {}
 	local source = USAGE_SOURCES[account.usage_source]
@@ -391,7 +394,7 @@ local function account_detail(account: Account, now_ms: number, label: string, k
 		}))
 	end
 	return ui.card(label, details, { role = "usage-account-card", key = "usage-detail",
-		basis = if wide then 0.37 else 1, grow = 1, icon = presentation.icons[account.provider] or "gauge" })
+		icon = presentation.icons[account.provider] or "gauge" })
 end
 
 local function controls(): Node
@@ -453,12 +456,25 @@ local function bottom_view(): Node
 	return ui.node("col", { role = "usage-bottom-root", gap = "xs" }, children)
 end
 
+local function compact_account(row: any, selected: boolean): Node
+	return ui.node("col", { key = row.id, role = "usage-compact-account", gap = "xs" }, {
+		ui.button(row.cells.account.text, {
+			variant = "quiet", size = "sm", min = BUTTON_MIN, icon = row.cells.account.icon,
+			on = selected, actions = { click = "select_account=" .. row.id },
+		}),
+		ui.node("row", { wrap = true, gap = "sm" }, {
+			ui.text(row.cells.quota.text),
+			ui.badge(row.cells.freshness.badge.text, row.cells.freshness.badge.tone),
+		}),
+	})
+end
+
 local function accounts_view(state: BlockState, cols: number?): Node
 	local children: { Node } = { controls(), ui.text(ui.span(refresh_text(), "muted")) }
 	local now_ms = wall_now()
 	local rows = {}
 	local detail: Node? = nil
-	local wide = cols ~= nil and cols >= SIDE_BY_SIDE_COLS
+	local label_bytes, quota_bytes = TABLE_LABEL_BYTES, TABLE_QUOTA_BYTES
 	local summary = if model ~= nil then presentation.summary(model, now_ms) else nil
 	if summary ~= nil and #summary.accounts > 0 then
 		table.insert(children, ui.text(ui.span(summary_text(summary), "muted")))
@@ -468,28 +484,35 @@ local function accounts_view(state: BlockState, cols: number?): Node
 			local freshness = FRESHNESS[quota_status]
 			local key = row_key(account.id)
 			local label = account_label(account, account.account_label, index)
+			local quota = quota_text(window, quota_status, now_ms)
+			local text_bytes = 0
+			for _, span in quota do text_bytes += #span.t end
+			label_bytes = math.max(label_bytes, #label)
+			quota_bytes = math.max(quota_bytes, text_bytes)
 			table.insert(rows, { id = key, cells = {
 				account = { text = label, icon = presentation.icons[account.provider] or "gauge" },
-				quota = { text = quota_text(window, quota_status, now_ms) },
+				quota = { text = quota },
 				freshness = { badge = { text = freshness[1], tone = freshness[2] } },
 			} })
-			if state.selected == key then detail = account_detail(account, now_ms, label, key, wide) end
+			if state.selected == key then detail = account_detail(account, now_ms, label, key) end
 		end
 	end
 	append_problems(children)
 	if #rows > 0 then
-		local grid = ui.node("table", {
-			key = ACCOUNT_TABLE, role = "usage-account-table", basis = if wide and detail ~= nil then 0.58 else 1,
-			grow = 1, cols = ACCOUNT_COLUMNS, rows = rows, selectable = true,
-			selected = if detail ~= nil then state.selected else nil,
-		})
-		if wide then
-			local content = { grid }
-			if detail ~= nil then table.insert(content, detail) end
-			table.insert(children, ui.node("row", { key = "usage-table-and-detail", gap = "md", align = "start" }, content))
-		else
-			table.insert(children, grid)
+		local table_cols = view_layout.ACCOUNT_TABLE_COLS
+			+ (label_bytes - TABLE_LABEL_BYTES) + (quota_bytes - TABLE_QUOTA_BYTES)
+		if cols == nil or cols >= table_cols then
+			table.insert(children, ui.node("table", {
+				key = ACCOUNT_TABLE, role = "usage-account-table", cols = ACCOUNT_COLUMNS, rows = rows,
+				selectable = true, selected = if detail ~= nil then state.selected else nil,
+			}))
 			if detail ~= nil then table.insert(children, detail) end
+		else
+			for _, row in rows do
+				local selected = state.selected == row.id
+				table.insert(children, compact_account(row, selected))
+				if selected and detail ~= nil then table.insert(children, detail) end
+			end
 		end
 	else
 		local empty = no_accounts_text()
@@ -545,7 +568,7 @@ local function config_view(state: BlockState): Node
 			ui.text(ui.span("USAGE Configuration", "strong")),
 			ui.button("", { icon = "x", title = "Close configuration", aria = "Close configuration", min = BUTTON_MIN, actions = { click = "close_config" } }),
 		}),
-		ui.node("row", { role = "usage-config-options" }, { ui.text("Layout:"), ui.text(ui.link("Narrow", "usage://layout/narrow")), ui.text(ui.link("Wide", "usage://layout/wide")), ui.text(ui.link("Bottom", "usage://layout/bottom")) }),
+		ui.node("row", { role = "usage-config-options" }, { ui.text("Layout:"), ui.text(ui.link("Accounts", "usage://layout/narrow")), ui.text(ui.link("Bottom", "usage://layout/bottom")) }),
 		ui.text(if refresh.saving then "Saving refresh interval…" elseif interval == nil then "Loading refresh interval…" elseif interval == 0 then "Refresh: Manual only" else "Refresh: every " .. tostring(interval) .. " seconds"),
 		ui.node("row", { role = "usage-config-options" }, { ui.text(ui.link("Manual", "usage://interval/0")), ui.text(ui.link("1 min", "usage://interval/60")), ui.text(ui.link("5 min", "usage://interval/300")), ui.text(ui.link("15 min", "usage://interval/900")), ui.text(ui.link("Custom…", "usage://interval/custom")) }),
 		ui.text(ui.span("Refresh schedule is shared with the source. Layout choice is saved here.", "muted")),
@@ -566,7 +589,10 @@ local function config_view(state: BlockState): Node
 	if refresh.preference_problem ~= nil then table.insert(children, ui.text(ui.span(if refresh.preference_problem == "Enter whole seconds from 60 to 86400, or choose Manual." then refresh.preference_problem else "Refresh schedule could not be saved or read. Try again.", "error"))) end
 	if state.problem ~= nil then table.insert(children, ui.text(ui.span(state.problem, "error"))) end
 	table.insert(children, status_settings.view(state.status))
-	if state.setup ~= nil then table.insert(children, host_setup.view(state.setup)) end
+	if state.setup ~= nil then
+		table.insert(children, ui.text(ui.span("Host Setup: USAGE Setup in a window attached to this machine configures this machine's companion, after you confirm each change there.", "muted")))
+		table.insert(children, host_setup.response_node(state.setup))
+	end
 	return ui.node("col", { role = "usage-config-root", gap = "sm" }, children)
 end
 
@@ -716,11 +742,12 @@ end
 local function on_event(event: UiEvent, state: BlockState, cx: BlockCx)
 	if state.kind == "accounts" and tern.runtime.os == "linux" then
 		local table_event = event.id == ACCOUNT_TABLE or event.id == "main." .. ACCOUNT_TABLE
-			or event.id == "main.usage-table-and-detail." .. ACCOUNT_TABLE
-		local row_select = (event.ev == "select" or event.ev == "activate") and table_event
-		if state.mode ~= "bottom" and row_select then
-			local account = account_for_key(event.item)
-			if account ~= nil then select_account(state, event.item, cx) end
+		local row_event = (event.ev == "select" or event.ev == "activate") and table_event
+		local compact_event = event.ev == "action" and event.act == "select_account"
+		if state.mode ~= "bottom" and (row_event or compact_event) then
+			local key = if row_event then event.item else event.value
+			local account = account_for_key(key)
+			if account ~= nil then select_account(state, key, cx) end
 			return
 		end
 		if event.ev == "action" and event.act == "close_account" and state.mode ~= "bottom" then
@@ -782,8 +809,11 @@ local function definition(kind: string): BlockDef<BlockState>
 					selected = saved.selected
 				end
 			end
-			if kind ~= "accounts" then mode = kind end
-			local state: BlockState = { kind = kind, mode = mode, account = account, selected = selected, setup = if kind == "config" then host_setup.new() else nil }
+			local legacy_wide = kind == "accounts" and mode == "wide"
+			if kind ~= "accounts" then mode = kind
+			elseif legacy_wide then mode = "narrow" end
+			local state: BlockState = { kind = kind, mode = mode, legacy_wide = legacy_wide, account = account,
+				selected = selected, setup = if kind == "config" then host_setup.new() else nil }
 			blocks[cx.pane] = { cx = cx, state = state }
 			if kind == "config" then
 				refresh:read_preferences()
@@ -818,7 +848,9 @@ local function definition(kind: string): BlockDef<BlockState>
 			if state.kind == "accounts" and state.mode ~= "bottom" then cx:render() end
 		end,
 		event = function(state: BlockState, event: UiEvent, cx: BlockCx) on_event(event, state, cx) end,
-		save = function(state: BlockState): any return { mode = state.mode, account = state.account, selected = state.selected } end,
+		save = function(state: BlockState): any
+			return { mode = if state.legacy_wide then "wide" else state.mode, account = state.account, selected = state.selected }
+		end,
 	}
 end
 

@@ -154,16 +154,15 @@ function host_setup.event(state: any, event: any, cx: any, changed: (() -> ())?)
 	end
 end
 
-function host_setup.view(state: any): any
+-- Keep this as a direct child of the block root: Setup reads it by key.
+function host_setup.response_node(state: any): Node
 	local node = tern.ui.text(host_setup.PREFIX .. tern.json.encode(state.response))
 	local props: { [string]: any } = node.p or {}
 	props.key = host_setup.NODE
 	props.role = host_setup.NODE
+	props.hidden = true
 	node.p = props
-	return tern.ui.node("col", { role = "usage-host-setup", gap = "xs" }, {
-		tern.ui.text(tern.ui.span("Host Setup: USAGE Setup in a window attached to this machine configures this machine's companion, after you confirm each change there.", "muted")),
-		node,
-	})
+	return node
 end
 
 return host_setup

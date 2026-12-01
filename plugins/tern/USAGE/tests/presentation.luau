@@ -373,10 +373,14 @@ local opened_account, opened_window = nil, nil
 cx.open = function(_self, url, opts)
 	opened_account, opened_window = url, if opts ~= nil then opts.window else nil
 end
-local compact = def.view(state, cx).main
-local account_table = assert(table_node(compact))
+local table_cols = load("view_layout").ACCOUNT_TABLE_COLS
+local full_cols = table_cols + 16 -- includes the longest synthetic provider and account name
+cx.cols = full_cols
+local accounts = def.view(state, cx).main
+local account_table = assert(table_node(accounts))
 local encoded_table = tern.json.encode(account_table)
-check(#account_table.p.rows == #ordered and count_roles(compact, "usage-account-card") == 0,
+check(#account_table.p.rows == #ordered and count_roles(accounts, "usage-account-card") == 0
+	and account_table.p.cols[1].head == "Account" and account_table.p.cols[2].head == "Quota" and account_table.p.cols[3].head == "State",
 	"compact starts with one native row per account and waits for a selection")
 check(encoded_table:find('"0% used"', 1, true) and encoded_table:find("Unmeasured", 1, true)
 	and encoded_table:find("Fresh", 1, true), "the native rows distinguish a measured zero from an unmeasured account")
@@ -410,20 +414,46 @@ detail_state = detail_def.init(detail_cx, {}, saved_detail)
 check(detail_state.account == ordered[1].id, "detail identity survives saved-block restoration")
 state = def.init(cx, { "wide" }, nil)
 cx.cols = 150
-check(state.mode == "wide" and table_node(def.view(state, cx).main) ~= nil, "wide uses the same native table")
-def.event(state, { ev = "select", id = "main.usage-table-and-detail.usage-accounts", item = first_row }, cx)
+check(state.mode == "narrow" and table_node(def.view(state, cx).main) ~= nil, "an old Wide argument uses the standard account view")
+def.event(state, { ev = "select", id = "main.usage-accounts", item = first_row }, cx)
 local saved = def.save(state)
 state = def.init(cx, {}, saved)
-check(state.mode == "wide" and table_node(def.view(state, cx).main).p.selected == first_row,
-	"saved layout and selection survive host reload")
-cx.cols = 70
-def.resize(state, 70, 40, cx)
-check(table_node(def.view(state, cx).main).p.selected == first_row, "resize retains the selected account")
+check(saved.mode == "wide" and state.mode == "narrow" and table_node(def.view(state, cx).main).p.selected == first_row,
+	"saved Wide and selection survive reload while rendering the standard view")
+cx.cols = 24
+def.resize(state, 24, 40, cx)
+local compact = def.view(state, cx).main
+local compact_text = tern.json.encode(compact)
+check(table_node(compact) == nil and count_roles(compact, "usage-compact-account") == #ordered
+	and compact_text:find("Synthetic claude", 1, true) and compact_text:find("0% used", 1, true)
+	and compact_text:find("Unmeasured", 1, true) and compact_text:find("Fresh", 1, true),
+	"unusually narrow panes keep all three account facts and distinguish measured zero")
+check(state.selected == first_row and count_roles(compact, "usage-account-card") == 1
+	and has_span(compact, "7 days · Sonnet") and find_span(compact, "^Resets") ~= nil,
+	"the selected detail and period/reset data survive in the compact view")
+def.event(state, { ev = "action", act = "select_account", value = second_row }, cx)
+check(state.selected == second_row, "the native compact account button selects its exact account")
+def.event(state, { ev = "action", act = "open_account", value = second_row }, cx)
+check(opened_account == "usage://account/" .. load("view_layout").encode(ordered[2].id),
+	"the selected compact account opens the same pop-out")
+cx.cols = full_cols
+def.resize(state, full_cols, 40, cx)
+check(table_node(def.view(state, cx).main).p.selected == second_row, "returning to table width keeps the selected account")
 check(def.key(state, { name = "escape" }, cx) and count_roles(def.view(state, cx).main, "usage-account-card") == 0,
 	"Escape returns to the account table")
 check(def.key(state, { name = "enter" }, cx) and table_node(def.view(state, cx).main).p.selected == first_row,
 	"Enter opens the first account from the table")
 local config = config_def.init(config_cx, {}, nil)
+local config_node = config_def.view(config, config_cx).main
+local config_text = tern.json.encode(config_node)
+local response_key = load("host_setup").NODE
+local direct_response = false
+for _, child in config_node.c do
+	if child.p and child.p.key == response_key then direct_response = child.p.hidden == true end
+end
+check(direct_response, "the hidden Setup response has a stable key directly under the main native surface")
+check(config_text:find("usage://layout/narrow", 1, true) and config_text:find("usage://layout/bottom", 1, true)
+	and not config_text:find("usage://layout/wide", 1, true), "Configuration offers Accounts and Bottom")
 config_def.event(config, { ev = "action", act = "interval", value = "300" }, config_cx)
 check(interval == 300 and writes == 0, "configuration persists cadence only through companion operation")
 config_def.event(config, { ev = "action", act = "interval", value = "59" }, config_cx)
@@ -487,16 +517,35 @@ local refresh_view = config_def.view(config, config_cx).main
 check(has_span(refresh_view, "claude · Synthetic claude · usage read timed out")
 	and has_span(refresh_view, "Source account · usage read timed out"), "refresh failures resolve a bare ID to its known label and withhold unmatched IDs")
 local crowded = { version = 3, publisher = "crowded", as_of_ms = now, readings = {} }
-for index = 1, 11 do table.insert(crowded.readings, reading("known-" .. tostring(index), "openai", { window("weekly", index) })) end
+for index = 1, 11 do
+	local quota = window("weekly", if index == 1 then 0 else index)
+	if index == 2 then
+		quota.used, quota.remaining = nil, nil
+		quota.unavailable_reason = "source_metadata_disabled"
+	end
+	table.insert(crowded.readings, reading("known-" .. tostring(index), "openai", { quota }))
+end
 configure(crowded)
 crowded.roster.scopes[1].consumers = {
 	{ id = "omp-unlinked", label = "OMP unlinked", reading_ids = tern.json.array() },
 }
 local crowded_source = assert(snapshot.decode(crowded))
 publish({ crowded_source })
+state = def.init(cx, { "wide" }, nil)
+cx.cols = table_cols
+local crowded_table = def.view(state, cx).main
+local crowded_text = table_text(crowded_table)
+check(#table_node(crowded_table).p.rows == 11 and crowded_text:find("0% used", 1, true)
+	and crowded_text:find("Unavailable", 1, true), "the standard account table keeps all eleven rows, including zero and unavailable")
+cx.cols = 24
+local crowded_compact = def.view(state, cx).main
+crowded_text = tern.json.encode(crowded_compact)
+check(count_roles(crowded_compact, "usage-compact-account") == 11 and crowded_text:find("0% used", 1, true)
+	and crowded_text:find("Unavailable", 1, true), "the compact account view keeps all eleven rows, including zero and unavailable")
+cx.cols = table_cols
 state = def.init(cx, { "bottom" }, nil)
 local bottom = def.view(state, cx).main
-check(find_span(bottom, "11 accounts · 11 current · 0 last%-known · 0 unavailable · OMP uses underlying subscriptions$") ~= nil,
+check(find_span(bottom, "11 accounts · 10 current · 0 last%-known · 1 unavailable · OMP uses underlying subscriptions$") ~= nil,
 	"bottom toolbar reports the full current/last-known/unavailable counts")
 check(count_roles(bottom, "usage-compact-account") == 11,
 	"short Bottom view keeps all eleven accounts accessible")

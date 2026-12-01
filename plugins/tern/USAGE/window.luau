@@ -116,18 +116,15 @@ end
 local function render()
 	if unloaded then return end
 	local model = aggregate:project(math.floor(os.time() * 1000))
-	local hold = setup_module.platform_hold()
 	sync_prefs(model)
 	-- Until the companion has answered, an empty model says nothing about SPAWN.
-	local known = hold == nil and (#model.accounts > 0 or phase == "ready")
-	status_segments, rendered_ids = presentation.segments(display_model(model), if known then prefs else nil)
-	-- Every segment beyond the launcher, a platform hold and a missing setup included, is shown
-	-- only when the owner turned the bar statistics on, so the default bar stays a lone
-	-- launcher. Diagnostics and Setup always list the hold and the missing setup.
+	local known = #model.accounts > 0 or phase == "ready"
+	-- The local companion can mix cached and paired readings without source qualification.
+	-- Details opens on the attached host, which applies its own platform check.
+	local show_quotas = known and setup_module.platform_hold() == nil
+	status_segments, rendered_ids = presentation.segments(display_model(model), if show_quotas then prefs else nil)
 	if not prefs.enabled then
 		-- launcher only
-	elseif hold ~= nil then
-		table.insert(status_segments, { text = "USAGE hold · " .. hold, icon = "gauge", tone = "warning", command = DIAGNOSTICS })
 	elseif phase == "setup_required" then
 		table.insert(status_segments, { text = "USAGE setup required", icon = "gauge", tone = "muted", command = DIAGNOSTICS })
 	else
@@ -237,7 +234,7 @@ local function open_status_account(cx: any?, slot: number)
 	end
 	if not layouts:focus_account(cx, row.id) then details(cx) end
 end
-local setup = setup_module.new(function(cx) poll(cx) end, function(cx) layouts:config(cx) end)
+local setup = setup_module.new(function(cx) poll(cx) end, function(cx, focus) return layouts:config(cx, nil, focus) end)
 local function schedule(delay: number)
 	if timer ~= nil then timer:cancel() end
 	if unloaded then return end

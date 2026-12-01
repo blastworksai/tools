@@ -15,6 +15,7 @@ local function launch(supports_unload, installed)
 	function cx:window_key() return "fixture-window" end
 	function cx.session:panes() return state.panes end
 	function cx.session:focused() return state.focus end
+	function cx.session:layout() return state.tree end
 	function cx.session:event(id, event) table.insert(state.events, { id = id, event = event }) end
 	function cx.layout:focus(id) state.focus = id end
 	function cx.layout:close(id)
@@ -137,7 +138,8 @@ local status = runtime.json.encode(state.status({}))
 check(status:find("Refreshing", 1, true) ~= nil, "queued acquisition is not completion")
 state.commands.details.run(state.cx)
 local narrow = state.created[1]
-check(narrow.kind == "usage.accounts" and narrow.args[1] == "narrow" and narrow.opts.dir == "right", "default opens a real sidebar")
+check(narrow.kind == "usage.accounts" and narrow.args[1] == "narrow" and narrow.opts.dir == "right"
+	and narrow.opts.ratio > 0.4 and narrow.opts.ratio < 0.5, "default opens a real sidebar at the measured table share")
 state.commands.details.run(state.cx)
 check(#state.created == 1, "repeat open reuses same-tab owned list")
 local account = "claude:email+name@example/a"
@@ -150,15 +152,27 @@ state:link(narrow.id, "usage://account/" .. encoded)
 check(#state.created == 2 and #state.floats == 1, "rapid same-account clicks reuse the owned detail")
 state:link(22, "usage://account/forged")
 check(#state.created == 2, "unowned pane cannot invoke plugin layout mutations")
+state.tree = { root = { split = "right", ratio = 1 - narrow.opts.ratio, { pane = 11 }, { pane = narrow.id } } }
 state:link(narrow.id, "usage://config")
 local config = state.created[3]
+local direct = launch()
+direct.commands.config.run(direct.cx)
+local direct_config = direct.created[1]
+check(config.kind == "usage.config" and config.opts.target == 11 and direct_config.opts.target == 11
+	and direct_config.opts.ratio > 0.2 and direct_config.opts.ratio < 0.3
+	and math.abs(config.opts.ratio * state.tree.root.ratio - direct_config.opts.ratio) < 0.001,
+	"Configuration opens with the same intended tab width from a command or from USAGE beside its owner")
+state.commands.config.run(state.cx)
+check(#state.created == 3 and state.focus == config.id, "an existing Configuration pane is focused without resizing it")
 state:link(config.id, "usage://layout/wide")
-check(preferences.usage_layout == "wide" and state.created[4].opts.dir == "right" and state.closed[1] == narrow.id, "wide replaces only list and persists successful placement")
+check(preferences.usage_layout == nil and #state.created == 3 and #state.closed == 0, "an old Wide link cannot change the user’s layout")
 state:link(config.id, "usage://layout/bottom")
-check(preferences.usage_layout == "bottom" and state.created[5].opts.dir == "down", "bottom opens below the owner")
+local bottom = state.created[4]
+check(preferences.usage_layout == "bottom" and bottom.opts.dir == "down"
+	and bottom.opts.target == 11 and state.closed[1] == narrow.id, "Bottom replaces only the list below the same owner")
 state.create_failure = true
 state:link(config.id, "usage://layout/narrow")
-check(preferences.usage_layout == "bottom" and #state.closed == 2, "failed replacement retains current pane and preference")
+check(preferences.usage_layout == "bottom" and #state.closed == 1, "failed replacement retains current pane and preference")
 state.create_failure = false
 state:link(config.id, "usage://interval/custom")
 state.prompts[1](nil, nil, state.cx)
@@ -175,7 +189,7 @@ state:link(config.id, "usage://interval/custom")
 state.prompts[4]("86400", nil, state.cx)
 check(state.events[#state.events].event.act == "interval" and state.events[#state.events].event.value == "86400", "valid custom interval goes to companion-backed config block")
 state.float_failure = "fixture float unavailable"
-state:link(state.created[5].id, "usage://account/second")
+state:link(bottom.id, "usage://account/second")
 check(state.events[#state.events].event.act == "pip_error", "float failure remains explicit on real detail split")
 local restored = launch()
 restored.commands.details.run(restored.cx)
@@ -325,6 +339,10 @@ check(stored().enabled == false and #stored().selected == 0, "nothing migrates o
 
 -- Retained install: master On and exactly the old first three, once the roster answers.
 reset_store({ usage_layout = "wide" })
+local legacy_view = launch(false, true)
+legacy_view.commands.details.run(legacy_view.cx)
+check(legacy_view.created[1].args[1] == "narrow" and preferences.usage_layout == "wide",
+	"opening a saved Wide layout takes the account route without rewriting the preference")
 local retained = launch(false, true)
 check(stored().enabled == true and stored().migration_complete == false, "retained data records master On with migration pending, before any poll")
 local pending_bar = retained.status({})
@@ -465,7 +483,7 @@ local timed = launch(false, true)
 local started = os.clock()
 for _ = 1, 200 do timed.status({}) end
 check((os.clock() - started) / 200 < 0.004, "the status formatter stays within its 4 ms budget")
--- The platform hold and the missing-setup segment follow the bar statistics master switch.
+-- Status reads the window's companion. Details opens on the attached host.
 local function setup_required_window()
 	local w = launch(false, true)
 	w:tick()
@@ -477,7 +495,7 @@ local function texts(w)
 	for _, segment in w.status({}) do table.insert(out, segment.text) end
 	return table.concat(out, " | ")
 end
-os_override = "macos"
+os_override = "windows"
 reset_store({ [STATUS_KEY] = { version = 1, migration_complete = true, enabled = false, selected = {} } })
 local hold_off = launch(false, true)
 check(#hold_off.status({}) == 1 and hold_off.status({})[1].text == "USAGE", "master Off with a platform hold shows the launcher only")
@@ -486,9 +504,44 @@ hold_off:reply("diagnostics", nil, { code = "unavailable", message = "fixture" }
 local found_hold = false
 for _, item in hold_off.picks[#hold_off.picks].items do if item.label:find("PLATFORM HOLD", 1, true) then found_hold = true end end
 check(found_hold, "Diagnostics lists PLATFORM HOLD with the master Off")
+hold_off.commands.setup.run(hold_off.cx)
+hold_off:reply("ensure", {})
+hold_off:reply("setup_state", { source = { device_id = "fixture-device" },
+	settings = { role = "standalone", metadata_enabled = false, capacity_enabled = false } })
+hold_off:reply("diagnostics", {})
+check(runtime.json.encode(hold_off.picks[#hold_off.picks]):find("PLATFORM HOLD · Windows not qualified", 1, true),
+	"local Setup keeps the Windows hold explanation")
 reset_store({ [STATUS_KEY] = { version = 1, migration_complete = true, enabled = true, selected = {} } })
-local hold_on = launch(false, true)
-check(texts(hold_on):find("USAGE hold", 1, true) ~= nil, "master On with a platform hold shows the hold segment")
+local hold_on = on_host("remote")
+ready(hold_on, roster)
+local remote_bar = hold_on.status({})
+check(#remote_bar == 1 and remote_bar[1].text == "USAGE", "a platform hold does not add a status chip")
+reset_store({ [STATUS_KEY] = { version = 1, migration_complete = false, enabled = true, selected = {} } })
+hold_on = launch(false, true)
+ready(hold_on, roster)
+check(#hold_on.status({}) == 1 and hold_on.status({})[1].text == "USAGE"
+	and not hold_on.commands.status_account_1.available(hold_on.cx),
+	"a Windows window withholds local companion quotas and their slot commands")
+check(stored().migration_complete and #stored().selected == 3,
+	"the held companion roster still completes the retained status preference migration")
+hold_on = on_host("remote")
+ready(hold_on, roster)
+check(#hold_on.status({}) == 1 and hold_on.status({})[1].text == "USAGE",
+	"attaching to a remote host does not qualify the Windows companion's status readings")
+hold_on.commands.details.run(hold_on.cx)
+check(#hold_on.created == 1 and hold_on.created[1].kind == "usage.accounts" and #hold_on.requests == 0,
+	"the launcher still opens Details in the attached session without reading the local companion")
+os_override = "macos"
+local mac_hold = launch(false, true)
+ready(mac_hold, roster)
+check(#mac_hold.status({}) == 1 and mac_hold.status({})[1].text == "USAGE",
+	"a macOS window withholds local companion quotas")
+os_override = "linux"
+local linux_ready = launch(false, true)
+ready(linux_ready, roster)
+local linux_bar = linux_ready.status({})
+check(#linux_bar == 4 and linux_bar[1].text == "USAGE" and linux_bar[2].text:find("40%", 1, true),
+	"qualified Linux status shows measured quota with the same retained preferences")
 os_override = nil
 reset_store({ [STATUS_KEY] = { version = 1, migration_complete = true, enabled = false, selected = {} } })
 local setup_off = setup_required_window()

@@ -111,7 +111,8 @@ end
 -- The current host's config pane: the one already used, else any, else (when `open`) a new one
 -- beside focus. The second result says a pane was just opened; a just-opened pane that is not
 -- listed yet is kept rather than opened again.
-local function config_pane(cx: any, known: number?, open: boolean): (number?, boolean)
+type OpenConfig = (any, boolean?) -> number?
+local function config_pane(cx: any, known: number?, open: boolean, open_config: OpenConfig): (number?, boolean)
 	local found = nil
 	for _, item in cx.session:panes() do
 		if item.block == "usage.config" then
@@ -121,10 +122,10 @@ local function config_pane(cx: any, known: number?, open: boolean): (number?, bo
 	end
 	if found ~= nil then return found, false end
 	if not open then return known, false end
-	return cx:new_block("usage.config", {}, "beside", { focus = false }), true
+	return open_config(cx, false), true
 end
 
-function setup.new(changed: (any) -> (), open_status: (any) -> ()): any
+function setup.new(changed: (any) -> (), open_config: OpenConfig): any
 	local self: any = { generation = 0, requests = 0 }
 	local function fail(cx: any, err: any?)
 		cx:toast("error", "USAGE setup did not complete", if err ~= nil then err.message else "The local operation is unavailable. Retry USAGE Setup.")
@@ -218,7 +219,7 @@ function setup.new(changed: (any) -> (), open_status: (any) -> ()): any
 		step = function(cx: any?)
 			if own ~= self.generation then return end
 			if cx == nil then tern.timer(HOST_POLL_MS, step); return end
-			local pane, created = config_pane(cx, target.pane, not opened)
+			local pane, created = config_pane(cx, target.pane, not opened, open_config)
 			target.pane, opened = pane, opened or created
 			if target.pane == nil then
 				failure(cx, { code = "host_unavailable", message = "USAGE is not ready on host " .. target.host .. ". Install or reload USAGE there, then retry." })
@@ -537,7 +538,7 @@ function setup.new(changed: (any) -> (), open_status: (any) -> ()): any
 					end
 					pick(latest, own, "USAGE Setup — " .. (if hold ~= nil then hold .. " · " else "") .. state.settings.role .. " · " .. state.source.device_id, items, function(item, selected_cx)
 						if item.action == "platform" then platform_help(selected_cx, own)
-						elseif item.action == "status" then open_status(selected_cx)
+						elseif item.action == "status" then open_config(selected_cx)
 						elseif item.action == "copy_identity" then selected_cx:copy(state.source.device_id); selected_cx:toast("info", "USAGE installation UUID copied")
 						elseif item.action == "standalone" then standalone(selected_cx, own, state)
 						elseif item.action == "share" then share(selected_cx, own, state, diagnostics)
