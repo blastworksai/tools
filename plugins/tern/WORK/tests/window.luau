@@ -627,22 +627,44 @@ end
 block_cx.cols = 70
 block_cx.rows = 42
 
-catalog_notice = "setup_required: Agent is missing."
-catalog.agent = nil
-local missing = panel.init(block_cx, {}, { selection = { workspace_id = "fixture-36" }, detail = true })
-panel.view(missing, block_cx)
-local draft = missing.setup
-draft.args[1].text = "incomplete-draft"
-action(panel, missing, "setup-back", block_cx)
-local returned = tern.json.encode(panel.view(missing, block_cx).main)
-check(missing.screen == "workspaces" and missing.selection.workspace_id == "fixture-36"
-	and returned:find("fixture-36", 1, true) and returned:find("Complete Setup", 1, true)
-	and not returned:find("work-on-request", 1, true), "Back shows readable workspaces and gates launch with missing settings")
-action(panel, missing, "setup-open", block_cx)
-check(missing.setup == draft and missing.setup.args[1].text == "incomplete-draft" and writes == 0,
-	"Setup draft survives switching views without a write")
-catalog_notice = nil
-catalog.agent = { kind = "acp", argv = { "tern", "acp" } }
+do
+	local root_only = tern.json.encode({ glitch_root = "/glitch/" })
+	files[path] = root_only
+	catalog_notice = "setup_required: Agent is missing."
+	local missing = panel.init(block_cx, {}, { selection = { workspace_id = "fixture-36" }, detail = true })
+	panel.view(missing, block_cx)
+	local draft = missing.setup
+	draft.args[1].text = "incomplete-draft"
+	action(panel, missing, "setup-back", block_cx)
+	local returned = tern.json.encode(panel.view(missing, block_cx).main)
+	check(missing.screen == "workspaces" and missing.selection.workspace_id == "fixture-36"
+		and returned:find("fixture-36", 1, true) and returned:find("Complete Setup", 1, true)
+		and not returned:find("work-on-request", 1, true), "Back shows readable workspaces and gates launch with missing settings")
+
+	catalog.items = table.clone(catalog.items)
+	table.insert(catalog.items, { id = "new-workspace", name = "new-workspace", kind = "coding" })
+	local external_edit = root_only .. "\n"
+	files[path] = external_edit
+	action(panel, missing, "refresh", block_cx)
+	local reloaded = tern.json.encode(panel.view(missing, block_cx).main)
+	check(missing.screen == "workspaces" and missing.selection.workspace_id == "fixture-36"
+		and reloaded:find("new-workspace", 1, true) and reloaded:find("Complete Setup", 1, true)
+		and not reloaded:find("tern://work?request=", 1, true) and missing.request == nil,
+		"workspace Refresh loads new entries and keeps Work On gated")
+	action(panel, missing, "setup-open", block_cx)
+	check(missing.setup == draft and missing.setup.args[1].text == "incomplete-draft" and writes == 0,
+		"the Setup draft survives workspace Refresh without a write")
+	panel.view(missing, block_cx)
+	action(panel, missing, "setup-save", block_cx)
+	check(writes == 0 and files[path] == external_edit and draft.hold:find("changed outside Setup", 1, true),
+		"workspace Refresh preserves Setup's original snapshot for the external edit check")
+	panel.view(missing, block_cx)
+	action(panel, missing, "refresh", block_cx)
+	check(missing.screen == "setup" and missing.setup ~= draft and missing.setup.args[1].text == "tern"
+		and missing.setup.expected.text == external_edit and writes == 0,
+		"explicit Setup Refresh resets the draft and reads the new snapshot")
+	files[path], catalog_notice = nil, nil
+end
 
 catalog.items = small_catalog
 action(panel, state, "refresh", block_cx)

@@ -123,9 +123,13 @@ local function set_kind(setup: Setup, kind: string)
 	setup.undo = {}
 end
 
+local function setup_required(notice: string?): boolean
+	return notice == "setup_required" or (notice ~= nil and string.match(notice, "^setup_required:") ~= nil)
+end
+
 local function config_problem(notice: string?): boolean
-	return notice == "setup_required" or notice == "config_invalid"
-		or (type(notice) == "string" and (string.match(notice, "^setup_required:") ~= nil or string.match(notice, "^config_invalid:") ~= nil))
+	return setup_required(notice) or notice == "config_invalid"
+		or (notice ~= nil and string.match(notice, "^config_invalid:") ~= nil)
 end
 
 local function needs_setup(catalog: any, notice: string?): boolean
@@ -135,7 +139,7 @@ end
 local function load_workspaces(): (any, string?)
 	local catalog, notice = projects.load()
 	-- A known root can still supply its workspace list before an agent is configured.
-	if catalog.root ~= nil and type(notice) == "string" and string.match(notice, "^setup_required") then
+	if catalog.root ~= nil and setup_required(notice) then
 		local readable, registry_problem = projects.load(true)
 		if registry_problem == nil then return readable, notice end
 		return catalog, registry_problem
@@ -351,7 +355,7 @@ local function view(state: State): any
 			button(state, "Back to Workspaces", "setup-back", "quiet"),
 			button(state, "Refresh", "refresh", "quiet"),
 		}))
-		if state.notice ~= nil and not state.attempted and string.match(state.notice, "^setup_required") ~= nil then
+		if not state.attempted and setup_required(state.notice) then
 			table.insert(rows, ui.text("Choose a Glitch folder and an agent below, then select Save Setup."))
 		elseif config_problem(state.notice) then
 			table.insert(rows, ui.card("WORK configuration needs attention", {}, { tone = "error" }))
@@ -361,7 +365,9 @@ local function view(state: State): any
 		local agent = host_agent(state)
 		if not state.loading then
 			local controls = { button(state, "Setup", "setup-open", "quiet") }
-			if state.notice == nil then table.insert(controls, 1, button(state, "Refresh", "refresh", "quiet")) end
+			if state.notice == nil or (state.catalog.root ~= nil and setup_required(state.notice)) then
+				table.insert(controls, 1, button(state, "Refresh", "refresh", "quiet"))
+			end
 			table.insert(rows, ui.node("row", { key = "work-controls", gap = "sm", wrap = true }, controls))
 		end
 		if state.loading then
