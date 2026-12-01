@@ -191,7 +191,7 @@ function M.path_in_scope(entry: string, p: string): boolean
 	local first = entry:find(WILDCARD)
 	if not first then return M.path_within(entry, p) end
 	local _, wildcards = entry:gsub("[%*%?]", "")
-	if entry:find("[%[{]") or wildcards > 8 then return false end
+	if entry:find("[%[{]") or wildcards > 8 or not M.path_within("", p) then return false end
 	if glob_match(entry, p, 1, 1, {}) then return true end
 	for index = #p, 1, -1 do
 		if p:sub(index, index) == "/" and glob_match(entry, p:sub(1, index - 1), 1, 1, {}) then return true end

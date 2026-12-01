@@ -1051,10 +1051,14 @@ local function gate_open(g: any): boolean
 	-- A quota_fallback gate is host-consumed: "resolved" closes it without any worker delivery.
 	return not table.find({ "acknowledged", "cancelled", "superseded", "resolved" }, g.phase)
 end
+-- Ids are prefix .. unpadded serial (next_id), so compare serials numerically: "gate-10" is newer than "gate-9".
+local function older_id(a: string, b: string): boolean
+	return (tonumber(a:match("(%d+)$") or "0") or 0) < (tonumber(b:match("(%d+)$") or "0") or 0)
+end
 local function gate_for(d: any, w: any): any?
 	local selected
 	for _, g in d.gates or {} do
-		if g.worker_id == w.worker_id and gate_open(g) and (not selected or g.id < selected.id) then selected = g end
+		if g.worker_id == w.worker_id and gate_open(g) and (not selected or older_id(g.id, selected.id)) then selected = g end
 	end
 	return selected
 end
@@ -1087,7 +1091,7 @@ local function landing_open(d: any, worker_id: string, in_flight: boolean?): any
 		local holds = granted and item.holder ~= nil and item.holder.worker_id == worker_id
 		local bound = if in_flight then holds and not (item.grants[#item.grants] or {}).uncertain
 			else holds or (item.worker_id == worker_id and not LANDING_TERMINAL[item.status])
-		if bound and (not selected or key < selected.id) then selected = item end
+		if bound and (not selected or older_id(key, selected.id)) then selected = item end
 	end
 	return selected
 end

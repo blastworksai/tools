@@ -346,7 +346,7 @@ function ProposedWork($p) {
     At 'payload.source.custom_fields'
     if ($custom -isnot [hashtable] -or $custom.Count -gt 16) { Refuse 'up to 16 lowercase names other than input, values up to 2048 bytes' }
     foreach ($name in $custom.Keys) {
-     if ($name -isnot [string] -or $name.Length -gt 32 -or $name -ceq 'input' -or $name -cnotmatch '^[a-z][a-z0-9-]*$') { Refuse 'up to 16 lowercase names other than input, values up to 2048 bytes' }
+     if ($name -isnot [string] -or $name.Length -gt 32 -or $name -ceq 'input' -or $name -cnotmatch '^[a-z][a-z0-9-]*\z') { Refuse 'up to 16 lowercase names other than input, values up to 2048 bytes' }
      $value=$custom[$name]
      if ($value -isnot [string] -or $utf8.GetByteCount($value) -gt 2048 -or $value.Contains([string][char]0)) { Refuse 'up to 16 lowercase names other than input, values up to 2048 bytes' }
     }
@@ -659,28 +659,29 @@ function Receive {
   $bytes=$memory.ToArray()
  } finally { $memory.Dispose() }
  if ($bytes.Length -ne $manifest.message_bytes -or (Hash $bytes) -cne $manifest.message_sha256) { Fail 'content_conflict' }
- At ''; $reply=Decode $bytes; MatchBinding $reply
+ At ''; $reply=Decode $bytes
  # A missing or extra header field is a schema fault on every helper (SKILLS-216); only present
  # values that disagree with this generation's correlation are a binding mismatch.
  $fields=@('version','logical_session_id','worker_id','worker_generation','launch_request_id','work_id','message_id','reply_seq','action_id','action_revision','kind','payload')
  if ($reply.kind -cin @('owner_decision','record_ruling')) { $fields+=@('gate_id','gate_revision') }
  Fields $reply $fields
- if ($reply.version -ne 1 -or $reply.reply_seq -ne $seq -or $reply.message_id -cne $manifest.message_id -or $reply.action_id -notmatch '^[A-Za-z0-9_-]{1,96}$' -or $reply.action_revision -lt 1 -or $reply.action_revision%1 -ne 0 -or $reply.action_revision -gt 9007199254740991 -or $reply.kind -cnotin @('assignment','report_request','owner_decision','landing_grant','landing_refresh','coordinator_activation','coordinator_retirement','project_start','review_request','rework','deploy_grant','label_request','record_ruling')) { Fail 'binding_mismatch' }
- if ($reply.message_id -notmatch '^[A-Za-z0-9_-]{1,96}$') { Fail 'invalid_schema' }
+ MatchBinding $reply
+ if ($reply.version -ne 1 -or $reply.reply_seq -ne $seq -or $reply.message_id -cne $manifest.message_id -or $reply.action_id -cnotmatch '^[A-Za-z0-9_-]{1,96}\z' -or $reply.action_revision -lt 1 -or $reply.action_revision%1 -ne 0 -or $reply.action_revision -gt 9007199254740991 -or $reply.kind -cnotin @('assignment','report_request','owner_decision','landing_grant','landing_refresh','coordinator_activation','coordinator_retirement','project_start','review_request','rework','deploy_grant','label_request','record_ruling')) { Fail 'binding_mismatch' }
+ if ($reply.message_id -cnotmatch '^[A-Za-z0-9_-]{1,96}\z') { Fail 'invalid_schema' }
  $p=$reply.payload
  switch ($reply.kind) {
   'assignment' {
    Fields $p @('assignment_ref','assignment_sha256','instructions')
-   if ($p.assignment_sha256 -notmatch '^[0-9a-f]{64}$' -or $p.assignment_ref -isnot [string] -or $utf8.GetByteCount($p.assignment_ref) -lt 1 -or $utf8.GetByteCount($p.assignment_ref) -gt 1024 -or $p.instructions -isnot [string] -or $utf8.GetByteCount($p.instructions) -lt 1) { Fail 'invalid_schema' }
+   if ($p.assignment_sha256 -cnotmatch '^[0-9a-f]{64}\z' -or $p.assignment_ref -isnot [string] -or $utf8.GetByteCount($p.assignment_ref) -lt 1 -or $utf8.GetByteCount($p.assignment_ref) -gt 1024 -or $p.instructions -isnot [string] -or $utf8.GetByteCount($p.instructions) -lt 1) { Fail 'invalid_schema' }
    ValueType $p.instructions 'long'
   }
   'report_request' {
    Fields $p @('request_id','requested_kind','reason')
-   if ($p.request_id -notmatch '^[A-Za-z0-9_-]{1,96}$' -or $p.requested_kind -cnotin @('HEARTBEAT','CHECKPOINT') -or $p.reason -isnot [string] -or $utf8.GetByteCount($p.reason) -lt 1 -or $utf8.GetByteCount($p.reason) -gt 1024) { Fail 'invalid_schema' }
+   if ($p.request_id -cnotmatch '^[A-Za-z0-9_-]{1,96}\z' -or $p.requested_kind -cnotin @('HEARTBEAT','CHECKPOINT') -or $p.reason -isnot [string] -or $utf8.GetByteCount($p.reason) -lt 1 -or $utf8.GetByteCount($p.reason) -gt 1024) { Fail 'invalid_schema' }
   }
   'owner_decision' {
    Fields $p @('choice_id','answer')
-   if ($reply.gate_id -notmatch '^[A-Za-z0-9_-]{1,96}$' -or $reply.gate_revision -lt 1 -or $reply.gate_revision -gt 9007199254740991 -or $reply.gate_revision%1 -ne 0 -or $p.choice_id -notmatch '^[A-Za-z0-9_-]{1,96}$' -or $p.answer -isnot [string] -or $utf8.GetByteCount($p.answer) -lt 1) { Fail 'invalid_schema' }
+   if ($reply.gate_id -cnotmatch '^[A-Za-z0-9_-]{1,96}\z' -or $reply.gate_revision -lt 1 -or $reply.gate_revision -gt 9007199254740991 -or $reply.gate_revision%1 -ne 0 -or $p.choice_id -cnotmatch '^[A-Za-z0-9_-]{1,96}\z' -or $p.answer -isnot [string] -or $utf8.GetByteCount($p.answer) -lt 1) { Fail 'invalid_schema' }
    ValueType $p.answer 'long'
   }
   'record_ruling' {

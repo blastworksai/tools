@@ -55,8 +55,9 @@ local function usage_text(row: any, index: any, readings: any, now: number, stat
 	if type(reading.used) ~= "number" or reading.used ~= reading.used or reading.used < 0 or reading.used > 100 then return "Usage unavailable" end
 	if not table.find({ "fresh", "stale", "last_known", "reset_passed", "login" }, reading.state) then return "Usage unavailable" end
 	local observation = reading.observed_at_ms
-	if not integer(observation) or observation == 0 or observation > now then return "Usage unavailable · observation time unknown" end
-	local age = now - observation
+	if not integer(observation) or observation == 0 or observation >= now + 1000 then return "Usage unavailable · observation time unknown" end
+	-- now has whole-second granularity; a reading from earlier in the same second is current.
+	local age = math.max(0, now - observation)
 	local fresh = reading.state == "fresh" and age < 900000
 	local reset = integer(reading.resets_at_ms) and reading.resets_at_ms > 0 and reading.resets_at_ms <= now
 	local state = if reset or reading.state == "reset_passed" then "reset passed; last known" elseif fresh then "current"

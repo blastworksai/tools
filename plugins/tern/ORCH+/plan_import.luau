@@ -311,8 +311,11 @@ local function task_line(t: any, line: string, fenced: boolean)
 	if key == "AFTER" or key == "DEPENDS" then after = value end
 	if after then
 		t.depends_on = t.depends_on or {}
+		-- An explicit AFTER:/DEPENDS: value may say "none"; bare prose "AFTER ..." contributes only task-id-shaped tokens (e.g. 1A).
+		local prose = key ~= "AFTER" and key ~= "DEPENDS"
 		for id in after:gmatch("[A-Za-z0-9_%-]+") do
-			if id ~= "and" and not table.find(t.depends_on, id) then table.insert(t.depends_on, id) end
+			local lower = id:lower()
+			if lower ~= "and" and lower ~= "none" and not (prose and not id:match("^%d+%u*$")) and not table.find(t.depends_on, id) then table.insert(t.depends_on, id) end
 		end
 	end
 	if key == "VALIDATE" then
@@ -476,6 +479,9 @@ local function concrete_line(t: any, line: string)
 		local cmd = validate_command(body, true)
 		local argv = if cmd then M.split_argv(cmd) else nil
 		local id = identity("check", t.id, body)
+		local n = 1
+		for _, node in ipairs(t.validationchecks) do if node.text == body then n += 1 end end
+		if n > 1 then id = identity("item", id, tostring(n)) end
 		table.insert(t.validationchecks, { id = id, text = body, argv = argv, state = state })
 		if argv and #t.checks < M.MAX_CHECKS then table.insert(t.checks, { check_id = id, argv = argv }) end
 	elseif mark or t.part == "steps" then
