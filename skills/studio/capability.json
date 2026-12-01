@@ -1,0 +1,6 @@
+{
+  "name": "studio",
+  "kind": "local-skill",
+  "summary": "Build a product the studio way: frame, study, domain skills, specs and frozen contracts, checked lanes, review, proof. Runs on any host; when Glitch is installed it hands the plan to /glitch-plan and the build to /glitch-execute.",
+  "way_in": "Say \"build this the studio way\" and name the product or idea."
+}

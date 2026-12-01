@@ -14,11 +14,10 @@ Everything is MIT License, so fork away. Feedback is appreciated, and stars are 
 | [DANGER PROTOCOL](skills/dangerprotocol/README.md) | Read-only check of a GitHub repo before you install or run it. |
 | [ROCKET FUEL](skills/rocket-fuel/README.md) | Founder-led collaboration with assigned seats and Operator-selected BASIC or FULL adversarial convergence. |
 | [IDEA DISCOVERY](skills/idea-discovery/SKILL.md) | Discover ideas worth exploring with AI through a guided conversation. |
-| [GCC SKILL REVIEW](skills/gcc-skill-review/README.md) | Find the weak step in your own skill: map its steps, check each one over five fresh runs, fix the one that fails and prove the fix. Method by Kem, [Glitch Cat Club](https://glitchcatclub.com) · [@kem_glitch](https://www.instagram.com/kem_glitch/). |
-| [GLITCH IDEA](skills/glitch-idea/README.md) | Capture a software idea, explore it step by step in a local browser page with your agent, and hand a planning prompt to `/glitch-plan`. Opens on your own computer over SSH, docked in Tern. |
+| [SKILL REVIEW](skills/skill-review/README.md) | Find the weak step in your own skill: map its steps, check each one over five fresh runs, fix the one that fails and prove the fix. Method by Kem, [Glitch Cat Club](https://glitchcatclub.com) · [@kem_glitch](https://www.instagram.com/kem_glitch/). |
+| [IDEA](skills/idea/README.md) | Capture a software idea, explore it step by step in a local browser page with your agent, and hand a planning prompt to `/glitch-plan`. Opens on your own computer over SSH, docked in Tern. |
 | [TERN PLUGIN DEVELOPMENT](skills/tern-plugin-development/README.md) | Create, test, debug, and package Tern plugins with isolated integration tests and pure Luau modules. |
-| [GLITCH STUDIO](skills/glitch-studio/README.md) | Build a product with one orchestrator and many checked lanes through `/glitch-idea`, `/glitch-plan` and `/glitch-execute`: study, domain skills, frozen contracts, review and proof. Method from the [Chatdom.io build write-up](https://devpost.com/software/chatdom-io). |
-| [STUDIO](skills/studio/README.md) | Build big things with one orchestrator and many small checked lanes: specs and frozen contracts first, one task per check and commit, every lane reviewed, every result demonstrated. Method from the [Chatdom.io build write-up](https://devpost.com/software/chatdom-io). |
+| [STUDIO](skills/studio/README.md) | Build big things with one orchestrator and many small checked lanes: specs and frozen contracts first, one task per check and commit, every lane reviewed, every result demonstrated, with a Glitch section that hands off to `/idea`, `/glitch-plan` and `/glitch-execute`. Method from the [Chatdom.io build write-up](https://devpost.com/software/chatdom-io). |
 | [BW CODE REVIEW](skills/bw-code-review/README.md) | Review one GitHub pull request read-only: a plain-words summary, findings pinned to the changed lines, one verdict, one GitHub review and an optional tracker hook. Line notes and summary idea from [Ada AI](https://devpost.com/software/cyborg-coder). |
 
 ## PLUGINS
@@ -30,7 +29,7 @@ Everything is MIT License, so fork away. Feedback is appreciated, and stars are 
 | [SPAWN](plugins/tern/SPAWN/README.md) | Tern | Define and SPAWN your (entire) agentic army. |
 | [USAGE](plugins/tern/USAGE/README.md) | Tern | Show your subscription usage across all agents. DEPENDENCY: NEEDS [SPAWN](plugins/tern/SPAWN/README.md). |
 | [ORCH+](plugins/tern/ORCH+/README.md) | Tern | Orchestration+ Basic Improvements to Native Tern Orchestration. DEPENDENCY: NEEDS [SPAWN](plugins/tern/SPAWN/README.md) 0.4.0+; [USAGE](plugins/tern/USAGE/README.md) 2.1.0+ optional for quota routing. |
-| [GLITCH IDEA](skills/glitch-idea/glitch-idea/tern-plugin/README.md) | Tern | Opens the GLITCH IDEA page, already paired, in a pane above your focused pane. Part of the [GLITCH IDEA](skills/glitch-idea/README.md) skill. |
+| [IDEA](skills/idea/idea/tern-plugin/README.md) | Tern | Opens the IDEA page, already paired, in a pane above your focused pane. Part of the [IDEA](skills/idea/README.md) skill. |
 
 Each plugin checks GitHub for its own newer version and updates itself from Tern's command palette (*Check for updates*). See [the shared updater](shared/tern-updater/README.md).
 
