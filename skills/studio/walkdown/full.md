@@ -6,6 +6,12 @@ Static examination only. Nothing executed. Every finding below is a location to 
 
 ## 1 What ships
 
+Note: SKILL.md also holds a section "When Glitch is installed".
+It starts with "Skip this section if `/glitch-plan` is not available."
+On a host with Glitch, it replaces general stages 3, 4, 5 and 7 with a hand-off to `/glitch-plan` and `/glitch-execute`, and it suggests `/idea` without starting it.
+It adds no script, hook or tool grant.
+The counts below were measured before this section was added, so run the walkdown again to refresh them.
+
 14 files, 2 formats, 0 script languages. 0 hooks (0 host configs). 0 agent or command definitions. 0 platform manifests.
 
 Validation: PASS (gate 26/26, negative 7/7; measured 2026-11-02, same code and fixtures)
