@@ -28,7 +28,10 @@ At the start, read the `studio/` folder.
 If it does not exist, begin at stage 0.
 If it exists, read every file.
 Read the `Road:` line of `studio/00-frame.md` first.
-A file 00 with no `Road:` line is the general road.
+A file 00 with no `Road:` line was written before roads existed.
+If any of files 03, 04 or 05 has a `Plan:` line, it is the Glitch road, because only the old Glitch route wrote one.
+Add `Road: glitch` as the first line of file 00, then follow the Glitch resume rule.
+Otherwise it is the general road.
 On the Glitch road, do the resume rule in "When Glitch is installed" first.
 A file without the three ending lines is unfinished.
 Finish it first.

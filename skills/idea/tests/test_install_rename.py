@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 
 INSTALLER = Path(__file__).resolve().parents[1] / "install.py"
@@ -116,6 +117,49 @@ class RenameInstallTests(RenameBase):
         self.run_install(success=False)
         self.assertEqual(tree(self.skills), before)
 
+    def test_f_a_successful_migration_keeps_the_old_folder_whole_under_the_backups(self):
+        self.make_old_install("--runtime-root", self.runtime_root)
+        old_tree = tree(self.skills / OLD)
+        result = self.run_install()
+        self.assertEqual(result["action"], "migrated")
+        self.assertEqual(result["removed_older_folder"], str(self.skills / OLD))
+        kept = Path(result["older_folder_backup"])
+        self.assertFalse((self.skills / OLD).exists())
+        self.assertEqual(kept.parent, self.skills / ".glitch-idea-backups")
+        self.assertTrue(kept.name.endswith("-from-glitch-idea"))
+        self.assertEqual(tree(kept), old_tree)
+
+    def test_f_a_personal_old_install_migrated_with_shared_is_refused(self):
+        self.make_old_install()
+        before = tree(self.skills)
+        refused = self.run_install("--shared", "--account-ports-file", self.root / "ports.json", success=False)
+        self.assertIn("personal", refused["error"]["message"])
+        self.assertIn("without --shared", refused["error"]["message"])
+        self.assertEqual(tree(self.skills), before)
+        self.assertFalse((self.skills / NEW).exists())
+
+    def test_f_a_failed_retire_removes_the_new_folder_and_keeps_the_old_one(self):
+        import importlib.util
+        self.make_old_install()
+        old_tree = tree(self.skills / OLD)
+        spec = importlib.util.spec_from_file_location("install_under_test", INSTALLER)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        real_rename = Path.rename
+        old_folder = self.skills / OLD
+
+        def failing_rename(path, target):
+            if Path(path) == old_folder:
+                raise OSError(18, "Invalid cross-device link")
+            return real_rename(path, target)
+
+        with unittest.mock.patch.object(Path, "rename", failing_rename):
+            with self.assertRaises(module.InstallError) as caught:
+                module.install(self.source, self.skills, str(self.store))
+        self.assertIn("left in place", str(caught.exception))
+        self.assertFalse((self.skills / NEW).exists())
+        self.assertEqual(tree(old_folder), old_tree)
+
 
 @unittest.skipUnless(os.name == "posix", "shared modes are POSIX")
 class RenameSharedTests(RenameBase):
@@ -150,6 +194,14 @@ class RenameSharedTests(RenameBase):
         result = self.run_install("--shared", "--runtime-python", sys.executable)
         self.assertEqual(result["action"], "migrated")
         self.assertEqual(result["shared"]["account_ports_file"], str(self.registry))
+
+    def test_f_a_shared_old_install_migrated_without_shared_is_refused(self):
+        self.make_old_install("--shared", "--account-ports-file", self.registry, "--runtime-python", sys.executable)
+        before = tree(self.skills)
+        refused = self.run_install("--runtime-python", sys.executable, success=False)
+        self.assertIn("is shared; rerun with --shared", refused["error"]["message"])
+        self.assertEqual(tree(self.skills), before)
+        self.assertFalse((self.skills / NEW).exists())
 
 
 OLD_INSTALLER_REF = "c18e08f:skills/glitch-idea/install.py"

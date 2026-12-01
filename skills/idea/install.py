@@ -335,6 +335,10 @@ def install(source, skills_root, store=None, dry_run=False, runtime_python=None,
     if migrate_from is not None:
         manifest = read_json(migrate_from / MANIFEST)
         was_shared = manifest.get("shared") is True
+        if was_shared != shared:
+            if was_shared:
+                raise InstallError(f"The older install at {migrate_from} is shared; rerun with --shared. Nothing changed.")
+            raise InstallError(f"The older install at {migrate_from} is personal; rerun without --shared. Nothing changed.")
     elif recognized:
         marker = destination / MANIFEST
         if not marker.is_file():
@@ -581,8 +585,25 @@ def _install_files(source, skills_root, destination, config, payload, action, re
             except InstallError:
                 shutil.rmtree(destination, ignore_errors=True)
                 raise
-            shutil.rmtree(migrate_from)
+            # One same-filesystem rename retires the older folder whole; a delete that fails part-way would leave half a tree.
+            retired = None
+            try:
+                backup_home = skills_root / ".glitch-idea-backups"
+                if backup_home.is_symlink():
+                    raise InstallError(f"Refusing a symlink backup directory: {backup_home}")
+                backup_home.mkdir(exist_ok=True)
+                stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+                retired = backup_home / (stamp + "-" + uuid.uuid4().hex[:8] + "-from-glitch-idea")
+                migrate_from.rename(retired)
+            except InstallError:
+                shutil.rmtree(destination, ignore_errors=True)
+                raise
+            except OSError as exc:
+                shutil.rmtree(destination, ignore_errors=True)
+                raise InstallError(f"The older folder {migrate_from} could not be moved aside ({exc.strerror or exc}); "
+                                   "the new installation was removed and the older folder was left in place") from exc
             result["removed_older_folder"] = str(migrate_from)
+            result["older_folder_backup"] = str(retired)
         return result
     finally:
         if stage.exists():
