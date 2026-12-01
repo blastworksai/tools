@@ -118,9 +118,11 @@ local function render()
 	local model = aggregate:project(math.floor(os.time() * 1000))
 	sync_prefs(model)
 	-- Until the companion has answered, an empty model says nothing about SPAWN.
-	-- The window's local qualification says nothing about a reading from a supported source.
 	local known = #model.accounts > 0 or phase == "ready"
-	status_segments, rendered_ids = presentation.segments(display_model(model), if known then prefs else nil)
+	-- The local companion can mix cached and paired readings without source qualification.
+	-- Details opens on the attached host, which applies its own platform check.
+	local show_quotas = known and setup_module.platform_hold() == nil
+	status_segments, rendered_ids = presentation.segments(display_model(model), if show_quotas then prefs else nil)
 	if not prefs.enabled then
 		-- launcher only
 	elseif phase == "setup_required" then

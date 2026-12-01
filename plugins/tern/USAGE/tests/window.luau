@@ -483,7 +483,7 @@ local timed = launch(false, true)
 local started = os.clock()
 for _ = 1, 200 do timed.status({}) end
 check((os.clock() - started) / 200 < 0.004, "the status formatter stays within its 4 ms budget")
--- A local platform hold stays in diagnostics while the status bar reports valid readings.
+-- Status reads the window's companion. Details opens on the attached host.
 local function setup_required_window()
 	local w = launch(false, true)
 	w:tick()
@@ -515,14 +515,33 @@ reset_store({ [STATUS_KEY] = { version = 1, migration_complete = true, enabled =
 local hold_on = on_host("remote")
 ready(hold_on, roster)
 local remote_bar = hold_on.status({})
-check(#remote_bar == 1 and remote_bar[1].text == "USAGE" and not texts(hold_on):find("USAGE hold", 1, true),
-	"a local hold does not add a status chip on a remote-source session")
+check(#remote_bar == 1 and remote_bar[1].text == "USAGE", "a platform hold does not add a status chip")
 reset_store({ [STATUS_KEY] = { version = 1, migration_complete = false, enabled = true, selected = {} } })
+hold_on = launch(false, true)
+ready(hold_on, roster)
+check(#hold_on.status({}) == 1 and hold_on.status({})[1].text == "USAGE"
+	and not hold_on.commands.status_account_1.available(hold_on.cx),
+	"a Windows window withholds local companion quotas and their slot commands")
+check(stored().migration_complete and #stored().selected == 3,
+	"the held companion roster still completes the retained status preference migration")
 hold_on = on_host("remote")
 ready(hold_on, roster)
-remote_bar = hold_on.status({})
-check(#remote_bar == 4 and remote_bar[1].text == "USAGE" and remote_bar[2].text:find("40%", 1, true)
-	and not texts(hold_on):find("USAGE hold", 1, true), "a Windows window can show the launcher and valid remote account chips during a local hold")
+check(#hold_on.status({}) == 1 and hold_on.status({})[1].text == "USAGE",
+	"attaching to a remote host does not qualify the Windows companion's status readings")
+hold_on.commands.details.run(hold_on.cx)
+check(#hold_on.created == 1 and hold_on.created[1].kind == "usage.accounts" and #hold_on.requests == 0,
+	"the launcher still opens Details in the attached session without reading the local companion")
+os_override = "macos"
+local mac_hold = launch(false, true)
+ready(mac_hold, roster)
+check(#mac_hold.status({}) == 1 and mac_hold.status({})[1].text == "USAGE",
+	"a macOS window withholds local companion quotas")
+os_override = "linux"
+local linux_ready = launch(false, true)
+ready(linux_ready, roster)
+local linux_bar = linux_ready.status({})
+check(#linux_bar == 4 and linux_bar[1].text == "USAGE" and linux_bar[2].text:find("40%", 1, true),
+	"qualified Linux status shows measured quota with the same retained preferences")
 os_override = nil
 reset_store({ [STATUS_KEY] = { version = 1, migration_complete = true, enabled = false, selected = {} } })
 local setup_off = setup_required_window()
