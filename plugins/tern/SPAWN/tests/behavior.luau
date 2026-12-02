@@ -88,6 +88,20 @@ check(migrated.store.hosts["host-A"].note == "bucket", "active bucket metadata i
 local second = assert(config.migrate(migrated.store, "host-A"))
 check(not second.changed, "second migrated load needs no write")
 same(second.store, migrated.store, "second load preserves exact canonical store")
+do
+	local flat = { schema = 2, hosts = {}, agents = { record("legacy-flat") } }
+	local adopted = assert(config.migrate(flat, "host-A"))
+	check(adopted.records[1].id == "legacy-flat" and adopted.store.agents == nil, "the only saved roster is adopted by the first real host")
+	check(flat.agents[1].id == "legacy-flat" and next(flat.hosts) == nil, "adopting the flat roster preserves the original through readback")
+	local existing = adopted.store.hosts["host-A"]
+	local duplicated = { schema = 2, hosts = { ["host-A"] = existing }, agents = flat.agents }
+	local new_host = assert(config.migrate(duplicated, "host-B"))
+	check(#new_host.records == 0 and new_host.store.agents == nil, "a new host does not inherit another host's duplicated roster")
+	same(new_host.store.hosts["host-A"], existing, "reconciling a duplicate leaves its owning host unchanged")
+	check(not assert(config.migrate(new_host.store, "host-B")).changed, "the new host is stable on the next reload")
+	duplicated.agents = { record("different-flat") }
+	check(config.migrate(duplicated, "host-B") == nil, "an unowned conflicting roster still requires explicit review")
+end
 refused({ schema = 99, agents = {} }, "future root refuses downgrade")
 refused({ schema = 2, hosts = { ["host-B"] = { schema = 99, agents = {} } } }, "future foreign bucket refuses replacement")
 refused({ schema = 2, hosts = false }, "corrupt host map refuses reset")

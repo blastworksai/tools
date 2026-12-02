@@ -12,13 +12,12 @@ local function nonblank(value: any): boolean
 	return type(value) == "string" and value:find("%S") ~= nil
 end
 function Backend.posix_quote(value: string): string
-	-- The one marker word of an OS-user launch typed into the pane that already stands in the launch folder (records cannot hold NUL).
-	-- The typing shell encodes $PWD as \ooo octal escapes, so sudo -i and the login shell only ever see safe characters.
-	if value == Resolution.PWD then return [==["$(printf %s "$PWD" | od -An -v -to1 | tr -s ' \n' '\n\n' | sed '/^$/d;s/^/\\/' | tr -d '\n')"]==] end
 	return "'" .. value:gsub("'", "'\\''") .. "'"
 end
 function Backend.powershell_quote(value: string): string
-	return "'" .. value:gsub("'", "''") .. "'"
+	-- PowerShell treats U+2018 through U+201B as single-quote delimiters too.
+	local escaped = value:gsub("'", "''"):gsub("\226\128[\152-\155]", "%0%0")
+	return "'" .. escaped .. "'"
 end
 function Backend.windows_argument(value: string): string
 	local escaped = value:gsub('(\\*)"', function(slashes) return slashes .. slashes .. '\\"' end)

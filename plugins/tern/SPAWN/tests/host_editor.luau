@@ -224,6 +224,30 @@ check(state.managed_draft.cwd=='/fixture current folder Ω' and state.managed_dr
 state.page='runtime'
 local function snapshot()return assert(A.snapshot(state.binding)) end
 local function refresh()definition.event(state,{ev='action',act='refresh'},cx) end
+do
+ local originalSnapshot=A.snapshot
+ local consumed={attempt_id='old-setup',setup_consumed=true}
+ local current={attempt_id='selected-setup',setup_consumed=false}
+ A.snapshot=function(...)
+  local observed,why=originalSnapshot(...)
+  if observed then
+   observed=table.clone(observed)
+   observed.jobs={consumed,current}
+  end
+  return observed,why
+ end
+ local received='Setup result received. SPAWN saves, prepares and verifies the approved agents automatically.'
+ state.setup_result_attempt=current.attempt_id
+ state.notice=received
+ refresh()
+ check(state.setup_result_attempt==current.attempt_id and state.notice==received,'refresh preserves the selected pending result and its notice when an old job was consumed')
+ current.setup_consumed=true
+ refresh()
+ A.snapshot=originalSnapshot
+ check(state.setup_result_attempt==nil and state.notice==nil,'refresh clears the selected result and its notice once it is consumed')
+ refresh()
+end
+if section=='setup_result_notice' then return 'PASS host_editor setup_result_notice '..tostring(checks) end
 if section=='page_navigation' then
  local native='main.spawn-prefs'
  local pages={
@@ -1623,7 +1647,13 @@ do
  local handle=assert(J.open('fixture-window',claimResult))
  local function retained()return #J.cache(handle,'spawn.intents.v1')end
  local function tick()assert(windowTick)(windowCx)end
- reloadWindow()
+ holdNative=true;reloadWindow()
+ local detachedInspect=assert(table.remove(nativeCallbacks,1))
+ detachedInspect.callback(nil,'Window context went away',nil)
+ tick()
+ check(#nativeCallbacks==1 and effects==0,'a detached inspection drops its callbacks and the next tick can initialize again')
+ local retryInspect=table.remove(nativeCallbacks,1);holdNative=false
+ retryInspect.callback(retryInspect.result,nil,retryInspect.cx)
  click();dropAck=true;tick();tick()
  check(effects==1 and retained()==1 and #durableProducer.intents==1,'real window journals once before its effect and retains a lost durable ACK; '..runtime.json.encode({
   effects=effects,retained=retained(),durable_intents=#durableProducer.intents,errors=errors,
