@@ -217,6 +217,53 @@ class PosixMailboxTests(unittest.TestCase):
         self.root = Path(self.temp.name).resolve()
         self.mailbox = Mailbox(self.root)
 
+    def test_failed_provision_cleans_empty_paths_and_can_retry(self):
+        handle = "retry-box"
+        box = self.root / handle
+        tools = self.root / "fault-injection"
+        tools.mkdir()
+        mkdir = tools / "mkdir"
+        real_mkdir = shutil.which("mkdir")
+        mkdir.write_text(f'#!/bin/sh\ncase "$1" in */retry-box/acks) exit 1;; esac\nexec "{real_mkdir}" "$@"\n')
+        mkdir.chmod(0o700)
+        env = dict(os.environ, PATH=str(tools) + os.pathsep + os.environ["PATH"])
+        argv = ["/bin/sh", str(TARGET), str(self.root), handle, "provision", "provision.json",
+                "failed-provision", pwd.getpwuid(os.getuid()).pw_name, "0", "0", str(WORKER)]
+        descriptor = (self.mailbox.box / "provision.json").read_bytes()
+        failed = subprocess.run(argv, input=base64.b64encode(descriptor), capture_output=True, env=env, timeout=20)
+        self.assertEqual((failed.returncode, failed.stdout), (0, b"storage_error\n"))
+        self.assertFalse(box.exists())
+        self.assertEqual((self.mailbox.box / "provision.json").read_bytes(), descriptor)
+        retried = Mailbox(self.root, handle, initialize=False)
+        self.assertTrue((retried.box / "provision.json").is_file())
+
+    def test_interrupted_provision_tracks_created_directories_before_cleanup(self):
+        tools = self.root / "signal-injection"
+        tools.mkdir()
+        mkdir = tools / "mkdir"
+        real_mkdir = shutil.which("mkdir")
+        mkdir.write_text(
+            f'#!/bin/sh\n"{real_mkdir}" "$@" || exit $?\n'
+            'if [ "$1" = "$SPAWN_TEST_INTERRUPT_AFTER" ]; then kill -"$SPAWN_TEST_SIGNAL" "$PPID"; fi\n'
+        )
+        mkdir.chmod(0o700)
+        env = dict(os.environ, PATH=str(tools) + os.pathsep + os.environ["PATH"])
+        descriptor = (self.mailbox.box / "provision.json").read_bytes()
+        for name, child, interrupt in (("root", "", "HUP"), ("lock", "capacity.lock", "INT"), ("child", "acks", "TERM")):
+            with self.subTest(path=name, signal=interrupt):
+                handle = f"interrupted-{name}"
+                box = self.root / handle
+                argv = ["/bin/sh", str(TARGET), str(self.root), handle, "provision", "provision.json",
+                        "interrupted-provision", pwd.getpwuid(os.getuid()).pw_name, "0", "0", str(WORKER)]
+                signal_env = dict(env, SPAWN_TEST_INTERRUPT_AFTER=str(box / child), SPAWN_TEST_SIGNAL=interrupt)
+                failed = subprocess.run(argv, input=base64.b64encode(descriptor), capture_output=True,
+                                        env=signal_env, timeout=20)
+                self.assertEqual((failed.returncode, failed.stdout), (1, b""))
+                self.assertFalse(box.exists())
+                self.assertEqual((self.mailbox.box / "provision.json").read_bytes(), descriptor)
+                retried = Mailbox(self.root, handle, initialize=False)
+                self.assertTrue((retried.box / "provision.json").is_file())
+
     def test_inventory_observes_file_age_without_writing_or_following_links(self):
         box = self.mailbox.box
         paths = [path for path in box.rglob("*") if path.is_file()]

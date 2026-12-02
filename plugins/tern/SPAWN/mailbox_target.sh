@@ -159,14 +159,10 @@ walk_bounded() {
  )
  case "$scan" in 'ok '*) set -- $scan; files=$2 total=$3;; *) out "$scan";; esac
 }
-case "$mode" in
- provision)
-  [ ! -e "$box" ] && [ ! -L "$box" ] || out content_conflict
-  mkdir "$box" || out storage_error
-  for child in reports replies acks watermarks producer consumer staging; do mkdir "$box/$child" || out storage_error; done
-  ;;
- *) if [ ! -e "$box" ] && [ ! -L "$box" ]; then [ "$mode" != reconcile_retire ] || out retired; out missing; fi; safe_dir "$box";;
-esac
+if [ "$mode" != provision ]; then
+ if [ ! -e "$box" ] && [ ! -L "$box" ]; then [ "$mode" != reconcile_retire ] || out retired; out missing; fi
+ safe_dir "$box"
+fi
 # Read-only observation: no admission lock, publication or cleanup side effect.
 if [ "$mode" = inventory ]; then
  case "$selected" in ''|*[!0-9]*) out binding_mismatch;; esac
@@ -221,19 +217,61 @@ case "$mode" in
   case "$manifest_b64" in *[!A-Za-z0-9+/=]*) out binding_mismatch;; esac;;
 esac
 admission=$box/capacity.lock
-if ! mkdir "$admission" 2>/dev/null; then
+admitted=0 provision_created=0 provision_dirs=
+interrupted=0 tracking_paths=0
+interrupt() {
+ interrupted=1
+ [ "$tracking_paths" = 1 ] || exit 1
+}
+check_interrupt() { [ "$interrupted" = 0 ] || exit 1; }
+change_owned_path() (
+ # Let mkdir/rmdir report their result even if the whole process group is
+ # interrupted. The parent records that result before acting on its signal.
+ trap '' HUP INT TERM
+ exec "$@"
+)
+clear_withdrawn_work() {
+ [ -z "${work:-}" ] || { for file in "$work/"*; do [ ! -e "$file" ] || rm "$file"; done; rmdir "$work"; work=; }
+}
+cleanup() {
+ trap '' HUP INT TERM
+ clear_withdrawn_work
+ if [ "$provision_created" = 1 ] && [ ! -L "$box" ] && [ ! -e "$box/provision.json" ] && [ ! -L "$box/provision.json" ]; then
+  # Only remove empty directories this provision created. Keep partial
+  # publication bytes for reconciliation if any are already present.
+  for child in $provision_dirs; do rmdir "$box/$child" 2>/dev/null || :; done
+  if [ "$admitted" = 1 ]; then rmdir "$admission" || return; admitted=0; fi
+  rmdir "$box" 2>/dev/null || :
+ fi
+ [ "$admitted" = 0 ] || rmdir "$admission"
+}
+trap cleanup EXIT
+trap interrupt HUP INT TERM
+tracking_paths=1
+if [ "$mode" = provision ]; then
+ [ ! -e "$box" ] && [ ! -L "$box" ] || out content_conflict
+ change_owned_path mkdir "$box" || { check_interrupt; out storage_error; }
+ provision_created=1
+ check_interrupt
+fi
+if ! change_owned_path mkdir "$admission" 2>/dev/null; then
+ check_interrupt
  [ ! -L "$admission" ] || out binding_mismatch
  [ -d "$admission" ] || out storage_error
  if [ "$mode" = provision ]; then full capacity_admission 1 1; fi
  printf 'admission_full\ncapacity_admission\n1\n1\n'; exit 0
 fi
 admitted=1
-clear_withdrawn_work() {
- [ -z "${work:-}" ] || { for file in "$work/"*; do [ ! -e "$file" ] || rm "$file"; done; rmdir "$work"; work=; }
-}
-cleanup() { clear_withdrawn_work; [ "$admitted" = 0 ] || rmdir "$admission"; }
-trap cleanup EXIT
-trap 'exit 1' HUP INT TERM
+check_interrupt
+if [ "$mode" = provision ]; then
+ for child in reports replies acks watermarks producer consumer staging; do
+  change_owned_path mkdir "$box/$child" || { check_interrupt; out storage_error; }
+  provision_dirs="$provision_dirs $child"
+  check_interrupt
+ done
+fi
+tracking_paths=0
+check_interrupt
 # Target and worker hold the same short-lived lock through scan and commit.
 # Never steal an interrupted gate by PID or elapsed time.
 walk_bounded
@@ -369,8 +407,13 @@ if [ "$mode" = compact ] || [ "$mode" = retire ]; then
  if [ -e "$box/manifest.json" ] || [ -L "$box/manifest.json" ]; then regular "$box/manifest.json" || out binding_mismatch; rm "$box/manifest.json"; fi
  if [ -e "$box/checkout-base" ] || [ -L "$box/checkout-base" ]; then regular "$box/checkout-base" || out binding_mismatch; rm "$box/checkout-base"; fi
  rm "$box/provision.json"
- rmdir "$admission" || out incomplete; admitted=0
- rmdir "$box" || out incomplete; out retired
+ tracking_paths=1
+ change_owned_path rmdir "$admission" || { check_interrupt; out incomplete; }
+ admitted=0
+ change_owned_path rmdir "$box" || { check_interrupt; out incomplete; }
+ tracking_paths=0
+ check_interrupt
+ out retired
 fi
 case "$mode" in provision|publish|reconcile|reconcile_provision) ;; *) out binding_mismatch;; esac
 [ -z "${manifest_b64:-}" ] || [ "$selected" = provision.json ] || out binding_mismatch

@@ -83,7 +83,12 @@ function Config.parse_arguments(value: any): ({ string }?, string?)
 			escaped = false
 			have_token = true
 		elseif char == "\\" and quote ~= "'" then
-			escaped = true
+			local next_char = string.sub(value, index + 1, index + 1)
+			if quote == '"' and string.find('$`"\\', next_char, 1, true) == nil then
+				token ..= char
+			else
+				escaped = true
+			end
 			have_token = true
 		elseif quote ~= nil then
 			if char == quote then quote = nil else token ..= char end
@@ -149,12 +154,45 @@ local WRAPPERS = {
 	bun = true, uv = true, uvx = true, python = true, python3 = true,
 }
 
+local function absolute_windows_path(value: string): boolean
+	return value:match("^%a:[/\\]") ~= nil or value:match("^\\\\[^/\\%s]+[/\\][^/\\]+[/\\]") ~= nil
+end
+
+local function literal_windows_words(command: string): { string }?
+	local trimmed = command:match("^%s*(.-)%s*$") or command
+	local path = trimmed:match('^"(.*)"$') or trimmed:match("^'(.*)'$") or trimmed
+	if not absolute_windows_path(path) or not path:find("\\", 1, true) or path:sub(3):find('[:"<>|?*%c]') then return nil end
+	local words = Config.command_words(trimmed, "powershell")
+	if words ~= nil and #words == 1 and words[1] == path then return words end
+	return nil
+end
+
+local function wrapped_windows_server(command: string): boolean
+	-- The POSIX tokenizer eats backslashes in a bare Windows path. Look only
+	-- at rooted paths that begin a word. This hint can require review, never
+	-- select a program or infer the argv of a nested wrapper.
+	for start in command:gmatch("%s+()") do
+		local lead = command:sub(start, start + 2)
+		if lead:match("^%a:[/\\]") or lead:sub(1, 2) == "\\\\" then
+			local path = command:sub(start):match([[^[^"'<>|&;%c]+]]) or ""
+			if absolute_windows_path(path) then
+				for name, next_index in path:gmatch("[/\\]([^/\\%s]+)()") do
+					local next_char = path:sub(next_index, next_index)
+					if (next_char == "" or next_char:match("%s")) and SERVERS[basename(name)] then return true end
+				end
+			end
+		end
+	end
+	return false
+end
+
 -- Inspect command positions, never arbitrary argument values. Wrapped commands
 -- with server-shaped tokens are ambiguous: preserve them for explicit review.
-local function invocation(command: string?, argv: { string }): (string, { string }?)
+local function invocation(command: string?, argv: { string }, allow_windows: boolean): (string, { string }?)
 	if command == nil or not nonblank(command) then return "missing", nil end
 	local words = Config.parse_arguments(command)
 	if words == nil or #words == 0 or words[1] == "" then return "ambiguous", nil end
+	if allow_windows then words = literal_windows_words(command) or words end
 	local program = basename(words[1])
 	if SERVERS[program] then return "server", words end
 	local first = if #words > 1 then words[2] else argv[1]
@@ -163,6 +201,7 @@ local function invocation(command: string?, argv: { string }): (string, { string
 	end
 	if program == "gemini" and first == "--experimental-acp" then return "server", words end
 	if WRAPPERS[program] then
+		if allow_windows and wrapped_windows_server(command) then return "ambiguous", words end
 		for _, sequence in ipairs({ words, argv }) do
 			for _, word in ipairs(sequence) do
 				if SERVERS[basename(word)] or word == "acp" or word == "--acp" or word == "--experimental-acp" then
@@ -538,10 +577,10 @@ local function normalize(source: any, legacy: boolean): (any?, string?)
 		local alternate_args, alternate_error = arguments(source.cli_arguments, true)
 		if alternate_args == nil then return nil, alternate_error end
 		local alternate = if type(source.cli_command) == "string" and nonblank(source.cli_command) then source.cli_command else nil
-		local kind, words = invocation(record.command, argv)
+		local kind, words = invocation(record.command, argv, backend ~= "ssh-command")
 		if backend == "native-agent" and not native_omp then
 			record.backend = "local-terminal"
-			local alternate_kind = invocation(alternate, alternate_args)
+			local alternate_kind = invocation(alternate, alternate_args, backend ~= "ssh-command")
 			if alternate ~= nil and alternate_kind == "ordinary" and (kind == "server" or kind == "omp-server" or kind == "missing") then
 				-- Keep the explicit pair together, including an empty argument list.
 				record.command, record.arguments = alternate, alternate_args
@@ -567,7 +606,7 @@ local function normalize(source: any, legacy: boolean): (any?, string?)
 		end
 	end
 
-	local kind = invocation(record.command, record.arguments)
+	local kind = invocation(record.command, record.arguments, record.backend ~= "ssh-command")
 	if kind ~= "ordinary" then
 		if legacy then mark_review(record, REVIEW_COMMAND)
 		elseif not record.review_required then return nil, REVIEW_COMMAND end
@@ -665,8 +704,25 @@ function Config.migrate(saved: any, host_key: any): (any?, string?)
 	if duplicated_flat then
 		local flat_records, flat_error = normalize_records(saved.agents, true)
 		if flat_records == nil then return nil, "Saved flat roster: " .. tostring(flat_error) end
-		if not equal(flat_records, records) then
-			return nil, "Saved flat and host-scoped rosters conflict; preserve both and explicitly select the intended records before importing"
+		if next(saved.hosts) == nil then
+			records = flat_records
+		elseif not equal(flat_records, records) then
+			-- A duplicated flat roster may belong to another host. Reconcile
+			-- it only when the matching copy can be proved, without adopting it
+			-- or changing the other host's bucket.
+			local matched = false
+			for key, other in pairs(saved.hosts) do
+				if key ~= host_key then
+					local other_records = normalize_records(other.agents, other.schema == 1)
+					if other_records ~= nil and equal(flat_records, other_records) then
+						matched = true
+						break
+					end
+				end
+			end
+			if not matched then
+				return nil, "Saved flat and host-scoped rosters conflict; preserve both and explicitly select the intended records before importing"
+			end
 		end
 		-- Identical canonical copies need no account selection. In particular,
 		-- historical empty objects and arrays both represent an empty argument list.

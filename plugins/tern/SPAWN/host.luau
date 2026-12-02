@@ -215,6 +215,7 @@ local function navigate_page(state,page)
 	state.page=page
 	state.query=nil;state.search_cursor=nil
 end
+local SETUP_RESULT_NOTICE="Setup result received. SPAWN saves, prepares and verifies the approved agents automatically."
 local function reload(state)
 	if not state.binding then return false end
 	local snapshot,err=Authority.snapshot(state.binding,Executor.epoch())
@@ -224,9 +225,10 @@ local function reload(state)
 	for _,job in ipairs(snapshot.jobs or {}) do
 		if job.setup_consumed then
 			if state.import_review and state.import_review.attempt_id==job.attempt_id then state.import_review=nil end
-			if state.setup_result_attempt==job.attempt_id then state.setup_result_attempt=nil end
-			-- The result is consumed: the retained "received" lead is no longer true.
-			if state.notice==SETUP_RESULT_NOTICE then state.notice=nil end
+			if state.setup_result_attempt==job.attempt_id then
+				state.setup_result_attempt=nil
+				if state.notice==SETUP_RESULT_NOTICE then state.notice=nil end
+			end
 		end
 	end
 	if state.choose_start_page then
@@ -479,7 +481,6 @@ local function unprepared_ids(state)
 	end
 	return ids
 end
-local SETUP_RESULT_NOTICE="Setup result received. SPAWN saves, prepares and verifies the approved agents automatically."
 local GUIDED_HELP="Guided setup opens a helper beside SPAWN that finds your agents and asks you to approve the exact roster once. SPAWN then saves, prepares and verifies them automatically; there is no second approval. Choose the devices below, then start."
 local SAFE_NOTICES={
 	[SETUP_RESULT_NOTICE]=SETUP_RESULT_NOTICE,

@@ -91,11 +91,27 @@ do
  installation(windowsDirectories,windowsFiles,'C:/Users/you/Glitch');windowsDirectories['C:/Users/you']={'Glitch'}
  local windows=direct(windowsDirectories,windowsFiles,{os='windows',env={USERPROFILE='C:\\Users\\you'}})
  check(windows.state=='detected' and windows.root=='C:/Users/you/Glitch','on Windows the folder is %USERPROFILE%\\Glitch')
+ local rootDirectories,rootFiles=machine()
+ installation(rootDirectories,rootFiles,'C:')
+ rootDirectories['C:/'],rootDirectories['C:/projects']=rootDirectories['C:'],{}
+ rootDirectories['C:']=nil
+ local drive=direct(rootDirectories,rootFiles,{os='windows',cwd='C:/projects'})
+ check(drive.state=='detected' and drive.root=='C:/','Windows discovery checks the drive root and retains the absolute path')
  local savedDirectories,savedFiles=machine()
  installation(savedDirectories,savedFiles,'/srv/saved-glitch')
  savedFiles['/plugins-data/tern-work/config.json']='{glitch_root="/srv/saved-glitch"}'
  local saved=direct(savedDirectories,savedFiles)
  check(saved.state=='detected' and saved.root=='/srv/saved-glitch','WORK\'s saved Glitch root is a candidate when its configuration is readable')
+ local savedDriveDirectories,savedDriveFiles=machine()
+ installation(savedDriveDirectories,savedDriveFiles,'D:')
+ savedDriveDirectories['D:/'],savedDriveDirectories['D:']=savedDriveDirectories['D:'],nil
+ for _,configured in ipairs({'D:/','D:\\'})do
+  savedDriveFiles['/plugins-data/tern-work/config.json']=string.format('{glitch_root=%q}',configured)
+  local savedDrive=direct(savedDriveDirectories,savedDriveFiles,{os='windows'})
+  check(savedDrive.state=='detected' and savedDrive.root=='D:/','WORK detects an absolute saved drive root outside the ancestors')
+ end
+ savedDriveFiles['/plugins-data/tern-work/config.json']='{glitch_root="D:"}'
+ check(direct(savedDriveDirectories,savedDriveFiles,{os='windows'}).state=='not_detected_in_known_ancestors','WORK skips a drive-relative saved root')
  local unreadableSaved=direct(savedDirectories,savedFiles,{unreadable='/plugins-data/tern-work/config.json'})
  check(unreadableSaved.state=='not_detected_in_known_ancestors','an unreadable WORK configuration is skipped, never an error')
  local both,bothFiles=machine()

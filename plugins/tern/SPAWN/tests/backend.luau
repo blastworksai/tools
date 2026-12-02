@@ -34,6 +34,17 @@ local function options(fields)
 end
 same(Backend.posix_quote("a'b"), "'a'\\''b'", "POSIX quote closes and reopens literals")
 same(Backend.posix_quote(""), "''", "empty POSIX argv survives")
+do
+	local updater_shell = load("updater/shell")
+	same(updater_shell.posix_quote("plain words"), "'plain words'", "updater quote works without SPAWN launch context")
+	for code = 8216, 8219 do
+		local apostrophe = utf8.char(code)
+		local value = "folder" .. apostrophe .. "name"
+		local expected = "'folder" .. apostrophe .. apostrophe .. "name'"
+		same(Backend.powershell_quote(value), expected, "PowerShell keeps smart apostrophes inside the argument")
+		same(updater_shell.powershell_quote(value), expected, "updater PowerShell quote matches SPAWN")
+	end
+end
 same(Backend.windows_argument(""), '""', "empty CRT argv survives")
 same(Backend.windows_argument('a"b'), '"a\\"b"', "CRT quotes are escaped")
 same(Backend.windows_argument("a\\"), '"a\\\\"', "CRT trailing backslash doubles")
@@ -797,6 +808,29 @@ do -- records without model or effort behave as at 0.6.6: only .exe/.cmd/.bat ar
 	check(r1 ~= nil and r1.review_required ~= true and w1 == nil, "a selector-free codex-acp.ps1 stays an ordinary command, as at 0.6.6: " .. tostring(w1))
 	local r2, w2 = plain({ command = "codex-acp.cmd" })
 	check(r2 == nil and w2 ~= nil, "codex-acp.cmd is still detected as an ACP server")
+	check(plain({ command = [[C:\Tools\codex-acp.exe]] }) == nil, "bare Windows ACP path cannot launch as a terminal command")
+	check(plain({ command = [["C:\My Tools\codex-acp.exe"]] }) == nil, "quoted Windows ACP path cannot launch as a terminal command")
+	check(plain({ command = [[C:\Program Files\codex-acp.exe]] }) == nil, "a bare Windows ACP path with spaces is held for review")
+	check(plain({ command = [[\\server\share\Agent Tools\codex-acp.exe]] }) == nil, "an absolute UNC ACP executable is held for review")
+	for _, launch in ipairs({
+		{ command = [[C:\Program Files\kimi.exe]], arguments = { "acp" } },
+		{ command = [[\\server\share\Agent Tools\gemini.cmd]], arguments = { "--experimental-acp" } },
+		{ command = [[C:\Tools\omp.exe]], arguments = { "acp" } },
+	}) do
+		check(plain(launch) == nil, "a literal Windows provider retains its ACP-mode argument check")
+	end
+	local wrapped = record({ provider = "codex", backend = "native-agent",
+		command = [[powershell.exe C:\Program Files\codex-acp.exe]], cli_command = "codex" })
+	local migrated_wrapper = assert(Config.migrate({ schema = 1, agents = { wrapped } }, "fixture"))
+	check(migrated_wrapper.records[1].review_required and migrated_wrapper.records[1].command == wrapped.command,
+		"a wrapped Windows executable is ambiguous and never opts into alternate-command migration")
+	local posix = record({ command = [[/opt/tool\codex-acp.exe]] })
+	local literal_posix = assert(Resolution.resolve(posix, "ordinary", "posix"))
+	same(literal_posix.executable, "/opt/toolcodex-acp.exe", "a POSIX escape does not turn an ordinary name into a Windows ACP path")
+	local windows_args = assert(Config.parse_arguments([["C:\Users\sample\settings.json" "a\\b" "two words"]]))
+	same(windows_args[1], [[C:\Users\sample\settings.json]], "double-quoted Windows config path keeps its separators")
+	same(windows_args[2], [[a\b]], "double-quoted escaped backslash remains one literal backslash")
+	same(windows_args[3], "two words", "ordinary quoted arguments keep their boundaries")
 	local r3, w3 = plain({ command = "sudo.ps1", arguments = { "codex-acp" } })
 	check(r3 ~= nil and w3 == nil, "a selector-free sudo.ps1 is not a wrapper, as at 0.6.6: " .. tostring(w3))
 	local r4, w4 = plain({ command = "sudo.cmd", arguments = { "codex-acp" } })

@@ -60,6 +60,9 @@ for word in string.gmatch("! { } [[ ]] case do done elif else esac fi for if in 
 -- Simple words stay readable; anything else, including a command word that the
 -- shell would take as an assignment, keeps full POSIX quoting.
 local function posix_word(word: string, command: boolean): string
+	-- The one marker word of an OS-user launch typed into the pane that already stands in the launch folder (records cannot hold NUL).
+	-- The typing shell encodes $PWD as \ooo octal escapes, so sudo -i and the login shell only ever see safe characters.
+	if word == Resolution.PWD then return [==["$(printf %s "$PWD" | od -An -v -to1 | tr -s ' \n' '\n\n' | sed '/^$/d;s/^/\\/' | tr -d '\n')"]==] end
 	if word ~= "" and word:match("^[%w_%-%.,/:=@+%%]+$") ~= nil and not RESERVED[word] and not (command and word:find("=", 1, true)) then return word end
 	return posix_quote(word)
 end

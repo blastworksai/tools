@@ -1,7 +1,7 @@
 -- Pure window fixtures: genuine ORCH relay boundaries are injected, not runtime evidence.
 local root,section=...
 assert(type(root)=='string','pass package directory')
-assert(section==nil or section=='wake' or section=='retirement' or section=='window' or section=='failed_startup','unknown window dispatch section')
+assert(section==nil or section=='wake' or section=='retirement' or section=='window' or section=='observer_detach' or section=='failed_startup','unknown window dispatch section')
 local runtime,environment=tern,getfenv()
 local checks=0
 local function check(v,m)assert(v,m);checks+=1 end
@@ -1224,7 +1224,7 @@ if section==nil or section=='retirement' then
  foreign.current=copy(foreign.request);foreign.projection.request=copy(foreign.request);issued(foreign);begin_effect(foreign);foreign.tick()
  check(not foreign.copies and foreign.asks==0,'exact same-window binding is required even for clipboard delivery')
 end
-if section==nil or section=='window' then
+if section==nil or section=='window' or section=='observer_detach' then
  -- SPAWN window half (window.luau) with the real config/launch modules against a modelled host
  -- Config block and layout. A world outlives a window fixture, so a second fixture is a reload.
  local function spawn_record(id)
@@ -1275,6 +1275,13 @@ if section==nil or section=='window' then
   local stubs={
    native_cli={inspect=function(_,_,callback)
     f.inspections=(f.inspections or 0)+1
+    if world.defer_inspection then
+     f.detach_inspection=function()
+      f.detach_inspection=nil
+      callback(nil,'fixture window detached',nil)
+     end
+     return
+    end
     callback({status=0,timed_out=false,stdout=runtime.json.encode({clients={{kind='window',window=window_key,conn=world.conn or 1,since=world.since or 1}}})},nil,cx)
    end},
    dispatch_window=if world.migration then nil else {start=function()end,observe_migration=function()end,consent_migration=function()end,read_node=read_node},
@@ -1535,6 +1542,22 @@ if section==nil or section=='window' then
   end
   return f
  end
+ do
+  local world=new_world()
+  world.defer_inspection=true
+  add_block(world,{intents={intent('after-detach','record',1,'alpha')}})
+  local view=window(world)
+  view.commands.spawn_running(view.cx)
+  view.commands.spawn_running(view.cx)
+  view.commands.spawn_menu(view.cx)
+  check(view.inspections==1 and view.detach_inspection~=nil,'multiple observers wait on one native inspection')
+  view.detach_inspection()
+  check(#view.toasts==0 and #view.picks==0 and #world.requests==0,'detached waiters do not use the vanished window')
+  world.defer_inspection=false
+  view.ticks(3)
+  check(view.inspections==2 and world.acks[1]=='after-detach' and view.launches()==1,'a later Config launch proceeds after all detached authority waiters settle')
+ end
+ if section=='observer_detach' then return 'PASS window_dispatch observer_detach '..tostring(checks) end
  do
  -- Run the actual route callback, observer hooks and compact ORCH surface reader
  -- with remote SDK IDs. The HOST IDs intentionally belong to another domain.

@@ -13,7 +13,9 @@ function Backend.posix_quote(value: string): string
 	return "'" .. value:gsub("'", "'\\''") .. "'"
 end
 function Backend.powershell_quote(value: string): string
-	return "'" .. value:gsub("'", "''") .. "'"
+	-- PowerShell treats U+2018 through U+201B as single-quote delimiters too.
+	local escaped = value:gsub("'", "''"):gsub("\226\128[\152-\155]", "%0%0")
+	return "'" .. escaped .. "'"
 end
 function Backend.windows_argument(value: string): string
 	local escaped = value:gsub('(\\*)"', function(slashes) return slashes .. slashes .. '\\"' end)
