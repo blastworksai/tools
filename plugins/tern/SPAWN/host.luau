@@ -225,9 +225,10 @@ local function reload(state)
 	for _,job in ipairs(snapshot.jobs or {}) do
 		if job.setup_consumed then
 			if state.import_review and state.import_review.attempt_id==job.attempt_id then state.import_review=nil end
-			if state.setup_result_attempt==job.attempt_id then state.setup_result_attempt=nil end
-			-- The result is consumed: the retained "received" lead is no longer true.
-			if state.notice==SETUP_RESULT_NOTICE then state.notice=nil end
+			if state.setup_result_attempt==job.attempt_id then
+				state.setup_result_attempt=nil
+				if state.notice==SETUP_RESULT_NOTICE then state.notice=nil end
+			end
 		end
 	end
 	if state.choose_start_page then

@@ -76,7 +76,9 @@ local function work_root()
  if not ok or type(text)~='string' then return nil end
  local decoded_ok,value=pcall(tern.json.decode,text)
  if not decoded_ok or type(value)~='table' or type(value.glitch_root)~='string' or value.glitch_root=='' then return nil end
- local root=value.glitch_root:gsub('\\','/'):gsub('/+$','')
+ local root=value.glitch_root:gsub('\\','/')
+ if root:match('^%a:/+$') then return root:sub(1,3) end
+ root=root:gsub('/+$','')
  if root:sub(1,1)~='/' and not root:match('^%a:/') then return nil end
  return root
 end

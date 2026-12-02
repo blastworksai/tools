@@ -810,6 +810,23 @@ do -- records without model or effort behave as at 0.6.6: only .exe/.cmd/.bat ar
 	check(r2 == nil and w2 ~= nil, "codex-acp.cmd is still detected as an ACP server")
 	check(plain({ command = [[C:\Tools\codex-acp.exe]] }) == nil, "bare Windows ACP path cannot launch as a terminal command")
 	check(plain({ command = [["C:\My Tools\codex-acp.exe"]] }) == nil, "quoted Windows ACP path cannot launch as a terminal command")
+	check(plain({ command = [[C:\Program Files\codex-acp.exe]] }) == nil, "a bare Windows ACP path with spaces is held for review")
+	check(plain({ command = [[\\server\share\Agent Tools\codex-acp.exe]] }) == nil, "an absolute UNC ACP executable is held for review")
+	for _, launch in ipairs({
+		{ command = [[C:\Program Files\kimi.exe]], arguments = { "acp" } },
+		{ command = [[\\server\share\Agent Tools\gemini.cmd]], arguments = { "--experimental-acp" } },
+		{ command = [[C:\Tools\omp.exe]], arguments = { "acp" } },
+	}) do
+		check(plain(launch) == nil, "a literal Windows provider retains its ACP-mode argument check")
+	end
+	local wrapped = record({ provider = "codex", backend = "native-agent",
+		command = [[powershell.exe C:\Program Files\codex-acp.exe]], cli_command = "codex" })
+	local migrated_wrapper = assert(Config.migrate({ schema = 1, agents = { wrapped } }, "fixture"))
+	check(migrated_wrapper.records[1].review_required and migrated_wrapper.records[1].command == wrapped.command,
+		"a wrapped Windows executable is ambiguous and never opts into alternate-command migration")
+	local posix = record({ command = [[/opt/tool\codex-acp.exe]] })
+	local literal_posix = assert(Resolution.resolve(posix, "ordinary", "posix"))
+	same(literal_posix.executable, "/opt/toolcodex-acp.exe", "a POSIX escape does not turn an ordinary name into a Windows ACP path")
 	local windows_args = assert(Config.parse_arguments([["C:\Users\sample\settings.json" "a\\b" "two words"]]))
 	same(windows_args[1], [[C:\Users\sample\settings.json]], "double-quoted Windows config path keeps its separators")
 	same(windows_args[2], [[a\b]], "double-quoted escaped backslash remains one literal backslash")

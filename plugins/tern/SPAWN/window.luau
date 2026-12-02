@@ -263,6 +263,13 @@ local function save_observer(cx: any): boolean
 	return ok
 end
 
+local function settle_observer_waiters(fresh: any, problem: any)
+	observer_loading = false
+	local waiting = observer_waiters
+	observer_waiters = {}
+	for _, ready in waiting do ready(fresh, problem) end
+end
+
 -- Never use the host's numeric pane IDs or a shared client KV observer ID.
 -- The local native client connection's (window, conn, since) is the incarnation.
 local function ensure_observer(cx: any, callback: any)
@@ -276,8 +283,8 @@ local function ensure_observer(cx: any, callback: any)
 		local retirement = WindowJournal.capture()
 		Native.inspect(window, { timeout_ms = 5000 }, function(result, err, fresh)
 			if fresh == nil then
-				observer_loading = false
-				observer_waiters = {}
+				-- A detached window cannot show errors, but its pending operations must settle.
+				settle_observer_waiters(nil, err)
 				return
 			end
 			local problem = err
@@ -335,16 +342,10 @@ local function ensure_observer(cx: any, callback: any)
 					if cleared and save_observer(fresh) then fresh:toast("info", "SPAWN", OBSOLETE_NOTICE) end
 				else problem = tostring(data) end
 			end
-			observer_loading = false
-			local waiting = observer_waiters; observer_waiters = {}
-			for _, ready in waiting do ready(fresh, problem) end
+			settle_observer_waiters(fresh, problem)
 		end)
 	end)
-	if not started then
-		observer_loading = false
-		local waiting = observer_waiters; observer_waiters = {}
-		for _, ready in waiting do ready(cx, tostring(start_error)) end
-	end
+	if not started then settle_observer_waiters(cx, tostring(start_error)) end
 end
 
 local function validate_snapshot(value: any): (any?, string?)
@@ -688,6 +689,7 @@ local function with_authority(cx: any, callback: any, readonly: boolean?, target
 		if live then live = false; starting -= 1 end
 	end
 	ensure_observer(cx, function(fresh, identity_error)
+		if fresh == nil then settle(); return end
 		if identity_error ~= nil then settle(); report(fresh, "Could not verify the SPAWN window. Reopen Config and try again."); return end
 		local changed = context_error(fresh, origin, true)
 		if changed ~= nil then settle(); report(fresh, changed); return end
@@ -1210,6 +1212,7 @@ open_running = function(cx: any, advanced: boolean?)
 	local current, active_error = capture(cx)
 	if current == nil then
 		ensure_observer(cx, function(fresh, err)
+			if fresh == nil then return end
 			if err ~= nil then fail(fresh, "Could not load Running agents"); return end
 			local items = {}
 			for _, track in tracked do
@@ -1699,7 +1702,10 @@ tern.on("agent_state", function(_event, cx) reconcile(cx) end)
 
 local function menu(cx: any)
 	if observer == nil then
-		ensure_observer(cx, function(fresh, why) if why then fail(fresh, "Could not load the SPAWN launcher") else menu(fresh) end end)
+		ensure_observer(cx, function(fresh, why)
+			if fresh == nil then return end
+			if why then fail(fresh, "Could not load the SPAWN launcher") else menu(fresh) end
+		end)
 		return
 	end
 	if #icon_errors > 0 then fail(cx, "Could not load some provider icons") end
@@ -1761,6 +1767,7 @@ local function run_intent(cx: any, intent: any, pane: number)
 		if not opened then fail(cx,"Could not open ORCH+ readiness. Try from SPAWN Setup.") end
 	else
 		ensure_observer(cx, function(ready, problem)
+			if ready == nil then return end
 			if problem then fail(ready, "Could not load the Guided setup result")
 			elseif setup == nil then ready:toast("info", "SPAWN", SETUP_ELSEWHERE)
 			elseif setup.origin.pane ~= pane then fail(ready, "Review must use the original setup Config; no result was retargeted")
@@ -1775,7 +1782,9 @@ local function poll_intents(cx: any)
 	local origin = capture(cx)
 	if origin == nil then return end
 	if observer == nil then
-	ensure_observer(cx, function(fresh, why) if why then fail(fresh, "Could not verify queued SPAWN actions") end end)
+		ensure_observer(cx, function(fresh, why)
+			if fresh ~= nil and why then fail(fresh, "Could not verify queued SPAWN actions") end
+		end)
 		return
 	end
 	local live={}
@@ -1885,6 +1894,7 @@ tern.timer(250, function(cx)
 		status_prompt.ensure(cx, "spawn")
 		if #icon_errors > 0 then fail(cx, "Could not load some provider icons") end
 		ensure_observer(cx, function(fresh, err)
+			if fresh == nil then return end
 			if err ~= nil then fail(fresh, "Could not load this window’s SPAWN state"); return end
 			for _, track in tracked do
 				track.batch, track.native_detail = nil, nil
