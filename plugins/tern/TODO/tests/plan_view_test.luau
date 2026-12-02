@@ -41,7 +41,7 @@ local function rows(card)
     return seen,order
 end
 local function selectors(card)
-    local block = card.main.children[3]
+    local block = card.main.children[2]
     return if block.kind == "row" then block.children[1].children else block.children
 end
 local function selected(card)
@@ -61,7 +61,7 @@ return {
         local card=view.draw(ui,plan,"Local",nil,"now")
         local item=selected(card)
         assert(item.children[1].text[1].text=="Current · Review" and item.children[1].text[2].text==" · Blocked")
-        assert(card.main.children[4].children[1].text=="Owner approval required")
+        assert(card.main.children[3].children[1].text=="Owner approval required")
     end},
     {"parallel builders: several active entities are valid and all draw as active",function()
         local plan=detailed(function(p)
@@ -108,17 +108,20 @@ return {
     end},
     {"hierarchy keeps ownership: tasks and items sit under their checkpoint's group, current and reasons show",function()
         local card=view.draw(ui,detailed(),"Local",nil,"now")
-        local group=card.main.children[4].children[1].props.phases[1]
+        local group=card.main.children[3].children[1].props.phases[1]
         assert(group.id=="ui" and selected(card).props.key=="checkpoint-ui")
         local items=group.items
         assert(items[1].text:find("Current · ",1,true)==1 and items[2].text:find("File · Segment",1,true))
         assert(items[2].note=="window.luau" and items[3].note=="Waiting for owner")
-        local progress=card.main.children[2].text
+        local progress=card.main.children[1].text
         assert(progress[1].text:find("Checkpoints 1/3",1,true) and progress[1].text:find("Tasks 1/2",1,true) and progress[1].text:find("Files 1/2",1,true) and progress[1].text:find("Checks 1/1",1,true))
     end},
-    {"the plan uses a native heading and keeps its safe source label in the dock",function()
-        local card=view.draw(ui,detailed(),"Garden team: /private/fixtures/plan.md",nil,"2026-04-10 10:20:30 UTC")
-        assert(card.main.children[1].text[1].style=="title" and card.main.children[3].kind=="col")
+    {"the plan title stays in the pane chrome and the body starts with progress",function()
+        local plan=detailed()
+        local card=view.draw(ui,plan,"Garden team: /private/fixtures/plan.md",nil,"2026-04-10 10:20:30 UTC")
+        assert(view.displayTitle(plan,"/private/fixtures/plan.md")=="Detailed")
+        assert(card.main.children[1].text[1].text:find("Checkpoints",1,true)==1)
+        assert(card.main.children[2].kind=="col")
         assert(card.dock.children[1].text[1].text=="Source · Garden team")
         assert(card.dock.children[2].text[1].text=="Last read 2026-04-10 10:20:30 UTC")
         local unlabeled=view.draw(ui,detailed(),"Local: /private/fixtures/plan.md",nil,nil)
@@ -134,10 +137,10 @@ return {
             p.checkpoints[3].reason="Waiting on "..private
         end)
         local compact=view.draw(ui,plan,"Local: "..private,nil,nil,nil,"ship",false).main.children
-        local wide=view.draw(ui,plan,"Local: "..private,nil,nil,nil,"ship",true).main.children[3]
-        assert(compact[3].kind=="col" and compact[4].kind=="card" and wide.kind=="row",
+        local wide=view.draw(ui,plan,"Local: "..private,nil,nil,nil,"ship",true).main.children[2]
+        assert(compact[2].kind=="col" and compact[3].kind=="card" and wide.kind=="row",
             "compact puts detail below the checkpoints and wide puts it beside them")
-        for _,body in { { compact[3], compact[4] }, wide.children } do
+        for _,body in { { compact[2], compact[3] }, wide.children } do
             local column,detail=body[1],body[2]
             local active=column.children[3]
             assert(column.props.key=="checkpoints" and detail.props.key=="checkpoint-detail" and detail.head=="Details")
@@ -161,7 +164,7 @@ return {
         end)
         local drawn=view.draw(ui,plan,"Local: /private/plan.md",nil,nil,nil,"ship",false)
         local expected="Waiting for a fix in ([file path withheld]). Retry afterward."
-        assert(drawn.main.children[4].children[1].text==expected)
+        assert(drawn.main.children[3].children[1].text==expected)
     end},
     {"rename and reorder update rows in place: same ids, no stale or duplicate rows",function()
         local _,before=rows(view.draw(ui,detailed(),"L",nil,"t"))
