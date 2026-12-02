@@ -8,7 +8,7 @@ local text_edit = require("../text_edit")
 
 local CONFIG_MAX_BYTES = 32 * 1024
 local CONTROL_MIN = { h = "2lines" }
-local WORKSPACE_TABLE = "main.workspace-scroll.workspace-table"
+local WORKSPACE_TABLE = "main.workspace-picker.workspace-scroll.workspace-table"
 local REQUEST_KEY = "work-on-request"
 local REQUEST_ROLE = "work.launch.request"
 local CLAIM_EXPIRY_MS = 3000
@@ -248,7 +248,9 @@ local function workspace_picker(state: State, agent: any): (any, any)
 	for _, workspace in ipairs(state.catalog.items) do
 		table.insert(rows, { id = workspace.id, cells = { workspace = { text = workspace.id } } })
 	end
-	local workspace_list = ui.node("scroll", { key = "workspace-scroll", max = { h = "10lines" }, bar = "always" }, {
+	local workspace_list = ui.node("scroll", {
+		key = "workspace-scroll", role = "work-workspace-list", min = { h = "3lines" }, bar = "always",
+	}, {
 		ui.node("table", {
 			key = "workspace-table",
 			cols = { { id = "workspace", head = "Workspace", grow = 1 } },
@@ -259,6 +261,7 @@ local function workspace_picker(state: State, agent: any): (any, any)
 	})
 	local detail = if item ~= nil then workspace_detail(state, item, agent)
 		else ui.text({ ui.span("Select a workspace to open its details.", "muted") })
+	detail.p.shrink = 0
 	return workspace_list, detail
 end
 
@@ -378,6 +381,11 @@ local function view(state: State): any
 			local workspace_list, detail = workspace_picker(state, agent)
 			table.insert(rows, workspace_list)
 			table.insert(rows, detail)
+			local picker = ui.node("col", { key = "workspace-picker", role = "work-workspace-picker", gap = "sm" }, rows)
+			local children = { picker }
+			-- The window's launch receipt is addressed at the block root.
+			if agent ~= nil and state.request ~= nil then table.insert(children, request_node(state.request)) end
+			return ui.node("col", { role = "work-workspace-surface" }, children)
 		elseif config_problem(state.notice) then
 			table.insert(rows, ui.card("Workspaces unavailable", { ui.text("Check the Glitch folder and agent in Setup.") }, { key = "workspace-state", tone = "error" }))
 		elseif state.notice ~= nil then

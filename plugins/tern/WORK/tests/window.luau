@@ -477,8 +477,12 @@ function block_cx:frame(ops: any) table.insert(self.frames, ops) end
 function block_cx:render() end
 local state = panel.init(block_cx, {}, nil)
 local function workspace_view(): any
-	local found = { hrefs = {}, keys = {}, order = {} }
-	walk(panel.view(state, block_cx).main, function(node: any)
+	local main = panel.view(state, block_cx).main
+	local found = { hrefs = {}, keys = {}, order = {}, surface = main.p.role }
+	for _, child in ipairs(main.c or {}) do
+		if child.p and child.p.key == "work-on-request" then found.root_record = child.p end
+	end
+	walk(main, function(node: any)
 		if node.p and node.p.key ~= nil then table.insert(found.order, node.p.key) end
 		if node.k == "scroll" and node.p.key == "workspace-scroll" then found.scroll = node end
 		if node.k == "table" and node.p.key == "workspace-table" then found.table = node.p end
@@ -495,7 +499,7 @@ end
 
 local old_view = workspace_view()
 check(old_view.table.selectable and old_view.detail == nil and #old_view.hrefs == 0, "native selection precedes Work On")
-local table_id = "main.workspace-scroll.workspace-table"
+local table_id = "main.workspace-picker.workspace-scroll.workspace-table"
 panel.event(state, { ev = "select", id = table_id, item = "zeta" }, block_cx)
 local selected = workspace_view()
 check(selected.detail ~= nil and selected.table.selected == "zeta" and #selected.hrefs == 1, "pointer selection opens one selected detail and one Work On")
@@ -580,10 +584,11 @@ end
 action(panel, state, "refresh", block_cx)
 local scroll_catalog = workspace_view()
 check(#scroll_catalog.keys == 36 and scroll_catalog.keys[1] == "fixture-01"
-	and scroll_catalog.keys[36] == "fixture-36" and scroll_catalog.scroll.p.max.h == "10lines"
+	and scroll_catalog.keys[36] == "fixture-36" and scroll_catalog.scroll.p.max == nil
+	and scroll_catalog.surface == "work-workspace-surface" and scroll_catalog.scroll.p.role == "work-workspace-list"
 	and scroll_catalog.scroll.c[1].p == scroll_catalog.table and scroll_catalog.table.selectable,
-	"all workspace IDs are in one bounded native scroll table")
-panel.event(state, { ev = "select", id = "main.workspace-table", item = "fixture-36" }, block_cx)
+	"all workspace IDs are in the native scroll table without a fixed height cap")
+panel.event(state, { ev = "select", id = "main.workspace-scroll.workspace-table", item = "fixture-36" }, block_cx)
 panel.event(state, { ev = "activate", id = table_id, item = "absent-workspace" }, block_cx)
 check(workspace_view().table.selected == "fixture-01" and state.request == nil,
 	"the old table ID and an unknown workspace ID cannot open details or prepare a launch")
@@ -609,8 +614,8 @@ check(workspace_view().record == nil and state.request == nil,
 panel.event(state, { ev = "select", id = table_id, item = "fixture-36" }, block_cx)
 local final_detail = workspace_view()
 check(final_detail.table.selected == "fixture-36" and final_detail.detail ~= nil and #final_detail.hrefs == 1
-	and state.request.workspace == "fixture-36",
-	"pointer selection from the nested table opens the last workspace details")
+	and state.request.workspace == "fixture-36" and final_detail.root_record == final_detail.record,
+	"pointer selection opens the last workspace details and keeps the launch receipt at the root")
 
 block_cx.cols = 150
 local wide_catalog = workspace_view()
@@ -619,10 +624,10 @@ local short_catalog = workspace_view()
 block_cx.rows = 12
 local minimum_catalog = workspace_view()
 for _, view in ipairs({ wide_catalog, short_catalog, minimum_catalog }) do
-	check(#view.keys == 36 and view.table.selected == "fixture-36" and view.scroll.p.max.h == "10lines"
+	check(#view.keys == 36 and view.table.selected == "fixture-36" and view.scroll.p.max == nil
 		and table.find(view.order, "work-controls") < table.find(view.order, "workspace-scroll")
 		and detail_below_list(view) and view.hrefs[1] == final_detail.hrefs[1],
-		"width-only and height-only resize preserve controls, bounded scroll, selection and details")
+		"width-only and height-only resize preserve controls, scroll, selection and details")
 end
 block_cx.cols = 70
 block_cx.rows = 42
