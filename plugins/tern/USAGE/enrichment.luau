@@ -23,12 +23,12 @@ function enrichment.apply(reading: any, response: any): (any, string?)
 	local usage = response.usage
 	if type(usage) == "table" and usage.provider == reading.provider then
 		if usage.unavailable_reason ~= nil then
+			result.credit_balance = nil
 			-- A cold standalone CLI probe cannot invalidate quota already shown
 			-- by a reading that still carries measured windows.
 			for _, window in result.windows do
 				if window.used ~= nil then return result, response.error end
 			end
-			result.credit_balance = nil
 			result.windows = { { key = "subscription", pool = "default", unavailable_reason = usage.unavailable_reason,
 				observed_at_ms = usage.observed_at_ms } }
 			result.last_reading_at_ms = usage.observed_at_ms

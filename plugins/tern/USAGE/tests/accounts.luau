@@ -111,7 +111,6 @@ local preserved_plan = enrich.apply(detailed_plan, { metadata = {
 check(preserved_plan.plan == "Pro 200", "less-specific credential metadata cannot erase the reported subscription tier")
 
 local muse = reading("muse-source", "muse:primary", 84, 100, "muse")
-muse.credit_balance = { used = 3, limit = 10 }
 local unavailable = enrich.apply(muse, { usage = {
 	provider = "muse",
 	windows = {}, observed_at_ms = 200, unavailable_reason = "server_sent_no_usage",
@@ -119,8 +118,8 @@ local unavailable = enrich.apply(muse, { usage = {
 check(#unavailable.windows == 1 and unavailable.windows[1].used == 84
 	and unavailable.windows[1].observed_at_ms == 100
 	and unavailable.windows[1].resets_at_ms == muse.windows[1].resets_at_ms
-	and unavailable.last_reading_at_ms == 100 and unavailable.credit_balance.used == 3,
-	"an unavailable standalone probe must not erase or freshen measured usage or credits")
+	and unavailable.last_reading_at_ms == 100,
+	"an unavailable standalone probe must not erase or freshen valid interactive Muse usage")
 local cold_muse = table.clone(muse)
 cold_muse.windows, cold_muse.last_reading_at_ms = {}, nil
 local cold_unavailable = enrich.apply(cold_muse, { usage = {
@@ -128,7 +127,7 @@ local cold_unavailable = enrich.apply(cold_muse, { usage = {
 	windows = {}, observed_at_ms = 200, unavailable_reason = "server_sent_no_usage",
 } })
 check(#cold_unavailable.windows == 1 and cold_unavailable.windows[1].used == nil
-	and cold_unavailable.windows[1].unavailable_reason == "server_sent_no_usage" and cold_unavailable.credit_balance == nil,
+	and cold_unavailable.windows[1].unavailable_reason == "server_sent_no_usage",
 	"a genuinely cold unavailable probe must not invent numeric quota")
 
 local complete = reading("source:a", "claude:primary", 20, 100)
