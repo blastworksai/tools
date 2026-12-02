@@ -4,7 +4,7 @@
 
 ### Why?
 
-See how much of each AI account’s allowance you’ve used and when it resets. ORCH+ requires SPAWN and USAGE.
+See how much of each AI account’s allowance you’ve used and when it resets. For ORCH+ setup, install both SPAWN and USAGE. USAGE provides the quota data for routing.
 
 ### How?
 
