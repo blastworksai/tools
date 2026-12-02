@@ -329,7 +329,6 @@ function view.draw(ui, plan, source, errorText, updated, sync, selectedCheckpoin
         table.insert(sourceInfo, ui.text({ ui.span("Last read " .. updated, "muted") }))
     end
     local children = {
-        ui.text({ ui.span(view.displayTitle(plan, sourcePath), "title") }),
         ui.text({ ui.span(progress(plan), "muted") }),
     }
     local detail = checkpointDetail(ui, plan, selected, sourcePath, wide)
