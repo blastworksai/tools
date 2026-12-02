@@ -350,7 +350,8 @@ end
 local function view(state: State): any
 	if state.orchestration ~= nil then return orchestration.view(state.orchestration) end
 	state.actions = {}
-	local rows = { orchestration.context_node(nil) }
+	local context = orchestration.context_node(nil)
+	local rows = {}
 	if state.route_notice then table.insert(rows, ui.text("WORK ON uses its own context picker.")) end
 	local setup = state.setup
 	if state.screen == "setup" and setup ~= nil then
@@ -382,8 +383,8 @@ local function view(state: State): any
 			table.insert(rows, workspace_list)
 			table.insert(rows, detail)
 			local picker = ui.node("col", { key = "workspace-picker", role = "work-workspace-picker", gap = "sm" }, rows)
-			local children = { picker }
-			-- The window's launch receipt is addressed at the block root.
+			local children = { context, picker }
+			-- ORCH+ context and the window launch receipt are addressed at the block root.
 			if agent ~= nil and state.request ~= nil then table.insert(children, request_node(state.request)) end
 			return ui.node("col", { role = "work-workspace-surface" }, children)
 		elseif config_problem(state.notice) then
@@ -395,6 +396,7 @@ local function view(state: State): any
 		end
 		if agent ~= nil and state.request ~= nil then table.insert(rows, request_node(state.request)) end
 	end
+	table.insert(rows, 1, context)
 	return ui.node("col", { gap = "sm" }, rows)
 end
 

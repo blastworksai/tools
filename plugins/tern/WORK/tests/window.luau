@@ -481,6 +481,7 @@ local function workspace_view(): any
 	local found = { hrefs = {}, keys = {}, order = {}, surface = main.p.role }
 	for _, child in ipairs(main.c or {}) do
 		if child.p and child.p.key == "work-on-request" then found.root_record = child.p end
+		if child.p and child.p.key == "orch-context" then found.root_context = child.p end
 	end
 	walk(main, function(node: any)
 		if node.p and node.p.key ~= nil then table.insert(found.order, node.p.key) end
@@ -499,6 +500,9 @@ end
 
 local old_view = workspace_view()
 check(old_view.table.selectable and old_view.detail == nil and #old_view.hrefs == 0, "native selection precedes Work On")
+check(old_view.root_context and old_view.root_context.hidden and old_view.root_context.role == "work.orch.context"
+	and tern.json.decode(old_view.root_context.spans[1].t).mode == "standalone",
+	"a populated standalone picker exposes the cancellation handoff at main.orch-context")
 local table_id = "main.workspace-picker.workspace-scroll.workspace-table"
 panel.event(state, { ev = "select", id = table_id, item = "zeta" }, block_cx)
 local selected = workspace_view()
@@ -614,7 +618,9 @@ check(workspace_view().record == nil and state.request == nil,
 panel.event(state, { ev = "select", id = table_id, item = "fixture-36" }, block_cx)
 local final_detail = workspace_view()
 check(final_detail.table.selected == "fixture-36" and final_detail.detail ~= nil and #final_detail.hrefs == 1
-	and state.request.workspace == "fixture-36" and final_detail.root_record == final_detail.record,
+	and state.request.workspace == "fixture-36" and final_detail.root_record == final_detail.record
+	and final_detail.root_context and final_detail.root_context.hidden
+	and tern.json.decode(final_detail.root_context.spans[1].t).mode == "standalone",
 	"pointer selection opens the last workspace details and keeps the launch receipt at the root")
 
 block_cx.cols = 150
