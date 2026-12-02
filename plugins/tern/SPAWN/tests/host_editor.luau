@@ -178,6 +178,18 @@ local function settings_node(rendered)
  local page=rendered.main.children[1]
  return if page.k=='prefs' and page.p.key=='spawn-prefs' then page else nil
 end
+local function spawn_row_nodes(view)
+ local page=view.main.children[1]
+ if page.p.key~='spawn-page' then return {} end
+ for _,section in ipairs(page.c[2].c) do
+  if section.p and section.p.key=='spawn-roster' then return section.c end
+ end
+ return {}
+end
+local function launch_button_id(button)
+ local key=button.p.key
+ return 'main.spawn-page.spawn-body.spawn-roster.row-'..key..'.'..key
+end
 local function logical_sections(panel, rendered)
  local sections=clone(assert(settings_node(rendered)).p.sections)
  for _,section in ipairs(sections or {}) do
@@ -352,17 +364,16 @@ if section=='page_navigation' then
  navigate('setup')
  search_for('Reload saved settings')
  definition.event(state,{ev='action',id='main',act='page',value='start'},cx)
- check_destination('spawn','spawn-agent')
- local roster=assert(find_row(pane(),'spawn-agent'))
- check(state.page=='spawn' and roster.control.value=='','ordinary start entry opens the unselected roster')
- definition.event(state,{ev='activate',id=native,item=roster.id},cx)
- check(state.editing and state.editing.row==roster.id,'the native roster activates a choice editor')
- check(definition.key(state,{name='tab'},cx) and state.editing==nil,'Tab still closes the choice editor and advances focus')
- definition.event(state,{ev='change',id=native,item=roster.id,value=roster.control.options[1].value},cx)
- local launch=assert(find_row(pane(),'spawn-start'))
+ local launch=assert(spawn_row_nodes(definition.view(state,cx))[1]).c[3]
+ check(state.page=='spawn' and state.query==nil and state.search_cursor==nil and launch.text=='Spawn',
+  'ordinary start entry clears the old search and shows the row action')
+ check(definition.key(state,{name='tab'},cx) and state.focus==launch.p.key and state.editing==nil,
+  'Tab focuses the launch button without editing or launching')
  navigate('setup');navigate('spawn')
- definition.event(state,{ev='action',id=native,act=launch.control.act,value=launch.id},cx)
- check(#(state.intents or {})==0 and find_row(pane(),'spawn-start')==nil,'returning through the sidebar cannot revive an earlier launch ticket')
+ definition.event(state,{ev='action',id=launch_button_id(launch),act=launch.p.actions.click},cx)
+ local fresh=assert(spawn_row_nodes(definition.view(state,cx))[1]).c[3]
+ check(#(state.intents or {})==0 and fresh.p.actions.click~=launch.p.actions.click,
+  'returning through the sidebar cannot revive an earlier launch ticket')
  return 'PASS host_page_navigation '..tostring(checks)
 end
 local function row(revision)return 'agent:editable:json:'..tostring(revision or state.snapshot.config_revision) end
@@ -604,13 +615,11 @@ local function start_row(id)
  end
  return nil
 end
-local function roster_choice() return assert(start_row('spawn-agent')).control end
-local function select_agent(option)
- definition.event(state,{ev='change',id='main.spawn-prefs',item='spawn-agent',value=option.value},cx)
-end
-local function start_button() return start_row('spawn-start') end
-local function press_start(act)
- definition.event(state,{ev='action',id='main.spawn-prefs',act=act,value='spawn-start'},cx)
+local function roster_rows() return spawn_row_nodes(definition.view(state,cx)) end
+local function press_start(button,act)
+ local action=act or button.p.actions.click
+ local token=action:match('^spawn%-start=(.+)$')
+ definition.event(state,{ev='action',id=launch_button_id(button),act=if token then 'spawn-start' else action,value=token},cx)
 end
 local function rows_of(page)
  state.page=page
@@ -622,7 +631,7 @@ local function rows_of(page)
 end
 local function rendered_pages()
  local text={}
- for _,page in ipairs(prefs().pages) do state.page=page.id;table.insert(text,runtime.json.encode(definition.view(state,cx))) end
+ for _,page in ipairs({"spawn","agents","managed","setup","runtime"}) do state.page=page;table.insert(text,runtime.json.encode(definition.view(state,cx))) end
  return table.concat(text,'\n')
 end
 -- Settlement: the host's own sweep timer diffs tern.pane.list(), with no Config event.
@@ -722,46 +731,45 @@ check(migrationText:find('Review saved sources before starting an agent.',1,true
  and P.equal(runtime.json.decode(migrationView[2].text:sub(16)).migration,state.snapshot.migration),
  'migration names safe source provenance and keeps private settings in the hidden review only')
 refresh()
-local rows=roster_choice().options
-check(#rows==#roster and start_button()==nil,'the saved roster appears with no Start before selection')
+local rows=roster_rows()
+check(#rows==#roster,'the saved roster displays one row per account')
 local available=rows[#rows-2]
 local namesake=rows[#rows-3]
 local blocked=rows[#rows-1]
 local review=rows[#rows]
-check(available.label:find('Work',1,true) and available.value~='argsy'
- and available.detail=='Available','ready agent keeps its safe display label and an opaque key')
-check(namesake.label:find('Work',1,true) and namesake.label~=available.label
- and not namesake.label:find(sameLabel.id,1,true),'identical safe labels have distinct opaque references')
-check(blocked.detail=='Blocked' and review.detail=='Blocked',
- 'disabled and review-required records are distinct from available records')
-check(blocked.label~=review.label and not blocked.label:find(off.account_label,1,true)
- and not review.label:find(needs.account_label,1,true) and not blocked.label:find(off.id,1,true)
- and not review.label:find(needs.id,1,true) and blocked.label:find('Account [',1,true)
- and review.label:find('Account [',1,true),'two masked accounts with the same provider have distinct references outside the safe account-name format')
-select_agent(blocked)
-local blockedView=runtime.json.encode(definition.view(state,cx).main.children[1])
-check(start_button().disabled and blockedView:find('Disabled in Agent settings.',1,true)
- and blockedView:find(blocked.label,1,true),'a blocked Start keeps its safe row label and reason')
-select_agent(review)
-local reviewView=runtime.json.encode(definition.view(state,cx).main.children[1])
-check(start_button().disabled and not reviewView:find(needs.review_reason,1,true),'the review state does not echo the saved reason')
-select_agent(available)
+local readyButton=available.c[3]
+local availableLabel=available.c[2].c[1].p.title
+local namesakeLabel=namesake.c[2].c[1].p.title
+local blockedLabel=blocked.c[2].c[1].p.title
+local reviewLabel=review.c[2].c[1].p.title
+check(available.c[1].k=='icon' and available.c[1].p.name=='provider-kimi-code'
+ and available.c[2].c[1].p.spans[1]=='kimi' and availableLabel:find('Work',1,true)
+ and readyButton.k=='button' and readyButton.text=='Spawn' and readyButton.p.key~='argsy'
+ and not available.p.actions and not available.c[1].p.actions and not available.c[2].p.actions,
+ 'only the right-hand Spawn button is actionable beside the logo, provider and account')
+check(namesakeLabel:find('Work',1,true) and namesakeLabel~=availableLabel
+ and not namesakeLabel:find(sameLabel.id,1,true),'identical safe labels have distinct opaque references')
+check(blocked.c[3].p.disabled=='Disabled in Agent settings.' and review.c[3].p.disabled~=nil,
+ 'disabled and review-required records show a disabled Spawn action with the reason')
+check(blockedLabel~=reviewLabel and not blockedLabel:find(off.account_label,1,true)
+ and not reviewLabel:find(needs.account_label,1,true) and not blockedLabel:find(off.id,1,true)
+ and not reviewLabel:find(needs.id,1,true) and blockedLabel:find('Account [',1,true)
+ and reviewLabel:find('Account [',1,true),'two masked accounts with the same provider have distinct references')
 local readyView=runtime.json.encode(definition.view(state,cx).main.children[1])
-check(not start_button().disabled and not readyView:find('ordinary-cli',1,true) and not readyView:find('/srv',1,true)
- and not readyView:find('--model',1,true) and readyView:find(available.label,1,true),
- 'the selected ready view keeps the distinct row label and withholds its stored command, arguments and folder')
-check(definition.key(state,{name='escape'},cx) and start_button()==nil and roster_choice().value=='',
- 'Escape clears the selection and its one-use action')
-definition.event(state,{ev='select',id='main.spawn-prefs',item='spawn-agent='..available.value},cx)
-check(start_button()==nil and #(state.intents or {})==0,'native pointer preview cannot select or launch an agent')
-check(definition.key(state,{name='enter'},cx) and prefs().editing.row=='spawn-agent','Enter opens the focused roster choice')
-for _=1,#rows-2 do check(definition.key(state,{name='down'},cx),'keyboard traverses native choice options') end
-check(roster_choice().value=='' and #(state.intents or {})==0,'highlighting a choice does not select or launch')
-check(definition.key(state,{name='enter'},cx) and roster_choice().value==available.value and #(state.intents or {})==0,
- 'Enter selects the highlighted account without launching')
-check(definition.key(state,{name='tab'},cx) and prefs().focus=='spawn-start','Tab moves the native focus ring to the explicit launch action')
-check(definition.key(state,{name='tab',shift=true},cx) and prefs().focus=='spawn-agent','Shift+Tab returns to the agent choice')
-definition.key(state,{name='escape'},cx)
+check(not readyButton.p.disabled and not readyView:find('ordinary-cli',1,true) and not readyView:find('/srv',1,true)
+ and not readyView:find('--model',1,true) and not readyView:find(needs.review_reason,1,true)
+ and readyView:find(availableLabel,1,true),'the roster withholds private commands, arguments, folders and review reasons')
+press_start(blocked.c[3],readyButton.p.actions.click)
+definition.event(state,{ev='action',id=launch_button_id(readyButton)..'.label',act=readyButton.p.actions.click},cx)
+check(#(state.intents or {})==0,'a disabled button and row metadata cannot launch using another button token')
+state.focus=namesake.c[3].p.key
+check(definition.key(state,{name='tab'},cx) and state.focus==readyButton.p.key,
+ 'Tab moves between available Spawn buttons')
+check(definition.key(state,{name='tab',shift=true},cx) and state.focus==namesake.c[3].p.key
+ and #(state.intents or {})==0,'Shift+Tab moves backwards and focus alone does not launch')
+check(definition.key(state,{name='w',text='Work'},cx) and #roster_rows()==2,'search filters safe account labels')
+check(definition.key(state,{name='escape'},cx) and #roster_rows()==#rows,'Escape clears the roster search')
+
 end
 -- Model and effort rows on Agent settings: only for CLIs that have the flags, only real values.
 do
@@ -983,9 +991,9 @@ do
 end
 -- Native page events replace the former horizontal navigation.
 definition.event(state,{ev='action',id='main.spawn-prefs',act='page',value='setup'},cx)
-check(prefs().page=='setup' and start_button()==nil,'switching pages retires the launch control')
+check(prefs().page=='setup' and #roster_rows()==0,'switching pages retires the launch controls')
 definition.event(state,{ev='action',id='main.spawn-prefs',act='page',value='spawn'},cx)
-check(prefs().page=='spawn' and roster_choice().value=='','returning to Spawn Agent requires a fresh selection')
+check(state.page=='spawn' and #roster_rows()==#roster,'returning to Spawn Agent shows all saved accounts')
 rev=state.snapshot.config_revision
 -- Launch intents: every click queues a fresh intent (oldest first); an ack removes only its own.
 local function intents()
@@ -1011,19 +1019,17 @@ local function ack(id)
 end
 check(#intents()==0,'no pending intent before the first click')
 do
- local entries=roster_choice().options
- local otherEntry,argsEntry=entries[2],entries[#roster-2]
+ local entries=roster_rows()
+ local otherButton,argsButton=entries[2].c[3],entries[#roster-2].c[3]
  before=clone(saved)
- select_agent(otherEntry)
- press_start(assert(start_button()).control.act)
- select_agent(argsEntry)
- local action=assert(start_button()).control.act
- press_start(action);press_start(action)
+ state.focus=otherButton.p.key
+ check(definition.key(state,{name='enter'},cx),'Enter activates the focused Spawn button')
+ press_start(argsButton);press_start(argsButton)
  local queued=intents()
  check(#queued==2 and queued[1].record_id=='other' and queued[2].record_id=='argsy'
   and queued[1].config_revision==rev and queued[2].config_revision==rev,
-  'two selected Start controls queue their exact records in order and a repeated click queues nothing')
- check(queued[1].intent_id~=queued[2].intent_id,'each accepted selection has its own intent id')
+  'two Spawn buttons queue their exact records in order and a repeated click queues nothing')
+ check(queued[1].intent_id~=queued[2].intent_id,'each accepted click has its own intent id')
  check(P.equal(before,saved),'launch clicks admit no host execution and do not write launch-authority KV')
  check(P.equal(definition.save(state).intents,state.intents),'pending ordinary intents persist through the existing Config pane save')
  definition.event(state,{ev='action',id='main',act='spawn.launch-intent-ack',value=queued[2].intent_id},cx)
@@ -1036,13 +1042,22 @@ do
  local left=intents()
  check(#left==1 and left[1].intent_id==queued[1].intent_id,'exact and repeated ACKs remove only the named intent')
  ack(queued[1].intent_id)
- check(#intents()==0 and start_button().disabled and start_button().control.act=='noop',
-  'the exact acknowledgements drain the queue without rearming the same Start control')
- select_agent(argsEntry)
- local stale=assert(start_button()).control.act
- select_agent(otherEntry)
- press_start(stale)
- check(#intents()==0,'a stale Start action cannot launch the newly selected record')
+ check(#intents()==0,'the exact acknowledgements drain the queue')
+ local freshButton=roster_rows()[#roster-2].c[3]
+ check(not freshButton.p.disabled and freshButton.p.actions.click~=argsButton.p.actions.click,
+  'an acknowledged row gets a new Spawn action')
+ press_start(argsButton)
+ press_start(otherButton,argsButton.p.actions.click)
+ check(#intents()==0,'old and cross-row actions cannot launch')
+ local changed=clone(snapshot().records)
+ changed[#changed].account_label='New review label'
+ check(A.edit(state.binding,snapshot().config_revision,'replace-records',{records=changed}),
+  'change the saved revision while a Spawn action is rendered')
+ refresh()
+ press_start(freshButton)
+ check(#intents()==0,'the prior revision action cannot launch a changed roster')
+ refresh()
+ rev=state.snapshot.config_revision
  -- Restore a capacity-sized queue such as a resumed pane can already contain.
  for i=1,16 do
   local pending=clone(queued[1])
@@ -1050,7 +1065,7 @@ do
   pending.record_id='saved-record-'..tostring(i)
   table.insert(state.intents,pending)
  end
- press_start(assert(start_button()).control.act)
+ press_start(roster_rows()[2].c[3])
  local full=intents()
  check(#full==16 and runtime.json.encode(definition.view(state,cx).main.children[1]):find('Too many launches queued',1,true)~=nil,
   'a full queue refuses another Start and keeps the refusal visible')
