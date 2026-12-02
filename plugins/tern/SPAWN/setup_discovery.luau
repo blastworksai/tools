@@ -38,6 +38,7 @@ local function parent(path)
  local trimmed=path:gsub('[/\\]+$','')
  local value=trimmed:match('^(.*)[/\\][^/\\]+$')
  if value=='' then return '/' end
+ if value and value:match('^%a:$') then return value..'/' end
  return value
 end
 local function names(path)
@@ -51,15 +52,17 @@ end
 -- A folder is the Glitch installation only when its two marker scripts are regular, readable files.
 local function verify(path,entries,roots,unavailable)
  if not entries['.claude'] then return end
- local config=names(path..'/.claude')
- if not config then table.insert(unavailable,path..'/.claude')
+ local config_path=path:gsub('[/\\]+$','')..'/.claude'
+ local config=names(config_path)
+ if not config then table.insert(unavailable,config_path)
  elseif config.scripts then
-  local scripts=names(path..'/.claude/scripts')
-  if not scripts then table.insert(unavailable,path..'/.claude/scripts')
+  local scripts_path=config_path..'/scripts'
+  local scripts=names(scripts_path)
+  if not scripts then table.insert(unavailable,scripts_path)
   elseif scripts['workspaces.py'] and scripts['plan_check.py'] then
-   local workspace_ok=pcall(tern.fs.read,path..'/.claude/scripts/workspaces.py',262144)
-   local gate_ok=pcall(tern.fs.read,path..'/.claude/scripts/plan_check.py',262144)
-   if workspace_ok and gate_ok then table.insert(roots,path) else table.insert(unavailable,path..'/.claude/scripts') end
+   local workspace_ok=pcall(tern.fs.read,scripts_path..'/workspaces.py',262144)
+   local gate_ok=pcall(tern.fs.read,scripts_path..'/plan_check.py',262144)
+   if workspace_ok and gate_ok then table.insert(roots,path) else table.insert(unavailable,scripts_path) end
   end
  end
 end
@@ -69,7 +72,7 @@ local function work_root()
  if type(data)~='string' or type(tern.json)~='table' then return nil end
  local parent_dir=parent((data:gsub('\\','/')))
  if not parent_dir then return nil end
- local ok,text=pcall(tern.fs.read,parent_dir..'/tern-work/config.json',65536)
+ local ok,text=pcall(tern.fs.read,parent_dir:gsub('/$','')..'/tern-work/config.json',65536)
  if not ok or type(text)~='string' then return nil end
  local decoded_ok,value=pcall(tern.json.decode,text)
  if not decoded_ok or type(value)~='table' or type(value.glitch_root)~='string' or value.glitch_root=='' then return nil end

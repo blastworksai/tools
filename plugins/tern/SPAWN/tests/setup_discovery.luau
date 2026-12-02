@@ -91,6 +91,12 @@ do
  installation(windowsDirectories,windowsFiles,'C:/Users/you/Glitch');windowsDirectories['C:/Users/you']={'Glitch'}
  local windows=direct(windowsDirectories,windowsFiles,{os='windows',env={USERPROFILE='C:\\Users\\you'}})
  check(windows.state=='detected' and windows.root=='C:/Users/you/Glitch','on Windows the folder is %USERPROFILE%\\Glitch')
+ local rootDirectories,rootFiles=machine()
+ installation(rootDirectories,rootFiles,'C:')
+ rootDirectories['C:/'],rootDirectories['C:/projects']=rootDirectories['C:'],{}
+ rootDirectories['C:']=nil
+ local drive=direct(rootDirectories,rootFiles,{os='windows',cwd='C:/projects'})
+ check(drive.state=='detected' and drive.root=='C:/','Windows discovery checks the drive root and retains the absolute path')
  local savedDirectories,savedFiles=machine()
  installation(savedDirectories,savedFiles,'/srv/saved-glitch')
  savedFiles['/plugins-data/tern-work/config.json']='{glitch_root="/srv/saved-glitch"}'

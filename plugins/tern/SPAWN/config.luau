@@ -83,7 +83,12 @@ function Config.parse_arguments(value: any): ({ string }?, string?)
 			escaped = false
 			have_token = true
 		elseif char == "\\" and quote ~= "'" then
-			escaped = true
+			local next_char = string.sub(value, index + 1, index + 1)
+			if quote == '"' and string.find('$`"\\', next_char, 1, true) == nil then
+				token ..= char
+			else
+				escaped = true
+			end
 			have_token = true
 		elseif quote ~= nil then
 			if char == quote then quote = nil else token ..= char end
@@ -157,6 +162,13 @@ local function invocation(command: string?, argv: { string }): (string, { string
 	if words == nil or #words == 0 or words[1] == "" then return "ambiguous", nil end
 	local program = basename(words[1])
 	if SERVERS[program] then return "server", words end
+	-- The shell-like parser consumes unquoted backslashes. Check a literal
+	-- Windows program path before an ACP launcher can pass as ordinary argv.
+	local raw_program = command:match("^%s*(%S+)")
+	if raw_program and raw_program:find("\\", 1, true) and SERVERS[basename(raw_program)] then
+		words[1] = raw_program
+		return "server", words
+	end
 	local first = if #words > 1 then words[2] else argv[1]
 	if (program == "omp" or program == "kimi") and first == "acp" then
 		return if program == "omp" then "omp-server" else "server", words
@@ -665,8 +677,25 @@ function Config.migrate(saved: any, host_key: any): (any?, string?)
 	if duplicated_flat then
 		local flat_records, flat_error = normalize_records(saved.agents, true)
 		if flat_records == nil then return nil, "Saved flat roster: " .. tostring(flat_error) end
-		if not equal(flat_records, records) then
-			return nil, "Saved flat and host-scoped rosters conflict; preserve both and explicitly select the intended records before importing"
+		if next(saved.hosts) == nil then
+			records = flat_records
+		elseif not equal(flat_records, records) then
+			-- A duplicated flat roster may belong to another host. Reconcile
+			-- it only when the matching copy can be proved, without adopting it
+			-- or changing the other host's bucket.
+			local matched = false
+			for key, other in pairs(saved.hosts) do
+				if key ~= host_key then
+					local other_records = normalize_records(other.agents, other.schema == 1)
+					if other_records ~= nil and equal(flat_records, other_records) then
+						matched = true
+						break
+					end
+				end
+			end
+			if not matched then
+				return nil, "Saved flat and host-scoped rosters conflict; preserve both and explicitly select the intended records before importing"
+			end
 		end
 		-- Identical canonical copies need no account selection. In particular,
 		-- historical empty objects and arrays both represent an empty argument list.

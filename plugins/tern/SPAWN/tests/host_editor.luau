@@ -224,6 +224,23 @@ check(state.managed_draft.cwd=='/fixture current folder Ω' and state.managed_dr
 state.page='runtime'
 local function snapshot()return assert(A.snapshot(state.binding)) end
 local function refresh()definition.event(state,{ev='action',act='refresh'},cx) end
+do
+ local originalSnapshot=A.snapshot
+ A.snapshot=function(...)
+  local observed,why=originalSnapshot(...)
+  if observed then
+   observed=table.clone(observed)
+   observed.jobs={{attempt_id='consumed-setup',setup_consumed=true}}
+  end
+  return observed,why
+ end
+ state.setup_result_attempt='consumed-setup'
+ state.notice='Setup result received. SPAWN saves, prepares and verifies the approved agents automatically.'
+ refresh()
+ A.snapshot=originalSnapshot
+ check(state.setup_result_attempt==nil and state.notice==nil,'refresh clears a consumed setup result and its obsolete notice')
+ refresh()
+end
 if section=='page_navigation' then
  local native='main.spawn-prefs'
  local pages={
@@ -1623,7 +1640,13 @@ do
  local handle=assert(J.open('fixture-window',claimResult))
  local function retained()return #J.cache(handle,'spawn.intents.v1')end
  local function tick()assert(windowTick)(windowCx)end
- reloadWindow()
+ holdNative=true;reloadWindow()
+ local detachedInspect=assert(table.remove(nativeCallbacks,1))
+ detachedInspect.callback(nil,'Window context went away',nil)
+ tick()
+ check(#nativeCallbacks==1 and effects==0,'a detached inspection drops its callbacks and the next tick can initialize again')
+ local retryInspect=table.remove(nativeCallbacks,1);holdNative=false
+ retryInspect.callback(retryInspect.result,nil,retryInspect.cx)
  click();dropAck=true;tick();tick()
  check(effects==1 and retained()==1 and #durableProducer.intents==1,'real window journals once before its effect and retains a lost durable ACK; '..runtime.json.encode({
   effects=effects,retained=retained(),durable_intents=#durableProducer.intents,errors=errors,

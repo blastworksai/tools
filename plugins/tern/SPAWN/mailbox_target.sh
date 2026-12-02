@@ -159,14 +159,10 @@ walk_bounded() {
  )
  case "$scan" in 'ok '*) set -- $scan; files=$2 total=$3;; *) out "$scan";; esac
 }
-case "$mode" in
- provision)
-  [ ! -e "$box" ] && [ ! -L "$box" ] || out content_conflict
-  mkdir "$box" || out storage_error
-  for child in reports replies acks watermarks producer consumer staging; do mkdir "$box/$child" || out storage_error; done
-  ;;
- *) if [ ! -e "$box" ] && [ ! -L "$box" ]; then [ "$mode" != reconcile_retire ] || out retired; out missing; fi; safe_dir "$box";;
-esac
+if [ "$mode" != provision ]; then
+ if [ ! -e "$box" ] && [ ! -L "$box" ]; then [ "$mode" != reconcile_retire ] || out retired; out missing; fi
+ safe_dir "$box"
+fi
 # Read-only observation: no admission lock, publication or cleanup side effect.
 if [ "$mode" = inventory ]; then
  case "$selected" in ''|*[!0-9]*) out binding_mismatch;; esac
@@ -221,6 +217,28 @@ case "$mode" in
   case "$manifest_b64" in *[!A-Za-z0-9+/=]*) out binding_mismatch;; esac;;
 esac
 admission=$box/capacity.lock
+admitted=0 provision_created=0 provision_dirs=
+clear_withdrawn_work() {
+ [ -z "${work:-}" ] || { for file in "$work/"*; do [ ! -e "$file" ] || rm "$file"; done; rmdir "$work"; work=; }
+}
+cleanup() {
+ clear_withdrawn_work
+ if [ "$provision_created" = 1 ] && [ ! -L "$box" ] && [ ! -e "$box/provision.json" ] && [ ! -L "$box/provision.json" ]; then
+  # Only remove empty directories this provision created. Keep partial
+  # publication bytes for reconciliation if any are already present.
+  for child in $provision_dirs; do rmdir "$box/$child" 2>/dev/null || :; done
+  if [ "$admitted" = 1 ]; then rmdir "$admission" || return; admitted=0; fi
+  rmdir "$box" 2>/dev/null || :
+ fi
+ [ "$admitted" = 0 ] || rmdir "$admission"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+if [ "$mode" = provision ]; then
+ [ ! -e "$box" ] && [ ! -L "$box" ] || out content_conflict
+ mkdir "$box" || out storage_error
+ provision_created=1
+fi
 if ! mkdir "$admission" 2>/dev/null; then
  [ ! -L "$admission" ] || out binding_mismatch
  [ -d "$admission" ] || out storage_error
@@ -228,12 +246,12 @@ if ! mkdir "$admission" 2>/dev/null; then
  printf 'admission_full\ncapacity_admission\n1\n1\n'; exit 0
 fi
 admitted=1
-clear_withdrawn_work() {
- [ -z "${work:-}" ] || { for file in "$work/"*; do [ ! -e "$file" ] || rm "$file"; done; rmdir "$work"; work=; }
-}
-cleanup() { clear_withdrawn_work; [ "$admitted" = 0 ] || rmdir "$admission"; }
-trap cleanup EXIT
-trap 'exit 1' HUP INT TERM
+if [ "$mode" = provision ]; then
+ for child in reports replies acks watermarks producer consumer staging; do
+  mkdir "$box/$child" || out storage_error
+  provision_dirs="$provision_dirs $child"
+ done
+fi
 # Target and worker hold the same short-lived lock through scan and commit.
 # Never steal an interrupted gate by PID or elapsed time.
 walk_bounded

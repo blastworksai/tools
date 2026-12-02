@@ -275,7 +275,11 @@ local function ensure_observer(cx: any, callback: any)
 	local started, start_error = pcall(function()
 		local retirement = WindowJournal.capture()
 		Native.inspect(window, { timeout_ms = 5000 }, function(result, err, fresh)
-			if fresh == nil then return end
+			if fresh == nil then
+				observer_loading = false
+				observer_waiters = {}
+				return
+			end
 			local problem = err
 			local store = nil
 			if problem == nil then store, problem = WindowJournal.open(window, result, retirement) end
