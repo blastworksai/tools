@@ -1,22 +1,40 @@
 # WORK for Tern
 
+## FOR HUMANS
+
+### Why?
+
+Find a Glitch workspace and start an agent beside it in Tern.
+
+### How?
+
+Install [WORK](#install) and click **WORK** in the status bar. Use **Setup** to choose your Glitch folder and agent. Pick a workspace and click **Work On**.
+
+### Screenshot
+
+![A fictional workspace selected in WORK, with its details and the Work On button.](assets/screenshots/workspace-list.png)
+
+---
+
+## FOR AGENTS
+
+The human guide ends here. This reference is written for agents.
+
+[Install and update](#install) · [Agent setup](#native-work-setup) · [Prompt delivery](#prompt-delivery-and-the-clicking-window) · [Registry contract](#registry-contract) · [Verification](#acceptance-and-remaining-gates)
+
 WORK is a native Tern pane for active Glitch workspaces. It reads the same generated workspace registry used by `/work-on`, so the list stays current without a second project catalog.
 
-![WORK scrolled to the last fictional workspace, with its details and the Work On button visible](assets/screenshots/workspace-list.png)
-
-*Select a workspace to see its details. **Work On** opens the configured agent beside WORK.*
-
-## Qualification status
+### Qualification status
 
 This revision does **not** yet claim qualified real-device support on macOS, Windows, Linux, remote/mixed-OS installations, or full multi-window operation. Source fixtures exercise configuration, command construction, direct-origin routing and clipboard behavior, but they are not native GUI or installed-package acceptance. The remaining gates are listed under [Acceptance and remaining gates](#acceptance-and-remaining-gates).
 
-## Opening WORK
+### Opening WORK
 
 - Click the **WORK** segment (list icon) in Tern's status bar. Clicking it again with a WORK pane open in the tab closes that pane and returns focus to your previous pane.
 - Or run the Command Palette command `WORK` (`Ctrl+Shift+P` is the fallback when the status bar is hidden).
 - On first start, if the **Plugin segments** widget is not in the widget bar, WORK offers once per install to add it. WORK no longer adds a button to the Files pane.
 
-## What it does
+### What it does
 
 - Lists every registry entry whose `status` is `active`.
 - Shows each workspace's kind and configured GitHub repository.
@@ -35,7 +53,7 @@ Every configured-agent launch uses the loaded `catalog.root` as its working dire
 
 Workspaces are discovered from `workspaces/registry.json`; names are never hardcoded into the plugin. Worktrees, mirrors and failed registry entries are omitted because `/work-on` does not treat them as independent workspaces.
 
-## WORK ON inside ORCH+
+### WORK ON inside ORCH+
 
 ORCH+ requires WORK only when **Glitch Integration → Enable Work On** is enabled. With Glitch off, WORK ON is hidden and WORK is not a dependency.
 
@@ -45,7 +63,7 @@ A clean installation can set the Glitch root in this selection pane. This saves 
 
 Adding the selection to ORCH+ does not START the imported plan, resume paused work or alter another project's agent. Use ORCH+'s project controls or an explicitly configured automatic-start policy.
 
-## Native WORK Setup
+### Native WORK Setup
 
 Configuration belongs to the **execution host that owns the Glitch registry**. It lives in `config.json` in WORK's persistent native data directory (`tern.plugin.data`), outside the installed or linked package. An unconfigured pane displays the exact filename. On Linux with the default native state directory it is `~/.local/state/tern/plugin-data/tern-work/config.json`; a custom `TERN_CONFIG_DIR` changes that location.
 
@@ -83,7 +101,7 @@ tern plugin reload tern-work --json
 
 That inferred root lets native Setup save the agent without separate root JSON. An explicit configuration always takes precedence. An unreadable, malformed or incomplete explicit configuration is a visible hold, never a reason to try another root or a desktop command.
 
-### Persistence, upgrades and external edits
+#### Persistence, upgrades and external edits
 
 The complete configuration has this shape:
 
@@ -109,7 +127,7 @@ Use `"kind": "cli"` for a CLI. The native data file persists across in-place plu
 
 There is no fallback to Preferences › Coding agents › **Agent**, `agent_command`, or any other client-side command. Configure every execution host independently.
 
-## Prompt delivery and the clicking window
+### Prompt delivery and the clicking window
 
 Direct WORK links carry the clicking WORK pane as their origin. A link whose origin is not a live WORK panel is refused; window focus is not launch authorization.
 
@@ -120,7 +138,7 @@ Prompt delivery depends on the selected configured-agent route:
 
 WORK never waits for an unchanged screen, types into the agent, or presses Enter automatically. In particular, it must not type `/work-on` into a folder-trust or password prompt. It rechecks that the origin and new pane are still live before clipboard delivery and reports an unavailable pane instead of claiming that paste was prepared.
 
-### With SPAWN (optional)
+#### With SPAWN (optional)
 
 WORK does not need [SPAWN](https://github.com/blastworksai/tools/blob/main/plugins/tern/SPAWN/README.md). Each workspace card shows only **Work On** for the configured WORK host agent. Saved SPAWN agents draw no rows, because WORK cannot start them. The roster is still reread when WORK initializes, refreshes or receives an event; a missing roster changes nothing and an unreadable roster adds a visible explanation.
 
@@ -132,7 +150,7 @@ WORK reads SPAWN's saved roster only to report an unreadable roster and never wr
 
 On a Windows host SPAWN launches stay held, as on other hosts. The separately configured WORK ACP/CLI host agent remains available; this does not enable or change SPAWN itself.
 
-#### Required future native single-winner claim
+##### Required future native single-winner claim
 
 Enabling SPAWN launches from ordinary WORK requires a future native claim that does **not** exist in the current implementation. Before any launch or clipboard effect, that design must:
 
@@ -144,7 +162,7 @@ Enabling SPAWN launches from ordinary WORK requires a future native claim that d
 
 Until that claim is implemented and its native behavior passes acceptance, SPAWN launches stay held and legacy SPAWN URLs remain refused.
 
-## Install
+### Install
 
 Install WORK on the Tern host that owns the Glitch workspace registry:
 
@@ -157,7 +175,7 @@ Then run **WORK** from Tern's command palette. The plugin can run locally on the
 
 SPAWN is optional. WORK does not need it and no WORK setting edits SPAWN's roster.
 
-### Update
+#### Update
 
 Run **WORK Check for updates** from the command palette. When a newer version is on GitHub, **WORK Update** installs it in place: it checks the release's requirements and asks first, and can also update connected remote hosts. Tern then reloads its plugins and retains the host's native-data configuration. Compatible ORCH+/SPAWN reconnection is automatic; unresolved identity or effects remain held rather than repeated.
 
@@ -169,7 +187,7 @@ A copy installed before the updater existed needs one manual update:
 
 A linked development checkout (`tern plugin link`) is never updated by the plugin; `git pull` it yourself.
 
-## Registry contract
+### Registry contract
 
 The registry is expected to have this shape:
 
@@ -190,15 +208,15 @@ The root and `workspaces` must be JSON objects. A valid empty `workspaces` objec
 
 Path normalization follows the execution host's OS. Windows drive and UNC separators are normalized, while a legitimate backslash in a macOS or Linux path is preserved. Paths containing `..` or control characters are refused. WORK reads Glitch's registry directly; do not copy it or create a second catalog.
 
-## Acceptance and remaining gates
+### Acceptance and remaining gates
 
-### Component verification
+#### Component verification
 
 The selected host/window/configuration modules pass `luau-lsp 1.70.1 analyze --platform=standard` with generated Tern definitions. The native `tests/run.txt` suite passed on Tern `0.9.12 (e498b49)` in an isolated, finite Linux runtime. Additional native-JSON Setup callbacks refused unknown top-level/nested nulls, `agent:null` and null argv without writing, and preserved literal/escaped strings through save/read-back. These fixtures mock external effects; they do not establish real GUI, provider, Windows or macOS acceptance.
 
 This closeout also corrects the argument-edit loop's missing terminator and makes the catalog, roster and native block contracts explicit. The runtime's owned processes and endpoints were cleaned up; production Tern remained unchanged.
 
-### Issue #24: ordinary installed packages
+#### Issue #24: ordinary installed packages
 
 Issue #24 acceptance must use a normal `tern plugin install` copy in Tern's plugin directory, outside every Glitch `_local` tree. Linked-copy discovery is an additional regression, not a substitute. On **each of macOS, Windows and Linux**, acceptance must still demonstrate all of the following:
 
@@ -209,7 +227,7 @@ Issue #24 acceptance must use a normal `tern plugin install` copy in Tern's plug
 
 Existing source fixtures model installed and linked copies, Windows drive/UNC roots, macOS backslashes, root-only upgrades and registry object/array cases. Those fixtures are not real installed-package acceptance on any OS.
 
-### Native launch and multi-window gates
+#### Native launch and multi-window gates
 
 Full multi-window and real platform support remain unclaimed until supervised native tests pass for every applicable scenario:
 
@@ -224,7 +242,7 @@ Full multi-window and real platform support remain unclaimed until supervised na
 
 The component verification above does not close these native GUI or installed-package gates.
 
-## Files
+### Files
 
 - `plugin.toml` — Tern plugin and block declaration
 - `host.luau` — host-side block registration
@@ -241,6 +259,6 @@ The component verification above does not close these native GUI or installed-pa
 - `tests/run.txt` — runs all three groups: `env WORK_PACKAGE_DIR=<package> tern shot <package>/tests/run.txt` (failures print `run(s) failed`)
 - `assets/screenshots/` — README screenshots
 
-## License
+### License
 
 MIT. See the repository license.
