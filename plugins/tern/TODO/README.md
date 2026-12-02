@@ -1,15 +1,40 @@
 # TODO for Tern
 
+## FOR HUMANS
+
+### Why?
+
+Keep your tasks or your Glitch plan beside your terminal.
+
+### How?
+
+Install [TODO](#runtime-and-rollout).
+
+- **Without Glitch**, click **TODO** in the status bar to open the task board for your local pane, even in a plain terminal. If asked, choose the pane under **Attach to**. Tern stores the board in `TODO.md` in that pane’s working folder.
+- **With Glitch**, turn on **Do you use Glitch?** in **TODO Settings**. Start your plan with `glitch-execute`, then click **TODO**. Select a checkpoint to see its tasks.
+
+### Screenshot
+
+![TODO shows the Tern plugin bugfixes plan with the README rework checkpoint selected and its tasks below.](assets/screenshots/todo.png)
+
+---
+
+## FOR AGENTS
+
+The human guide ends here. This reference is written for agents.
+
+[Install and update](#runtime-and-rollout) · [Open the active plan](#open-the-active-plan) · [Plan schema](#plan-schema) · [Source discovery](#session-discovery-and-source-location) · [Verification](#verification)
+
 TODO shows the active Glitch plan in a read-only Tern checklist. It displays the agreed checkpoints, tasks, file changes, steps and validation checks from the canonical plan. With Glitch off, TODO opens the session's native Tern board.
 
-## Open the active plan
+### Open the active plan
 
 1. Enable **Do you use Glitch?** on the execution host. The installed package sets up eligible local Claude and Codex hooks. In a fresh Codex session, review and trust the TODO hooks through `/hooks`.
 2. In a fresh native Tern agent pane, enter `/glitch-execute "plans/Example plan.md"` in Claude Code or `$glitch-execute "plans/Example plan.md"` in Codex. Use one explicit canonical plan path. A quoted path can contain spaces.
 3. Click **TODO** in the status bar. If the current tab has exactly one real pane and it is eligible, TODO opens its plan view or native board directly. With multiple panes, no eligible pane or an ambiguous selection, TODO opens settings. Choose a session under **Attach to** when available.
 4. If TODO cannot find a verified publication, **Choose a plan** lists readable checkpoint plans on the pane's host. Pick a plan to open its live, read-only checklist. This works with any agent launch. A manual choice stays on that plan and does not become a board sync source.
 
-## Status bar, settings and boards
+### Status bar, settings and boards
 
 The **TODO** status segment runs **TODO: Open** (`plugin.todo.open`). Only the current tab counts toward direct opening. Closed, parked, disconnected and ineligible panes cannot be chosen automatically. The Command Palette (`Ctrl+Shift+P`) also offers **TODO: Open Settings** (`plugin.todo.settings`) and **TODO: attach to this panel** (`plugin.todo.show`). When the **Plugin segments** widget is absent, the first window start asks once per installation whether to add it.
 
@@ -22,7 +47,7 @@ The settings pane has these fields:
 
 Settings are stored in the plugin's own key/value store with closed validation and safe defaults.
 
-### Board sync (Glitch to Tern, one way)
+#### Board sync (Glitch to Tern, one way)
 
 With sync On, TODO keeps one managed board per stable plan (`<plugin data>/boards/<plan_id>.md`) with the lanes Pending, Active, Blocked and Done. Every checkpoint, task, file change, step and validation check is a card. A card's identity is its canonical id, kept in a `todo-id-<id>` tag, never its title or a native card id, so renames update in place and re-reading a plan changes nothing. Reordering changes nothing on the board. Changing a state moves the card to its lane. An entity removed from the plan has its managed card removed. A different plan id gets a different board; the old board is left alone. Cards without a `todo-id-` tag are never touched. Turning sync Off stops all writes and leaves the cards where they are; there is no cleanup.
 
@@ -30,15 +55,11 @@ With sync On, TODO keeps one managed board per stable plan (`<plugin data>/board
 
 TODO is adapted from [Felipe Carneiro's session-list](https://github.com/felipevdc1/tern-session-list), MIT.
 
-![TODO shows two checkpoints in a fictional garden plan, with the selected checkpoint's blocked task visible](assets/screenshots/checkpoint-detail.png)
-
-*Select a checkpoint to see its tasks and their status.*
-
-## Plan schema
+### Plan schema
 
 `schema` 2 nests `checkpoints[] -> tasks[] -> items[]`. Checkpoints carry `id`, `text`, `state`, optional `reason` and optional `tasks`. Tasks carry the same fields and optional `items`. Items carry the same fields plus `kind` (`file`, `step` or `validation`); a `file` item also carries its `path`. `schema` 1 (checkpoints only) stays valid and readable. Ids are lowercase, unique across the whole plan and stable; the nesting itself is the parent link, so a parent reference cannot dangle. Several entities may be `active` at once (parallel builders); every one shows as active. `current` is optional: it is null or names one `active` or `blocked` entity, and a plan whose `current` names a pending, done or unknown entity is refused. A blocked entity needs a reason. Bounds: 30 checkpoints, 20 tasks per checkpoint, 30 items per task, 500 entities in all, 240 characters of text, 400 of reason.
 
-## Scope
+### Scope
 
 Interactive sessions only. The writer/executor updates the one canonical plan; the plugin displays its explicit checkpoint block. It never interprets dated prose as task completion, writes the plan, sends an agent prompt, adopts another task or grants release/deployment authority.
 
@@ -46,7 +67,7 @@ The panel binds to an explicitly selected source and stable `plan_id`. It does *
 
 While the selected plan is loading, the panel displays its reading status. A failed or ended source replaces the previous checklist with **Plan unavailable** and the diagnostic reason; it must not leave a blank panel or stale successful checkpoints. Loading, error and normal-plan views use container roots so Tern renders their contents.
 
-## Planning integration
+### Planning integration
 
 The companion contract in [integrations/glitch-plan-session-view/CONTRACT.md](integrations/glitch-plan-session-view/CONTRACT.md) describes how `/glitch-plan` adds the block and how its interactive executor maintains it. Keep normal Build choices, detailed tasks, dated Progress and the sole START HERE. Existing plans gain the block deliberately when resumed/revised; there is no bulk migration or inferred state.
 
@@ -62,7 +83,7 @@ Canonical plan files use UTF-8 with LF or CRLF line endings. The reader never re
 
 The installed TODO host sets up the companion under `_local/tern-todo` on the execution account when Glitch is enabled. Plan creation maintains the block. Execute publishes the plan identity for the current pane. The hook leaves the plan bytes untouched. A deliberately resumed legacy plan without a checkpoint block gets one scoped `adopt` command. Its executor adds the agreed block through the normal plan workflow, then runs the exact command once. Other interactive agents can use the generic publisher. [Planning companion](integrations/glitch-plan-session-view/README.md)
 
-## Platform and account boundaries
+### Platform and account boundaries
 
 Linux multi-account viewing requires **both** successful native process inspection and host-readable canonical-plan paths. The Tern host account must be able to read the plan and traverse every ancestor directory, as well as inspect the publishing process chain. Sharing pointer metadata alone is insufficient. On the existing Linux estate, per-owner publication directories and records use the `agents` group's read access (`0751` directories, `0640` records/locks); only the owning account can write them. Group membership and plan-path access remain deployment prerequisites.
 
@@ -78,7 +99,7 @@ Publication metadata is opened without following links and checked through the o
 
 The outside/non-cooperating **same-record** cleanup limitation remains: comparing a record and then unlinking it is not atomic, and an outside writer can replace it between those steps. Cooperating per-record locks do not remove that race.
 
-## Session discovery and source location
+### Session discovery and source location
 
 TODO resolves the pane's published canonical path and plan ID using its verified live process chain and ownership. Normal edits refresh without republishing. A changed plan requires deliberate reattachment. An ended process invalidates its old binding. Claude `/clear` clears the binding of the old conversation. Codex `/new` can leave it visible until the next input starts the new session. The generic interface for other interactive agents uses explicit clear before reset or exit.
 
@@ -95,7 +116,7 @@ todo source --plan /absolute/PLAN.md --ssh reviewed-host
 
 The reader returns the validated checkpoint object. Each panel refreshes independently, every 1.5 seconds for local sources and 15 seconds for healthy SSH sources. An SSH read failure clears the previous success, then backs off from 60 seconds to five minutes. A successful read resets the delay. SSH uses an existing trusted host key. Usage and read errors return exit code 1.
 
-## Runtime and rollout
+### Runtime and rollout
 
 The viewer requires **Tern 0.9.8 or later** on the server and client. The plan pane uses Tern's UI font, native checklist phases and source dock, which follow the active theme. Automatic setup on macOS, Windows and Linux requires Python 3.11 or later, a verified local Glitch root and the existing Glitch opt-in. A remote pane uses the hook on the machine where the agent runs. In Codex, approve the hook through its native trust prompt. [Validation record](docs/VALIDATION.md)
 
@@ -105,7 +126,7 @@ Install the reviewed package with Tern's ordinary installer:
 tern plugin install /absolute/path/to/TODO
 ```
 
-### Update
+#### Update
 
 Run **TODO: Check for updates** from the command palette. When a newer version is on GitHub, **TODO: Update** installs it in place: it checks the release's requirements and asks first, and can also update connected remote hosts. Tern then reloads all its plugins, and your settings carry over. If ORCH+ is running a controller, run **ORCH+ Reconnect** afterwards.
 
@@ -119,7 +140,7 @@ A linked development checkout (`tern plugin link`) is never updated by the plugi
 
 Plugin ID is `todo` and its displayed name is **TODO**. Install on the actual session host and client. The runbook covers setup, native trust, verification and rollback. [Rollout runbook](docs/RUNBOOK.md)
 
-## Verification
+### Verification
 
 ```sh
 python3 -m unittest discover -s tests -p todo_test.py
@@ -131,6 +152,6 @@ The connected test uses a disposable Tern daemon, private Xvfb window and real l
 
 The package contains only its active implementation and tests. Upstream legacy request, reminder and orphan-management code is not included.
 
-## Attribution
+### Attribution
 
 Original plugin/native-checklist approach: Felipe Carneiro (`felipevdc1/tern-session-list`), MIT, based on f5920de0cc1018fa9814e5f0c6cca83a7ddf34dc. Original LICENSE remains. Explicit checkpoint reader, local/SSH source path and workflow contract: BlastworksAI, MIT. This fork does not claim independent origin of the native checklist design.
