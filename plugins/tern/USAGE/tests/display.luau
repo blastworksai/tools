@@ -78,7 +78,7 @@ for _, platform in { "windows", "macos", "ios" } do
 end
 -- Bounded pagination includes every record exactly once, followed by validation.
 local many = {}
-for index = 1, 40 do
+for index = 1, 161 do
 	local item = table.clone(account); item.id = string.format("account-%02d", index); item.profile_binding = nil
 	table.insert(many, item)
 end
@@ -89,10 +89,12 @@ while true do
 	check(page.ok and #page.records <= 16 and #native.json.encode(page) <= display.MAX, "page bounded")
 	for _, entry in page.records do check(not seen[entry.record_id], "no duplicate rows"); seen[entry.record_id] = true end
 	if page.complete then break end
-	page = display.response({ version = 1, request_id = "next", op = "page", revision = page.revision, cursor = page.next_cursor }, accessResult, cache, now, "linux")
+	local nextPage = { version = 1, request_id = "next", op = "page", revision = page.revision, cursor = page.next_cursor }
+	check(display.decode(native.json.encode(nextPage)) ~= nil, "client can request every advertised cursor")
+	page = display.response(nextPage, accessResult, cache, now, "linux")
 end
 local count = 0; for _ in seen do count += 1 end
-check(count == 40, "all paginated rows reachable")
+check(count == 161, "all paginated rows reachable")
 display.install(cache)
 local state, renders = definition.init(), 0
 local cx = { render = function() renders += 1 end }

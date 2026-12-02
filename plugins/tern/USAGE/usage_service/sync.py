@@ -230,6 +230,9 @@ class PeerSync:
             except ServiceError:
                 # tick records the fixed public error; no raw transport logging.
                 pass
+            except Exception:
+                # Unexpected local failures can be transient. Keep diagnostics bounded.
+                self._state, self._error = "disconnected", "internal_error"
             await asyncio.sleep(POLL_SECONDS)
 
     def _connection(self):

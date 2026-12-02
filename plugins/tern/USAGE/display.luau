@@ -19,7 +19,7 @@ function display.decode(raw: any): any?
 	end
 	if request.op == "page" then
 		fields.cursor = true
-		if type(request.cursor) ~= "number" or request.cursor < 16 or request.cursor > 128 or request.cursor % 16 ~= 0 then return nil end
+		if type(request.cursor) ~= "number" or request.cursor < display.PAGE_SIZE or request.cursor % display.PAGE_SIZE ~= 0 then return nil end
 	elseif request.op ~= "snapshot" and request.op ~= "validate" then return nil end
 	for key in request do if not fields[key] then return nil end end
 	return request

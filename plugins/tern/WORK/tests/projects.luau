@@ -112,6 +112,10 @@ local opaque, opaque_err = Config.validate({
 	agent = { kind = "cli", argv = { "agent --not-split" } },
 }, "linux")
 check(opaque ~= nil and opaque_err == nil and #opaque.agent.argv == 1, "argv elements are never split into commands")
+for _, argv in { { " " }, { "agent", string.char(255) } } do
+	local invalid = Config.validate({ glitch_root = "/glitch", agent = { kind = "cli", argv = argv } }, "linux")
+	check(invalid == nil, "saved argv must be acceptable to the launcher")
+end
 local maximum_argv = {}
 for index = 1, 64 do maximum_argv[index] = "arg" .. tostring(index) end
 local maximum, maximum_err = Config.validate({ glitch_root = "/glitch", agent = { kind = "cli", argv = maximum_argv } }, "linux")

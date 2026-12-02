@@ -231,6 +231,10 @@ class ParsingTests(unittest.TestCase):
             self.assertEqual(value[0]["unavailable_reason"], "unparsed")
             self.assertNotIn("used", value[0])
 
+    def test_kimi_null_limits_keeps_the_available_summary(self):
+        windows = readers.parse_kimi({"usage": {"limit": "100", "used": "25"}, "limits": None}, AT)
+        self.assertEqual([(value["key"], value["used"]) for value in windows], [("seven_day", 25)])
+
     def test_kimi_weekly_limit_overrides_summary_without_duplicate_windows(self):
         windows = readers.parse_kimi({"usage": {"limit": 100, "used": 25},
             "limits": [{"window": {"duration": 10080, "timeUnit": "TIME_UNIT_MINUTE"},

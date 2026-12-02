@@ -421,7 +421,13 @@ def validate_request(request):
     if command is not None:
         if not isinstance(command, str) or not command or len(command) > 1024 or re.search(r"[\s\x00-\x1f]", command):
             raise SafeError("Custom launch command context is unsupported")
-        basename = command.replace("\\", "/").rsplit("/", 1)[-1].removesuffix(".exe")
+        basename = command.replace("\\", "/").rsplit("/", 1)[-1]
+        if os.name == "nt":
+            basename = basename.lower()
+            if basename.endswith((".exe", ".cmd", ".bat")):
+                basename = basename[:-4]
+        else:
+            basename = basename.removesuffix(".exe")
         names = {request["kind"]}
         if request["kind"] == "agy":
             names.add("antigravity")

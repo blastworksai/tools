@@ -83,7 +83,7 @@ def _execute_invocation(payload: dict[str, Any], harness: str) -> tuple[str, str
     event = payload.get("hook_event_name")
     if harness == "codex" and event == "UserPromptSubmit":
         prompt = payload.get("prompt")
-        match = CODEX_EXECUTE.fullmatch(prompt) if isinstance(prompt, str) else None
+        match = CODEX_EXECUTE.fullmatch(prompt.rstrip("\r\n")) if isinstance(prompt, str) else None
         raw = match[1] if match else None
         invocation_id = payload.get("turn_id")
     elif harness == "claude" and event == "UserPromptExpansion":

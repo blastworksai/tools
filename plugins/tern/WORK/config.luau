@@ -76,7 +76,8 @@ local function normalize_argv(value: any): ({ string }?, string?)
 		if type(argument) ~= "string" or #argument > MAX_ARGV_BYTES or string.find(argument, "[%c]", 1) ~= nil then
 			return nil, "agent.argv entries must be strings of at most 4096 bytes without control characters"
 		end
-		if index == 1 and argument == "" then return nil, "agent.argv[1] must not be empty" end
+		if utf8.len(argument) == nil then return nil, "agent.argv entries must be valid UTF-8" end
+		if index == 1 and string.find(argument, "%S") == nil then return nil, "agent.argv[1] must not be empty" end
 		argv[index] = argument
 	end
 	return argv, nil

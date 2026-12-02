@@ -315,6 +315,25 @@ class SourceContract(unittest.TestCase):
 
 
 class ProcessIdentityContract(unittest.TestCase):
+    def test_explicit_caller_process_is_allowed_only_in_its_verified_tern_tree(self):
+        caller = {'pid': 470000, 'owner': 'fixture-owner'}
+        agent = {'pid': 470001, 'owner': caller['owner']}
+        tern = {'pid': 470002, 'owner': caller['owner']}
+        expected = [caller, agent, tern]
+
+        def ancestry(pid):
+            return expected if pid == caller['pid'] else expected[1:]
+
+        with patch.object(process_identity.os, 'getpid', return_value=caller['pid']), \
+                patch.object(process_identity.os, 'getppid', return_value=agent['pid']), \
+                patch.object(process_identity, 'process', return_value=caller), \
+                patch.object(process_identity, 'ancestors', side_effect=ancestry):
+            self.assertEqual(process_identity.session_process(caller['pid']), expected)
+            self.assertEqual(process_identity.session_process(agent['pid']), expected[1:])
+            for invalid in (tern['pid'], 479999):
+                with self.assertRaisesRegex(ValueError, 'this caller or an ancestor'):
+                    process_identity.session_process(invalid)
+
     @unittest.skipUnless(sys.platform.startswith('linux'), 'native execute process contract uses Linux procfs')
     def test_codex_native_verification_requires_foreground_tern_and_rejects_explicit_read_only(self) -> None:
         reader = reader_module()
@@ -1105,7 +1124,9 @@ class WorkflowEntryContract(unittest.TestCase):
             )
 
         with patch.object(entry, '_load_core', return_value=core), patch.dict(os.environ, {'CLAUDE_PID': '470001'}, clear=True):
-            supported = (('codex', codex, 'fixture-turn'), ('claude', claude, 'fixture-prompt'),
+            pasted = {**codex, 'prompt': codex['prompt'] + '\r\n'}
+            supported = (('codex', codex, 'fixture-turn'), ('codex', pasted, 'fixture-turn'),
+                         ('claude', claude, 'fixture-prompt'),
                          ('claude', claude_tool, 'fixture-prompt'))
             for harness, event, invocation in supported:
                 with self.subTest(event=event['hook_event_name']):
@@ -1118,6 +1139,7 @@ class WorkflowEntryContract(unittest.TestCase):
             ignored = ({**codex, 'prompt': 'Discuss $glitch-execute only'},
                        {**codex, 'prompt': '$glitch-execute'},
                        {**codex, 'prompt': f'$glitch-execute {argument} other.md'},
+                       {**codex, 'prompt': codex['prompt'] + '\nSecond line'},
                        {**codex, 'hook_event_name': 'Stop'},
                        {**codex, 'hook_event_name': 'PostCompact'})
             self.assertEqual([dispatch(event, 'codex') for event in ignored], [None] * len(ignored))
@@ -1373,7 +1395,7 @@ class WindowContract(unittest.TestCase):
 
     def test_manifest_keeps_version_and_icon(self):
         manifest = self.source('plugin.toml')
-        self.assertIn('version = "0.10.2"', manifest)
+        self.assertIn('version = "0.10.3"', manifest)
         self.assertIn('icon = "list-checks"', manifest)
 
 

@@ -6,7 +6,7 @@
 -- entity: every later read looks correct, so no pass can see the duplicates. The only sound fix is to stop
 -- two windows adding for the same board at once. tern.kv has no compare-and-set, so (as in
 -- status/status_prompt.luau) the host half is the single serialiser:
---   1. a window that wants a board writes ONE request slot (token, board, time) when the slot is empty;
+--   1. a window waits for a free board, then writes ONE request slot (token, board, time) when the slot is empty;
 --   2. the host, one thread per daemon, in one synchronous step grants the request: it writes
 --      `board_claim.grant/<board>` = { token, until } when that board has no unexpired grant, and clears the slot;
 --   3. only the window whose token the grant names may read and write that board; it deletes the grant when done.
@@ -45,7 +45,11 @@ function claim.host_step(env: Env): string?
 		return nil
 	end
 	local key = claim.GRANT .. request.board
-	if not expired(env.kv.get(key), now) then return nil end -- held: the request waits in the slot
+	if not expired(env.kv.get(key), now) then
+		-- A grant can arrive after a window checks. Free the shared slot for other boards.
+		env.kv.set(claim.REQUEST, nil)
+		return nil
+	end
 	env.kv.set(key, { token = request.token, at = now })
 	env.kv.set(claim.REQUEST, nil)
 	return request.token
@@ -94,10 +98,12 @@ function claim.acquire(env: Env, cx: any, board: string, granted: (any, string, 
 				granted(cx, token, release)
 				return "granted"
 			end
-			if (env.now() - startedAt) * 1000 > claim.WAIT_MS then give_up("The board is busy in another window."); return "gone" end
+			local now = env.now()
+			if (now - startedAt) * 1000 > claim.WAIT_MS then give_up("The board is busy in another window."); return "gone" end
+			if not expired(env.kv.get(claim.GRANT .. board), now) then return nil end
 			local request = env.kv.get(claim.REQUEST)
-			if request == nil or (type(request) == "table" and request.token ~= token and math.abs(env.now() - (request.at or 0)) > claim.FRESH_S) then
-				env.kv.set(claim.REQUEST, { token = token, board = board, at = env.now() })
+			if request == nil or (type(request) == "table" and request.token ~= token and math.abs(now - (request.at or 0)) > claim.FRESH_S) then
+				env.kv.set(claim.REQUEST, { token = token, board = board, at = now })
 			end
 			return nil
 		end)
