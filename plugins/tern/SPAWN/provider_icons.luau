@@ -46,25 +46,30 @@ local function account_reference(id: string): string
 	return "Account [" .. Codec.sha256("SPAWN account:" .. id):sub(1, 12) .. "]"
 end
 
-local function agent_label(record: any, fallback: string?): (string, string)
+local function display_parts(record: any, fallback: string?): (string, string, string?)
 	local provider = if type(record.provider) == "string" and M.ICONS[string.lower(record.provider)]
 		then record.provider else M.safe_label(record.provider, record) or fallback or "Custom"
 	local account = M.safe_label(record.account_label, record)
 	if not account and type(record.id) == "string" and record.id ~= "" then
 		account = account_reference(record.id)
 	end
-	return if account and account ~= provider then provider .. " — " .. account else provider, provider
+	return if account and account ~= provider then provider .. " — " .. account else provider, provider, account
 end
 
-function M.agent_label(record: any, fallback: string?, roster: { any }?): (string, string)
-	local label, provider = agent_label(record, fallback)
+function M.agent_display(record: any, fallback: string?, roster: { any }?): (string, string, string?)
+	local label, provider, account = display_parts(record, fallback)
 	if roster and type(record.id) == "string" and record.id ~= "" and M.safe_label(record.account_label, record) then
 		for _, other in ipairs(roster) do
-			if other.id ~= record.id and agent_label(other, fallback) == label then
-				return label .. " · " .. account_reference(record.id), provider
+			if other.id ~= record.id and display_parts(other, fallback) == label then
+				local reference = account_reference(record.id)
+				return label .. " · " .. reference, provider, if account then account .. " · " .. reference else reference
 			end
 		end
 	end
+	return label, provider, account
+end
+function M.agent_label(record: any, fallback: string?, roster: { any }?): (string, string)
+	local label, provider = M.agent_display(record, fallback, roster)
 	return label, provider
 end
 return M
