@@ -30,9 +30,9 @@ With sync On, TODO keeps one managed board per stable plan (`<plugin data>/board
 
 TODO is adapted from [Felipe Carneiro's session-list](https://github.com/felipevdc1/tern-session-list), MIT.
 
-![Tern TODO’s native checklist beside a fictional Glitch execution](assets/screenshots/fictional-plan-execution.png)
+![TODO shows two checkpoints in a fictional garden plan, with the selected checkpoint's blocked task visible](assets/screenshots/checkpoint-detail.png)
 
-*Fictional example of a library catalog plan in progress.*
+*Select a checkpoint to see its tasks and their status.*
 
 ## Plan schema
 

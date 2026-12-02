@@ -14,9 +14,9 @@ Kimi · Main        —     Unavailable
 
 USAGE reads the usage figures through each provider's own CLI or account endpoint, the same figures the CLI's `/usage` view shows. It does this headlessly: it never types into your agent sessions, never starts a model turn and never signs in for you. Percentages always mean **used**.
 
-![USAGE in the account sidebar (right) with two account PIPs open (left): per-window bars, reset times, countdowns and observation times](assets/screenshots/usage-views.png)
+![USAGE Bottom with eleven fictional accounts in two rows, showing quota and state](assets/screenshots/compact-bottom.png)
 
-*Narrow sidebar with two account PIPs, taken on a pre-release build. Account labels are blurred. Wording and colours differ slightly in 2.0.0: the source reads "headless read", and current values use the [colour gradient](#reading-the-numbers).*
+*Bottom shows the account, quota and state. Select an account to see its reset and observation times.*
 
 USAGE supersedes the older `tern-fleet-usage` plugin ("Agent Usage Block"). See [Moving from tern-fleet-usage](#moving-from-tern-fleet-usage).
 

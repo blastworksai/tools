@@ -8,6 +8,8 @@ The default is **this machine, your current OS account**: no SSH, sudo or extra 
 
 [USAGE](../USAGE/README.md) and [ORCH+](../ORCH+/README.md) build on SPAWN's roster.
 
+![SPAWN's sidebar with the fictional Garden helper account selected on the Spawn Agent page](assets/screenshots/spawn-agent.png)
+
 ## What it does
 
 - **One record per account.** Provider, account suffix (`Work`, `Personal`, …), command, arguments, working directory and placement. Optionally an OS user, an SSH destination and, for OMP, a startup prompt.
@@ -285,7 +287,7 @@ Mailbox helper regressions run outside Tern: `python3 tests/mailbox_posix.py` on
 - `tern.d.luau`: Tern type definitions for luau-lsp
 - `BRIDGE.md`: managed dispatch bridge reference
 - `assets/icons/`: provider artwork from [lobe-icons](https://github.com/lobehub/lobe-icons) (MIT, see `assets/icons/LICENSE.lobe-icons.txt`)
-- `assets/screenshots/`: historical captures; these may not match the current interface
+- `assets/screenshots/`: screenshots used in this README and examples from earlier releases
 - `tests/`: `run.luau` runner, `behavior.txt`/`authority.txt` shot scenarios, Luau suites (`behavior`, `authority`, `backend`, `dispatch`, `window_dispatch`, `mailbox`, `host_editor`, `retirement_adapter`, `setup_review`, `guided_setup`) and mailbox helper regressions (`mailbox_posix.py`, `mailbox_helpers.ps1`, `mailbox_reply_ids.ps1`)
 
 ## License
