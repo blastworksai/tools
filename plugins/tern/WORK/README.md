@@ -2,9 +2,9 @@
 
 WORK is a native Tern pane for active Glitch workspaces. It reads the same generated workspace registry used by `/work-on`, so the list stays current without a second project catalog.
 
-![WORK list beside a Claude Code pane already running /work-on](assets/screenshots/work-on-split.png)
+![WORK scrolled to the last fictional workspace, with its details and the Work On button visible](assets/screenshots/workspace-list.png)
 
-*After **Work On** with ACP, the configured host agent opens beside WORK and Tern queues `/work-on <workspace-slug>` for native delivery. Workspace names are blurred.*
+*Select a workspace to see its details. **Work On** opens the configured agent beside WORK.*
 
 ## Qualification status
 
