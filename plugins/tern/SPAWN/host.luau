@@ -1251,6 +1251,9 @@ local PAGE_LEADS={
 }
 local PREFS_ID="main.spawn-prefs"
 local ROSTER_ID="main.spawn-page.spawn-body.spawn-roster"
+local function spawn_button_node(id)
+	return ROSTER_ID..".row-"..id.."."..id
+end
 local PAGE_IDS={};for _,page in ipairs(PAGES) do PAGE_IDS[page.id]=true end
 local INTENT_KEY,INTENT_ROLE="spawn-launch-intent","spawn.launch.intent"
 local MAX_INTENTS=16
@@ -1300,7 +1303,7 @@ local function start_agent(state,cx,event,token)
 	if state.page~="spawn" or state.settings_review or not roster_ready(state) or state.snapshot.migration then return end
 	local id=if event.id==PREFS_ID then event.value else text(event.id):match("%.(agent%-%d+)$")
 	if type(id)~="string" then return end
-	if event.id~=PREFS_ID and event.id~=ROSTER_ID..".row-"..id.."."..id then return end
+	if event.id~=PREFS_ID and event.id~=spawn_button_node(id) then return end
 	local button=state.launch_buttons and state.launch_buttons[id]
 	if not button or button.token~=token or not (state.prefs_controls and state.prefs_controls[id]) then return end
 	if button.authority~=state.snapshot.authority_id or button.revision~=state.snapshot.config_revision then
@@ -2782,6 +2785,9 @@ definition={
 			local next_index=if index then (index-1+(if key.shift then -1 else 1))%#order+1 elseif key.shift then #order else 1
 			state.editing=nil
 			state.focus=order[next_index]
+			if state.launch_buttons and state.launch_buttons[state.focus] then
+				cx:frame({{"reveal",spawn_button_node(state.focus),"nearest"}})
+			end
 			return true
 		end
 		if key.name=="escape" and unmodified and not key.shift then

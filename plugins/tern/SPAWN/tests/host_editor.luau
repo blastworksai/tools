@@ -166,8 +166,8 @@ for _,timer in ipairs(timers)do if timer.ms==1 then sweepTimer=timer end end
 check(sweepTimer~=nil and sweepTimer.ms==1,'host load arms the first settlement sweep at once')
 local A,P,C=load('authority'),load('bridge_protocol'),load('config')
 local definition=assert(definitions.spawner)
-local opened={}
-local cx={pane=7,save=function()end,render=function()end,toast=function()end,action=function()error('Editor launched a window action') end,
+local opened,frames={},{}
+local cx={pane=7,frame=function(_,ops)table.insert(frames,ops)end,save=function()end,render=function()end,toast=function()end,action=function()error('Editor launched a window action') end,
  open=function(_,url,...)
   check(select('#',...)==0,'directed native consent never overrides the clicking client window')
   table.insert(opened,url)
@@ -763,10 +763,12 @@ press_start(blocked.c[3],readyButton.p.actions.click)
 definition.event(state,{ev='action',id=launch_button_id(readyButton)..'.label',act=readyButton.p.actions.click},cx)
 check(#(state.intents or {})==0,'a disabled button and row metadata cannot launch using another button token')
 state.focus=namesake.c[3].p.key
-check(definition.key(state,{name='tab'},cx) and state.focus==readyButton.p.key,
- 'Tab moves between available Spawn buttons')
+check(definition.key(state,{name='tab'},cx) and state.focus==readyButton.p.key
+ and P.equal(frames[#frames],{{'reveal',launch_button_id(readyButton),'nearest'}}),
+ 'Tab focuses the next available Spawn button and reveals it')
 check(definition.key(state,{name='tab',shift=true},cx) and state.focus==namesake.c[3].p.key
- and #(state.intents or {})==0,'Shift+Tab moves backwards and focus alone does not launch')
+ and P.equal(frames[#frames],{{'reveal',launch_button_id(namesake.c[3]),'nearest'}})
+ and #(state.intents or {})==0,'Shift+Tab reveals the previous button without launching')
 check(definition.key(state,{name='w',text='Work'},cx) and #roster_rows()==2,'search filters safe account labels')
 check(definition.key(state,{name='escape'},cx) and #roster_rows()==#rows,'Escape clears the roster search')
 
