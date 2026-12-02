@@ -1,5 +1,35 @@
 # USAGE for Tern
 
+## FOR HUMANS
+
+### Why?
+
+See how much of each AI account’s allowance you’ve used and when it resets. ORCH+ requires SPAWN and USAGE.
+
+### How?
+
+Install [USAGE](#install) on the Linux host where you use SPAWN. In **USAGE Setup**, allow usage reads. Click **USAGE** in the status bar. Use **Configure** to choose **Accounts** or **Bottom**. Select an account for reset times.
+
+### Screenshots
+
+#### Accounts
+
+![USAGE Accounts layout with quota and state in a sidebar.](assets/screenshots/accounts.png)
+
+#### Bottom
+
+[![USAGE Bottom layout with compact account entries across the pane.](assets/screenshots/bottom.png)](assets/screenshots/bottom.png "Open the Bottom screenshot at full size")
+
+*Click the screenshot to view it full size.*
+
+---
+
+## FOR AGENTS
+
+The human guide ends here. This reference is written for agents.
+
+[Install and update](#install) · [Commands and layouts](#using-usage) · [Remote hosts](#configuring-an-attached-remote-host) · [Troubleshooting](#troubleshooting) · [Tests](#development-and-tests)
+
 USAGE shows how much of each AI subscription you have used, for every account you defined in [SPAWN](../SPAWN/README.md), inside [Tern](https://docs.stencil.so/tern/).
 
 In the Bottom layout, each entry has the account name, quota and state.
@@ -14,13 +44,9 @@ Kimi · Main        —     Unavailable
 
 USAGE reads the usage figures through each provider's own CLI or account endpoint, the same figures the CLI's `/usage` view shows. It does this headlessly: it never types into your agent sessions, never starts a model turn and never signs in for you. Percentages always mean **used**.
 
-![USAGE Bottom with eleven fictional accounts in two rows, showing quota and state](assets/screenshots/compact-bottom.png)
-
-*Bottom shows the account, quota and state. Select an account to see its reset and observation times.*
-
 USAGE supersedes the older `tern-fleet-usage` plugin ("Agent Usage Block"). See [Moving from tern-fleet-usage](#moving-from-tern-fleet-usage).
 
-## How it relates to SPAWN
+### How it relates to SPAWN
 
 SPAWN owns the account list. USAGE shows one row for every provider account in this machine's SPAWN roster, and nothing else:
 
@@ -32,7 +58,7 @@ SPAWN owns the account list. USAGE shows one row for every provider account in t
 
 USAGE reads SPAWN's saved roster from SPAWN's plugin data on the same machine. SPAWN must be installed there and its Config must have been opened at least once.
 
-## Requirements
+### Requirements
 
 | | |
 | --- | --- |
@@ -42,7 +68,7 @@ USAGE reads SPAWN's saved roster from SPAWN's plugin data on the same machine. S
 | Provider CLIs | Installed and already signed in, on the machine where SPAWN runs them. |
 | Platform | **Linux is qualified. macOS and Windows remain unqualified** pending real runtime/provider acceptance, so USAGE shows a platform hold and withholds readings there. iOS and Tern's web client cannot run the companion (see [Limitations](#limitations)). |
 
-### Supported providers
+#### Supported providers
 
 | Provider (SPAWN name) | How USAGE reads it | What you get |
 | --- | --- | --- |
@@ -55,7 +81,7 @@ USAGE reads SPAWN's saved roster from SPAWN's plugin data on the same machine. S
 
 Other SPAWN providers appear as rows with no quota.
 
-## Install
+### Install
 
 Install SPAWN first, then USAGE, on the machine whose SPAWN roster you want to see:
 
@@ -78,7 +104,7 @@ On macOS and Windows, Setup instead shows **PLATFORM HOLD** and platform/setup d
 
 Tern plugins run with your OS account's access and are not sandboxed. Read the code before installing ([Tern: Trust](https://docs.stencil.so/tern/guides/distribution.html#trust)).
 
-### Update
+#### Update
 
 Run **USAGE Check for updates** from the command palette. When a newer version is on GitHub, **USAGE Update** installs it in place: it checks the release's requirements and asks first, and can also update connected remote hosts. Tern then reloads its plugins and retains your settings. Compatible ORCH+/SPAWN reconnection is automatic; unresolved identity or effects remain held rather than repeated.
 
@@ -92,7 +118,7 @@ A linked development checkout (`tern plugin link`) is never updated by the plugi
 
 Your settings, readings and pairings live in Tern's plugin data folder, not in the package, so they carry over. On its next start the companion notices the new release, backs up its database, migrates and removes the backup once the new version has started. If the start fails, it rolls back to the previous release.
 
-### Remove
+#### Remove
 
 ```sh
 tern plugin remove usage        # or: tern plugin unlink usage, for a linked checkout
@@ -104,7 +130,7 @@ An already-started runtime-setup launcher has a 390-second timeout and may regis
 
 Tern keeps the plugin's data folder (`plugin-data/usage/`, see [Tern: Removing](https://docs.stencil.so/tern/guides/distribution.html#removing)), so reinstalling finds your settings again. To erase everything, remove the plugin and let its companion settle before deleting that folder. It holds the companion database (account labels, logins and readings), its owner-only access token, its TLS key and the private Python environment.
 
-## Moving from tern-fleet-usage
+### Moving from tern-fleet-usage
 
 `tern-fleet-usage` collected usage by typing `/usage` into idle agents and reading their replies. USAGE does not do that. Because the two plugins have different ids, Tern would happily run both, so remove the old one **first**:
 
@@ -114,9 +140,9 @@ Tern keeps the plugin's data folder (`plugin-data/usage/`, see [Tern: Removing](
 
 Nothing is deleted. Tern keeps `plugin-data/tern-fleet-usage/` after removal, and USAGE does not touch it. USAGE also does not import it: the old snapshot was labelled by pane title and cannot be tied to a provider account. Until the first Refresh, rows show "not measured yet" instead of the old values. Delete the old folder by hand when you no longer want it.
 
-## Using USAGE
+### Using USAGE
 
-### Commands
+#### Commands
 
 | Command | What it does |
 | --- | --- |
@@ -131,7 +157,7 @@ Nothing is deleted. Tern keeps `plugin-data/tern-fleet-usage/` after removal, an
 | **USAGE Update** | Shown once a newer release is known; installs it after asking (see [Update](#update)). |
 | **USAGE Resolve update outcome** | Inspects a retained update without repeating installation; uncertain outcomes require explicit unverified resolution. |
 
-### Status bar
+#### Status bar
 
 USAGE has no Files pane button. Its buttons live in Tern's status bar:
 
@@ -144,7 +170,7 @@ USAGE has no Files pane button. Its buttons live in Tern's status bar:
 - Fresh install: master Off, nothing ticked, so the bar shows only the launcher. Upgrade or reinstall with retained USAGE data: master On, with exactly the accounts the old first-three summary showed (provider order), chosen once when the first account list arrives. Whether an install is fresh or retained is decided at its first start, before the companion creates any data.
 - With the master Off (the default on a fresh install) the bar shows only the **USAGE** launcher. The setup-required, loading, partial and refresh-progress notices appear only while the master is On. **USAGE Diagnostics** and **USAGE Setup** always list the platform hold and the missing setup, whatever the master says.
 
-### Layouts
+#### Layouts
 
 | Layout | Where | Shows |
 | --- | --- | --- |
@@ -155,7 +181,7 @@ The number of rows always follows your SPAWN roster; there is no fixed limit. US
 
 Provider icons appear in every layout.
 
-### Refresh and the interval
+#### Refresh and the interval
 
 - Refresh is **manual by default**. In **USAGE Configuration** you can pick Manual, 1 min, 5 min, 15 min or Custom (60–86,400 seconds). The interval is saved by the companion and survives restarts and reloads.
 - A refresh reads every account once. At most two provider reads run at a time, and accounts that share the same OS user and provider profile are read once.
@@ -163,7 +189,7 @@ Provider icons appear in every layout.
 - Countdown timers, polling and reopening panes never contact a provider. Only a refresh does.
 - The status line reports progress, the time of the last completed refresh and how many accounts had a problem. The Configuration pane lists each problem.
 
-### Reading the numbers
+#### Reading the numbers
 
 **Platform hold comes first.** The current/last-known presentation below applies on qualified Linux source hosts. A macOS or Windows source remains on hold pending qualification. Local Setup and Diagnostics explain that hold. A window on either platform can still display valid readings from a supported source.
 
@@ -193,19 +219,19 @@ Unknown usage is never shown as 0%. A real 0% is shown as 0%.
 
 USAGE never adds quotas together across accounts or agents. It also hides Anthropic's internal placeholder windows (for example `iguana_necktie`), which are not quotas you can act on.
 
-### OMP
+#### OMP
 
 OMP has no allowance of its own. Its rows are listed under OMP as consumers of your other subscriptions and never count as accounts. To let ORCH+ route an OMP record by quota, associate it with a bound account (see [Capacity export](#capacity-export-for-other-plugins-orch)).
 
-### Muse
+#### Muse
 
 `muse usage --json` reports a cached allowance that Muse normally fills in only after you have used Muse for a real turn. USAGE never creates that turn. Until one has happened, Muse shows **Awaiting usage after a turn**, not 0%. When a cached allowance exists, USAGE keeps Muse's own measurement time, so an old cache shows as last-known/stale instead of looking fresh.
 
-### Logins are not the same as quota credentials
+#### Logins are not the same as quota credentials
 
 "Usage credentials unavailable on source" means USAGE could not find the saved subscription login it reads quota with. It does **not** prove the interactive CLI is signed out. For example, a shell that exports `CLAUDE_CODE_OAUTH_TOKEN`, or a CLI configured with an API key, can run normally while there is no saved subscription login for USAGE to read. USAGE does not read shell profiles, does not take tokens from running sessions and does not refresh tokens itself. An expired Claude login is reported as expired and is not sent anywhere; opening Claude once normally renews it. Codex renews its own saved login during a read: when it reads as signed out, Codex refreshes it with its own refresh flow, which first reuses a token another Codex process has already renewed. If Codex can't renew it, the row says `login expired`.
 
-## Configuring an attached remote host
+### Configuring an attached remote host
 
 USAGE reads and refreshes on the machine that runs the Tern host. When your window is attached to a remote Tern host (a VM, say), that host is the source: its SPAWN roster, its provider logins and its own USAGE companion. USAGE blocks opened in that session show the host's readings, and ORCH+ reads the host's capacity export. You need no Tern window running on the host itself.
 
@@ -231,7 +257,7 @@ Each change needs the same explicit confirmation as local Setup; attaching enabl
 
 A window on a local host keeps using its own companion exactly as before, for Setup and for Refresh.
 
-## Optional sharing between machines
+### Optional sharing between machines
 
 By default every installation is **standalone**: nothing listens on the network and nothing is exported. Sharing is opt-in on each machine.
 
@@ -248,7 +274,7 @@ Hub and members should run the same USAGE version. Update them together.
 
 Every peer connection pins the hub's TLS certificate. Redirects, proxies, wrong pins, replayed publications and invitation reuse are rejected. The owner-only control channel listens on loopback only and is protected by a random token in an owner-only file.
 
-## Capacity export for other plugins (ORCH+)
+### Capacity export for other plugins (ORCH+)
 
 Other Tern plugins running as the same OS user, such as [ORCH+](../ORCH+/README.md) quota routing, can read USAGE's evidence through the read-only `usage.capacity` block. It is **off by default** and carries quota only for accounts you bind.
 
@@ -261,7 +287,7 @@ A binding ends by itself, and must be confirmed again, when you edit that SPAWN 
 
 **What the export contains:** the version-1 document (`records`, `sources`, `current_roster`, `current_source_id`, `stale_after_ms`, `quota_unit`), the SPAWN catalog join (`spawn_join`) and each account's `definition_revision`, and, for bound accounts only, `profile_binding` with the readings and quota windows that prove it. Unbound accounts are listed without readings or quota. **Never exported:** credentials, SPAWN commands, arguments, OS user names and profile paths. Capacity reads cannot refresh, configure or launch anything.
 
-## Privacy and permissions
+### Privacy and permissions
 
 - **What a read touches.** Claude: on macOS, the selected login's Keychain item through `/usr/bin/security`, with the JSON credential-file fallback; on other platforms, the saved OAuth login file. USAGE never unlocks Keychain, changes its ACL or bypasses its consent. The OAuth usage read then goes to `https://api.anthropic.com/api/oauth/usage`. Codex, Grok, Kimi, Muse, Antigravity: the provider's own CLI, run with an empty working directory, no terminal and a minimal environment. Codex can write a renewed login to its own `auth.json` during a read, exactly as it does when you use it. Antigravity identity uses Google's userinfo endpoint. Kimi's local web server is bound to loopback and stopped after the read.
 - **What leaves the read.** Only normalized identity and quota fields. Raw responses, tokens and error text are never stored or logged.
@@ -269,7 +295,7 @@ A binding ends by itself, and must be confirmed again, when you edit that SPAWN 
 - **Seat launchers.** A SPAWN account whose command is `/absolute/path/seat-agent-entry <user>`, with `<user>` the account's own OS `user` and no other arguments, is read as that user's default provider context. USAGE trusts the launcher only when root owns it and every directory above it and none of them is writable by group or others; any other shape is reported as "account context could not be verified".
 - **Stored data.** The companion database in `plugin-data/usage/companion/` keeps account labels, logins and readings. It is owner-only. USAGE writes nothing into the package directory.
 
-## Troubleshooting
+### Troubleshooting
 
 | Symptom | What to do |
 | --- | --- |
@@ -291,7 +317,7 @@ A binding ends by itself, and must be confirmed again, when you edit that SPAWN 
 
 **USAGE Diagnostics** shows platform qualification and setup remedies, the companion process state, the last refresh and its stable failure categories, sharing state and whether the status bar and the usage statistics are on. A companion that answers is not evidence of platform qualification. The companion deliberately normalizes low-level errors, so a provider-unavailable or timeout row can offer the relevant CLI/CA/ACL checks without claiming it proved which underlying component failed. Tern's own logs (`tern-daemon.log` for the host half, `tern.log` for windows) contain plugin load errors ([Tern: Debugging](https://docs.stencil.so/tern/guides/debugging.html)).
 
-## Limitations
+### Limitations
 
 - **Linux is the only qualified source-host platform.** macOS and Windows remain unqualified until their real runtime and provider tests pass. Their USAGE panes and status summaries therefore hold instead of presenting readings as healthy; catalog **ready** remains catalog-only.
 - **macOS gate:** default, custom-scope, missing and locked Keychain cases; real Claude/provider reads; Homebrew/minimal GUI PATH; CA behavior where applicable; and arm64/x64 interpreter environments still need supervised native acceptance. The Keychain adapter's presence is not a support claim.
@@ -306,7 +332,7 @@ A binding ends by itself, and must be confirmed again, when you edit that SPAWN 
 - Codex readings without an email (rare) are shown without an account identity and are not merged with other rows.
 - USAGE needs Python and a one-time dependency download. It does not install Python for you.
 
-### Windows command and batch-argument boundary
+#### Windows command and batch-argument boundary
 
 Windows remains on platform hold. The supervisor prefers a native executable over
 a discovered `.cmd`/`.bat` shim. Native executables receive structured arguments;
@@ -349,7 +375,7 @@ Windows execution nor provider compatibility; actual Windows argv readback, Job
 cleanup and real provider qualification remain required before lifting the hold.
 
 
-## Development and tests
+### Development and tests
 
 The pure Luau modules are tested inside a real Tern desktop, the Python companion with `unittest`. Never run the Luau suites against your everyday Tern window: start a separate desktop with its own `TERN_CONFIG_DIR`, `TERN_DAEMON_SOCKET` and `STENCIL_LOG_DIR`, link the package there, and give it a control endpoint (see the [tern-plugin-development skill](../../../skills/tern-plugin-development/SKILL.md) for a complete isolated setup).
 
@@ -379,7 +405,7 @@ The presentation fixture isolates capacity/updater registration through its exis
 
 All fixtures are synthetic. Keep runtime data, logs and screenshots out of the package directory: Tern reloads a linked plugin whenever anything in it changes.
 
-### Files
+#### Files
 
 - `plugin.toml`: manifest (id `usage`) with the accounts, account, config and capacity blocks.
 - `window.luau`, `setup.luau`, `view_layout.luau`, `view_state.luau`, `usage.css`: commands, status-bar segments, Setup, layouts and PIPs, refresh progress, styles.
@@ -397,6 +423,6 @@ All fixtures are synthetic. Keep runtime data, logs and screenshots out of the p
 - `tests/`, `tools/verify.py`: test suites and the Luau runner.
 - `assets/screenshots/`: the screenshots in this README (account labels blurred).
 
-## License
+### License
 
 MIT. See the repository [LICENSE](../../../LICENSE). Python dependencies keep their own licences.
