@@ -1,1 +1,21 @@
-/* WORK uses Tern’s native theme and control styles. */
+/* Give the picker the rendered pane's height, including when host resize events lag. */
+[data-role="work-workspace-surface"] {
+	position: relative;
+}
+
+[data-role="work-workspace-picker"] {
+	position: absolute;
+	top: 0;
+	right: 0;
+	bottom: 0;
+	left: 0;
+	overflow: auto;
+}
+
+[data-role="work-workspace-picker"] > * {
+	flex-shrink: 0;
+}
+
+[data-role="work-workspace-picker"] > [data-role="work-workspace-list"] {
+	flex: 1 1 0;
+}
