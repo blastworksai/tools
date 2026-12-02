@@ -28,6 +28,17 @@ class TrustTests(unittest.TestCase):
             with self.subTest(fields=fields), self.assertRaises(core.SafeError):
                 core.validate_request(request(**fields))
 
+    def test_provider_command_accepts_windows_executable_and_script_suffixes(self):
+        with patch.object(core.os, "name", "nt"):
+            for command in (r"C:\Tools\CLAUDE.EXE", r"C:\Tools\claude.cmd", r"C:\Tools\claude.BAT"):
+                with self.subTest(command=command):
+                    value = core.validate_request(request(provider="claude", kind="claude", command=command))
+                    self.assertEqual(value["command"], command)
+            with self.assertRaises(core.SafeError):
+                core.validate_request(request(provider="claude", kind="claude", command="claude.exe.cmd"))
+        with patch.object(core.os, "name", "posix"), self.assertRaises(core.SafeError):
+            core.validate_request(request(provider="claude", kind="claude", command="claude.cmd"))
+
     def test_usage_projection_is_account_free_and_bounded(self):
         window = {"key": "five_hour", "pool": "default", "used": 25, "remaining": 75,
                   "observed_at_ms": 1000, "resets_at_ms": 2000, "access_token": "keep-local"}

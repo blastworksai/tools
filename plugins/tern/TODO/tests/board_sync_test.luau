@@ -530,6 +530,38 @@ local extra = {
         assertOnePerId(b, 250)
         assert(results.A.count + results.B.count == 250, "the second window found the board already complete")
     end},
+    {"claim: waiting for a held board leaves unrelated boards available", function()
+        local h = harness()
+        local host = h.env("host")
+        local ctx = {}
+        local releaseFirst, grantedWaiting, grantedOther
+        local function failed(reason) error(reason) end
+        claim.host_serve(host)
+        claim.acquire(h.env("first", ctx), ctx, "held.md", function(_, _, release)
+            releaseFirst = release
+        end, failed)
+        h.run(function() return releaseFirst end)
+        assert(releaseFirst and claim.holds(host, "held.md", "first"))
+
+        claim.acquire(h.env("waiting", ctx), ctx, "held.md", function(_, _, release)
+            grantedWaiting = true
+            release()
+        end, failed)
+        assert(host.kv.get(claim.REQUEST) == nil, "a waiting board occupied the shared slot")
+        -- The grant can arrive after another window checks for it.
+        host.kv.set(claim.REQUEST, { token = "race", board = "held.md", at = host.now() })
+        assert(claim.host_step(host) == nil and host.kv.get(claim.REQUEST) == nil)
+
+        claim.acquire(h.env("other", ctx), ctx, "other.md", function(_, _, release)
+            grantedOther = true
+            release()
+        end, failed)
+        h.run(function() return grantedOther end)
+        assert(grantedOther and not grantedWaiting and claim.holds(host, "held.md", "first"))
+        releaseFirst()
+        h.run(function() return grantedWaiting end)
+        assert(grantedWaiting)
+    end},
     {"claim: a window that died holding the board does not block it past the lease", function()
         local b, h = fakeBoard(), harness()
         local bp = nestedPlan(5)

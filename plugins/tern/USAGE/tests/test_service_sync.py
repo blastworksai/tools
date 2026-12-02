@@ -524,6 +524,37 @@ class SyncTests(unittest.IsolatedAsyncioTestCase):
             await self.sync.close()
         self.assertEqual(self.records(), [good])
 
+    async def test_background_poll_recovers_from_an_unexpected_tick_failure(self):
+        good = await self.seed()
+        tick = self.sync.tick
+        observed = asyncio.Event()
+        can_recover = asyncio.Event()
+        attempts = 0
+
+        async def fail_once():
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                raise OSError("private diagnostic")
+            observed.set()
+            await can_recover.wait()
+            await tick()
+
+        with patch("usage_service.sync.POLL_SECONDS", 0.01), patch.object(self.sync, "tick", side_effect=fail_once):
+            await self.sync.start()
+            try:
+                await asyncio.wait_for(observed.wait(), 2)
+                self.assertEqual(self.sync.diagnostics()["error"], "internal_error")
+                can_recover.set()
+                for _ in range(100):
+                    if self.sync.diagnostics()["state"] == "connected":
+                        break
+                    await asyncio.sleep(0.01)
+                self.assertEqual(self.sync.diagnostics()["state"], "connected")
+            finally:
+                await self.sync.close()
+        self.assertEqual(self.records(), [good])
+
     async def test_unpair_revokes_remote_authority_and_works_offline(self):
         await self.seed()
         own = self.member.local_publish("own", snapshot())

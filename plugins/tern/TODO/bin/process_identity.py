@@ -324,7 +324,7 @@ def session_process(agent_pid):
     if type(agent_pid) is not int or agent_pid <= 0:
         raise ValueError('identify this interactive agent process explicitly')
     identity = process(os.getpid())['owner']
-    chain = ancestors(os.getppid())
+    chain = ancestors(os.getpid())
     for index, item in enumerate(chain[:-1]):
         if item['pid'] == agent_pid and item['owner'] == identity:
             return chain[index:]

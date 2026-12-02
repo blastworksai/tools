@@ -901,12 +901,13 @@ else
 	local function poll_channel()
 		if unloaded then return end
 		local ok = pcall(channel_reader.pump)
+		-- A transient pump failure must not stop servicing requests.
+		tern.timer(if ok then 250 else 2000, poll_channel)
 		local next_status = if ok then channel_reader.status() else { state = "held", code = "channel_adapter_failed" }
 		if tern.json.encode(next_status) ~= tern.json.encode(channel_status) then
 			channel_status = next_status
 			render_all()
 		end
-		if ok then tern.timer(250, poll_channel) end
 	end
 	tern.timer(0, poll_channel)
 end

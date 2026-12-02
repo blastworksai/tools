@@ -1,6 +1,7 @@
 """Security acceptance tests; all state, certificates and listeners are isolated."""
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from datetime import datetime, timedelta, timezone
 import json
 import os
@@ -10,6 +11,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+from threading import Event
 import unittest
 from unittest.mock import patch
 from uuid import uuid4
@@ -415,6 +417,61 @@ class CertificateTests(unittest.TestCase):
             ensure_certificate(self.root)
         self.assertFalse(certificate["cert"].exists())
         self.assertEqual(certificate["key"].read_bytes(), original_key)
+
+    def test_interrupted_first_time_setup_finishes_with_the_original_pair(self):
+        cert_path = self.root / "tls-cert.pem"
+        key_path = self.root / "tls-key.pem"
+        pending_cert = self.root / "tls-cert.pending.pem"
+        replace_file = os.replace
+
+        def interrupt_promotion(source, target):
+            if target == cert_path:
+                raise OSError("simulated interruption")
+            replace_file(source, target)
+
+        with patch.object(security.os, "replace", side_effect=interrupt_promotion), self.assertRaises(ServiceError):
+            ensure_certificate(self.root)
+        self.assertFalse(cert_path.exists())
+        original_key = key_path.read_bytes()
+        original_cert = pending_cert.read_bytes()
+        repaired = ensure_certificate(self.root)
+        self.assertEqual(key_path.read_bytes(), original_key)
+        self.assertEqual(cert_path.read_bytes(), original_cert)
+        self.assertFalse(pending_cert.exists())
+        self.assertEqual(ensure_certificate(self.root), repaired)
+
+    def test_concurrent_first_callers_share_the_same_identity(self):
+        pending_cert = self.root / "tls-cert.pending.pem"
+        writing_first = Event()
+        release_first = Event()
+        second_started = Event()
+        writes = []
+
+        def pause_first_write(path, data):
+            if path == pending_cert:
+                writes.append(data)
+                if len(writes) == 1:
+                    writing_first.set()
+                    if not release_first.wait(5):
+                        raise AssertionError("first writer was not released")
+            write_private(path, data)
+
+        def second_call():
+            second_started.set()
+            return ensure_certificate(self.root)
+
+        with patch.object(security, "write_private", side_effect=pause_first_write), ThreadPoolExecutor(2) as pool:
+            first = pool.submit(ensure_certificate, self.root)
+            try:
+                self.assertTrue(writing_first.wait(2))
+                second = pool.submit(second_call)
+                self.assertTrue(second_started.wait(2))
+                with self.assertRaises(FutureTimeout):
+                    second.result(timeout=0.1)
+            finally:
+                release_first.set()
+            self.assertEqual(first.result(timeout=3), second.result(timeout=3))
+        self.assertEqual(len(writes), 1)
 
     def test_expired_certificate_refuses_startup(self):
         certificate = ensure_certificate(self.root)

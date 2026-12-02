@@ -301,7 +301,20 @@ def validate_invitation(value: dict, *, now_ms: int | None = None) -> dict:
 
 
 def ensure_certificate(root: Path) -> dict:
-    """Keep a stable pinned identity; invalid/partial existing pairs fail closed."""
+    """Keep the existing pin, including during interrupted first-time setup."""
+    from .runtime import OSLock
+
+    try:
+        root = Path(root)
+        private_directory(root)
+        # Every consumer needs the same first identity, even when called outside the daemon.
+        with OSLock(root / "tls-identity.lock", timeout=5):
+            return _ensure_certificate(root)
+    except (OSError, ValueError, TypeError):
+        raise ServiceError("setup_required", 503) from None
+
+
+def _ensure_certificate(root: Path) -> dict:
     # Bootstrap needs private filesystem helpers before the locked environment
     # exists. Cryptography is mandatory only when starting the TLS identity.
     try:
@@ -313,14 +326,17 @@ def ensure_certificate(root: Path) -> dict:
     except ImportError:
         raise ServiceError("setup_required", 503) from None
     try:
-        root = Path(root)
-        private_directory(root)
         cert_path, key_path = root / "tls-cert.pem", root / "tls-key.pem"
-        existing = os.path.lexists(cert_path), os.path.lexists(key_path)
-        if any(existing) and not all(existing):
+        pending_cert = root / "tls-cert.pending.pem"
+        has_cert, has_key = os.path.lexists(cert_path), os.path.lexists(key_path)
+        # A first-time install keeps the certificate staged until the key is durable.
+        # A missing published certificate without that staging file needs attention:
+        # issuing a new certificate from the same key would still change its pin.
+        cert_source = cert_path if has_cert else pending_cert
+        if has_cert and not has_key:
             raise ValueError()
         now = datetime.now(timezone.utc)
-        if not any(existing):
+        if not has_cert and not has_key:
             key = ec.generate_private_key(ec.SECP256R1())
             name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "USAGE installation")])
             cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name)
@@ -330,14 +346,14 @@ def ensure_certificate(root: Path) -> dict:
                     .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
                     .add_extension(x509.SubjectAlternativeName([x509.DNSName("localhost")]), critical=False)
                     .sign(key, hashes.SHA256()))
+            write_private(pending_cert, cert.public_bytes(serialization.Encoding.PEM))
             write_private(key_path, key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
                                                      serialization.NoEncryption()))
-            write_private(cert_path, cert.public_bytes(serialization.Encoding.PEM))
-        check_private(cert_path)
+        check_private(cert_source)
         check_private(key_path)
-        if cert_path.stat().st_size > 16384 or key_path.stat().st_size > 16384:
+        if cert_source.stat().st_size > 16384 or key_path.stat().st_size > 16384:
             raise ValueError()
-        cert = x509.load_pem_x509_certificate(cert_path.read_bytes())
+        cert = x509.load_pem_x509_certificate(cert_source.read_bytes())
         key = serialization.load_pem_private_key(key_path.read_bytes(), password=None)
         if not isinstance(key, ec.EllipticCurvePrivateKey) or not isinstance(key.curve, ec.SECP256R1):
             raise ValueError()
@@ -353,6 +369,10 @@ def ensure_certificate(root: Path) -> dict:
             raise ValueError()
         if ExtendedKeyUsageOID.SERVER_AUTH not in cert.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value:
             raise ValueError()
+        if not has_cert:
+            if os.path.lexists(cert_path):
+                raise ValueError()
+            os.replace(pending_cert, cert_path)
         return {"cert": cert_path, "key": key_path, "fingerprint": cert.fingerprint(hashes.SHA256()).hex()}
     except (OSError, ValueError, TypeError, InvalidSignature, UnsupportedAlgorithm,
             x509.ExtensionNotFound, x509.DuplicateExtension):

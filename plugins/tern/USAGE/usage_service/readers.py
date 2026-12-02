@@ -220,7 +220,8 @@ def parse_kimi(document, observed):
             windows[key] = entry
         if isinstance(holder.get("usage"), dict):
             counter("seven_day", holder["usage"], 10080)
-        for value in holder.get("limits", []):
+        limits = holder.get("limits")
+        for value in (limits if isinstance(limits, list) else []):
             descriptor = obj(obj(value).get("window"))
             duration = descriptor.get("duration")
             if descriptor.get("timeUnit") != "TIME_UNIT_MINUTE" or type(duration) is not int or duration <= 0:
