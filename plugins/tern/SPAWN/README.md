@@ -1,5 +1,29 @@
 # SPAWN for Tern
 
+## FOR HUMANS
+
+### Why?
+
+Start the agent account you want without remembering its launch command. ORCH+ requires SPAWN and USAGE.
+
+### How?
+
+Install [SPAWN](#install) and click its sparkle in Tern’s status bar. Choose **Guided setup** to complete setup in a conversation with Tern’s default agent. To launch, choose an account and click **Spawn Agent**.
+
+### Screenshots
+
+![Tern’s default agent asks setup questions beside SPAWN’s Guided setup pane.](assets/screenshots/guided-setup.webp)
+
+![Spawn Agent with the fictional Garden helper account selected.](assets/screenshots/spawn-agent.png)
+
+---
+
+## FOR AGENTS
+
+The human guide ends here. This reference is written for agents.
+
+[Install and update](#install) · [Launch and setup](#use) · [Record fields](#record-fields) · [Managed dispatch](#managed-dispatch-bridge-for-orch) · [Tests](#tests)
+
 Set up your available agents, then choose an account to start in [Tern](https://docs.stencil.so/tern/).
 
 SPAWN keeps one saved launch record per provider account: Claude, Codex, Kimi, Muse, Agy/Antigravity, Grok, OMP or a custom command. It starts one selected account and shows the result. Use [ORCH+](../ORCH+/README.md) to coordinate multiple agents; SPAWN no longer has a **Spawn all** action.
@@ -8,9 +32,7 @@ The default is **this machine, your current OS account**: no SSH, sudo or extra 
 
 [USAGE](../USAGE/README.md) and [ORCH+](../ORCH+/README.md) build on SPAWN's roster.
 
-![SPAWN's sidebar with the fictional Garden helper account selected on the Spawn Agent page](assets/screenshots/spawn-agent.png)
-
-## What it does
+### What it does
 
 - **One record per account.** Provider, account suffix (`Work`, `Personal`, …), command, arguments, working directory and placement. Optionally an OS user, an SSH destination and, for OMP, a startup prompt.
 - **Start one agent.** Choose the provider/account you want. Every start uses that account's reviewed settings.
@@ -22,13 +44,13 @@ The default is **this machine, your current OS account**: no SSH, sudo or extra 
 - **Guided setup.** Tern's configured default helper discovers installed providers, checks their supported flags and asks clear account/permission questions. It submits a complete roster for review; success is reported only after SPAWN confirms the save. No existing SPAWN account is required. Manual JSON import remains under Advanced.
 - **Plain `+` is untouched.** Tern's normal new-tab button keeps working as before. Loading SPAWN never starts anything by itself.
 
-## Requirements
+### Requirements
 
 - Tern 0.9.10 or later.
 - The provider CLIs you want to run, already installed and signed in on the machine where the agents will run (the *execution host*).
 - Native OMP launches need a POSIX shell (`sh`, `bash`, `dash`, `ksh`, `zsh`) on the execution host. Terminal launches also work under PowerShell (`pwsh`/`powershell`).
 
-## Install
+### Install
 
 Install SPAWN on the Tern host that will run your agents. If you work from a desktop connected to a remote host, also install it on the desktop so its window half (menus, tab icons) loads there.
 
@@ -38,7 +60,7 @@ tern plugin install github.com/blastworksai/tools/plugins/tern/SPAWN
 
 The source installs the default-branch package; a local source directory is also accepted. `tern plugin link /path/to/SPAWN` is for development only. Tern reloads plugins whenever linked files change, so never edit a linked checkout while agents are running.
 
-### Update
+#### Update
 
 Run **SPAWN: Check for updates** from the command palette. When a newer version is on GitHub, **SPAWN: Update** installs it in place: it checks the release's requirements and asks first, and can also update connected remote hosts through the existing Tern connection. Tern then reloads its plugins and retains your settings. Compatible ORCH+/SPAWN reconnection is automatic; unresolved identity or effects remain visible holds rather than repeated launches.
 
@@ -50,7 +72,7 @@ A copy installed before the updater existed needs one manual update:
 
 A linked development checkout (`tern plugin link`) is never updated by the plugin; `git pull` it yourself.
 
-## Use
+### Use
 
 Open **SPAWN** from its status-bar segment (sparkle icon) or the command palette. There is no Files-pane button. The first time, SPAWN offers once to add the **Plugin segments** widget to the status bar if it is not placed. Either way it opens a real pane beside the active pane, not a floating menu. An unconfigured installation opens **Setup**; a configured one opens **Spawn Agent**. Opening either page starts nothing. The sidebar lists **Spawn Agent**, **Agent Settings**, **ORCH+ Prep**, **Setup** and **Launch Status**, in that order.
 
@@ -63,7 +85,7 @@ Open **SPAWN** from its status-bar segment (sparkle icon) or the command palette
 
 If an interrupted window request has a saved refusal, nothing ran: SPAWN acknowledges it with an info toast and continues with your next request. Other interrupted outcomes require **Launch Status → Advanced → Transport review**. Inspect the retained outcome before acknowledging it; acknowledgement does not prove success, cancel an admitted job or authorize replay.
 
-### Guided setup and review
+#### Guided setup and review
 
 Configure a default helper in Tern settings, then choose **Guided setup**. SPAWN recommends **OMP in ACP mode** for the structured questions; it does not change your Tern default automatically. Other supported configured defaults remain usable. The helper opens to the left of SPAWN. A pending click is consumed once; wait for the displayed result rather than clicking repeatedly.
 
@@ -83,7 +105,7 @@ Normal pages show readable summaries. **Advanced** holds full-record JSON, diagn
 
 Guided roster setup, managed setup and optional provider-backed readiness are separate. A saved roster does not prove login, managed capabilities or success of a real task.
 
-### Prepare an agent for ORCH+
+#### Prepare an agent for ORCH+
 
 Open **SPAWN → ORCH+ Prep**. Setup also offers **Prepare agents for ORCH+**. It works with an empty roster and needs no existing OMP setup agent. ORCH+'s setup link opens or focuses this same SPAWN page; SPAWN remains the roster and provisioning owner. The optional readiness link returns to ORCH+. Missing ORCH+ or a closed/stale source is a visible refusal, not permission to create another controller.
 
@@ -121,7 +143,7 @@ On macOS, terminal continuation needs the optional **Python 3 + ctypes + native 
 These routes run as the selected OS account, **not in a sandbox**. Labels, profiles and role prompts do not isolate identities or files. Ordinary standalone Guided setup, launch history and the updater flow above are unchanged. Setup observations are not full runtime qualification, completed landing/deployment evidence or desktop-updater acceptance.
 
 
-### Launch modes
+#### Launch modes
 
 | Mode | Use it for | How it runs |
 | --- | --- | --- |
@@ -129,7 +151,7 @@ These routes run as the selected OS account, **not in a sandbox**. Labels, profi
 | **SSH terminal** | An account on another machine | Runs `ssh` from that shell with the saved destination, user and key path, then the command on the other side. The remote command is quoted for a POSIX shell. |
 | **Native OMP** | OMP only | Starts a native Tern OMP session with the saved command, working directory and startup prompt. |
 
-### Record fields
+#### Record fields
 
 | Field | Meaning |
 | --- | --- |
@@ -147,7 +169,7 @@ These routes run as the selected OS account, **not in a sandbox**. Labels, profi
 | `effort` | Optional effort level, only for a CLI with a verified effort flag and only its listed values. Empty adds no flag. |
 | `provider_family` | Optional explicit underlying AI provider for wrappers, OMP and review policy. Configure it in Advanced agent settings; the display name is not identity proof. |
 
-### Model and effort per CLI
+#### Model and effort per CLI
 
 The flags are derived from `model` and `effort` through one table (`selectors.luau`), taken from each CLI's own `--help`. They go after the saved arguments (at the task slot for a fresh launch, before any `--`). Only the program's option region counts (it ends at the program's own `--`). If the arguments already type the same flag, the typed flag wins and none is added; Setup, Agent settings, full-record JSON and approval refuse a clash unless the record already held it with an unchanged launch contract.
 
@@ -180,7 +202,7 @@ Advanced manual import example (**Agent settings → Advanced → Setup → Past
 }
 ```
 
-## How it works
+### How it works
 
 Everything runs on the execution host. The desktop window never builds or types a provider command.
 
@@ -196,7 +218,7 @@ ORCH+ paired-control authorization consumes one exact live native challenge. A q
 
 On POSIX hosts each launch line starts with `SPAWN_PROVIDER=<provider>`, which is how Tern's built-in provider icons reach remote tabs.
 
-### Storage limits and cleanup
+#### Storage limits and cleanup
 
 The host-owned launch state has a 120,000-byte ceiling (about 1.6 KB per launch). SPAWN keeps itself under it automatically:
 
@@ -205,14 +227,14 @@ The host-owned launch state has a 120,000-byte ceiling (about 1.6 KB per launch)
 
 **Clear history** under **Advanced** on the Launch Status page removes finished entries by hand.
 
-## Security
+### Security
 
 - SPAWN stores no secrets: no passwords, tokens or key contents. Sign in through each provider's own login flow.
 - Commands are split into an executable plus arguments and quoted for the target shell. They are never evaluated as free-form scripts. Lines containing terminal control characters are refused.
 - Account labels are not isolation. If accounts must not see each other's files, give each its own OS user or machine; SPAWN does not create users or profiles.
 - Any window in the same Tern session can ask the host to launch saved records. It cannot change what a record runs without going through Config's revision checks.
 
-## Known limitations
+### Known limitations
 
 - Custom colour artwork for Kimi, Muse, Agy and Grok appears only on local panes. Remote tabs show Tern's built-in provider icons, because remote pane IDs cannot yet be matched to tab elements ([tern-sdk#221](https://github.com/stencil-hq/tern-sdk/issues/221)).
 - A provider tab shows its icon while the provider is running; after it exits, the tab shows the shell icon again.
@@ -221,7 +243,7 @@ The host-owned launch state has a 120,000-byte ceiling (about 1.6 KB per launch)
 - Model and effort need a command without backslashes: a Windows-style path such as `C:\Tools\claude.exe` reads two ways and is refused with them; use a launcher on PATH (for example `claude`) and put options in Arguments. Any program name works, a `.cmd`, `.bat` or `.ps1` shim included: the provider names the CLI. Records without model or effort are unaffected.
 - `Running` means the process is alive. It does not prove the provider is signed in or its model is ready.
 
-## Managed dispatch bridge (for ORCH+)
+### Managed dispatch bridge (for ORCH+)
 
 SPAWN also provides `spawn.dispatch`, the internal bridge [ORCH+](../ORCH+/README.md) uses to launch, wake, stop and retire managed workers from SPAWN's roster. ORCH+ establishes its native paired connection automatically without a parked transport pane. Ordinary SPAWN use never needs to open or trigger this bridge, and it changes nothing about normal launches.
 
@@ -235,7 +257,7 @@ SPAWN also provides `spawn.dispatch`, the internal bridge [ORCH+](../ORCH+/READM
 
 The full protocol, request and result fields, mailbox limits, retention, rollback and recovery rules, and runtime evidence required before enabling a managed capability are in [BRIDGE.md](BRIDGE.md).
 
-## Tests
+### Tests
 
 The ordinary launch scenarios run inside Tern's Lua runtime with `tern shot`:
 
@@ -261,7 +283,7 @@ return assert(loadstring(tern.fs.read(root .. "/tests/run.luau")))(root,
 
 Mailbox helper regressions run outside Tern: `python3 tests/mailbox_posix.py` on POSIX and `powershell -NoProfile -File tests/mailbox_helpers.ps1` on Windows. `powershell -NoProfile -File tests/mailbox_reply_ids.ps1` checks the Windows helper's reply ID and header checks; pwsh works too. Group sections and coverage are listed in [BRIDGE.md](BRIDGE.md#verification-entrypoints).
 
-## Files
+### Files
 
 - `plugin.toml`: package, Config block and `spawn.dispatch` block declaration
 - `provider_icons.luau`: the provider icon and safe account label rules
@@ -290,6 +312,6 @@ Mailbox helper regressions run outside Tern: `python3 tests/mailbox_posix.py` on
 - `assets/screenshots/`: screenshots used in this README and examples from earlier releases
 - `tests/`: `run.luau` runner, `behavior.txt`/`authority.txt` shot scenarios, Luau suites (`behavior`, `authority`, `backend`, `dispatch`, `window_dispatch`, `mailbox`, `host_editor`, `retirement_adapter`, `setup_review`, `guided_setup`) and mailbox helper regressions (`mailbox_posix.py`, `mailbox_helpers.ps1`, `mailbox_reply_ids.ps1`)
 
-## License
+### License
 
 MIT. See the repository [LICENSE](../../../LICENSE). Provider artwork is © LobeHub under its own MIT licence.
