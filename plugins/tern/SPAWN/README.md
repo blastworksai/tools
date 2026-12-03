@@ -8,13 +8,13 @@ Start the agent account you want without remembering its launch command. ORCH+ r
 
 ### How?
 
-Install [SPAWN](#install) and click its sparkle in Tern’s status bar. Choose **Guided setup** to complete setup in a conversation with Tern’s default agent. To launch, choose an account and click **Spawn Agent**.
+Install [SPAWN](#install) and click its sparkle in Tern’s status bar. Choose **Guided setup** to complete setup in a conversation with Tern’s default agent. On **Spawn Agent**, click **Spawn** beside the account you want to use.
 
 ### Screenshots
 
 ![Tern’s default agent asks setup questions beside SPAWN’s Guided setup pane.](assets/screenshots/guided-setup.webp)
 
-![Spawn Agent with the fictional Garden helper account selected.](assets/screenshots/spawn-agent.png)
+![Spawn Agent shows provider logos and account labels, with a Spawn button on each row.](assets/screenshots/spawn-agent.png)
 
 ---
 
@@ -79,7 +79,7 @@ Open **SPAWN** from its status-bar segment (sparkle icon) or the command palette
 1. **Set up agents.** On **Setup**, the **Guided setup** heading already shows its device choices (**Single device** by default, or **Multi device**) and **Find execution machine(s)**, which stays grey and disabled until you choose Multi device. One **Start Guided setup — may use model credits** action follows. Or use **Add agent on current machine** for manual entry. The description identifies the execution host. The desktop and an attached remote host are different machines.
    Guided setup uses the working folder reported by that execution host. A desktop can display remote paths in its own format; SPAWN does not use that display path to launch the helper. If the host folder changes before startup, setup stops without starting a helper.
 2. **Approve once, in the helper.** Check the executable, arguments, account routing, folder and permission choices in the helper's own approval. After you submit it, SPAWN saves, prepares and verifies the roster automatically and shows progress, specific failures and the final result in its own pane. There is no review popup and no second click.
-3. **Start an agent.** In **Spawn Agent**, choose a saved account and check its status. Select **Spawn Agent** to start a new conversation for that account. Disabled or review-required accounts show why they cannot start.
+3. **Start an agent.** In **Spawn Agent**, find the saved account by its provider and label. Click **Spawn** on its row to start a new conversation. Disabled or review-required accounts show why they cannot start.
 4. **Watch launches.** **Launch Status** tracks launches through SPAWN in this Tern session and summarizes other visible Tern sessions. **Advanced** shows failed and exited history, diagnostics and request recovery. Use the separate **SPAWN: Running agents** command to open a matching conversation when it is available in your window.
 5. **Finished launches clear themselves.** SPAWN observes its panes and moves definitively ended launches to history. This updates SPAWN's own records; it does not stop an agent or close its pane to make the status look successful.
 

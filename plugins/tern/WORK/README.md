@@ -12,7 +12,7 @@ Install [WORK](#install) and click **WORK** in the status bar. Use **Setup** to 
 
 ### Screenshot
 
-![A fictional workspace selected in WORK, with its details and the Work On button.](assets/screenshots/workspace-list.png)
+![The WORK workspace list fills the pane above the selected project’s Work On card.](assets/screenshots/workspace-list.png)
 
 ---
 
