@@ -22,6 +22,10 @@ Everything is MIT License, so fork away. Feedback is appreciated, and stars are 
 
 ## PLUGINS
 
+[![WORK, SPAWN, TODO and USAGE in 80 seconds](https://img.youtube.com/vi/NInS-xh5YsY/maxresdefault.jpg)](https://www.youtube.com/watch?v=NInS-xh5YsY)
+
+WORK, SPAWN, TODO and USAGE in 80 seconds: watch on [YouTube](https://www.youtube.com/watch?v=NInS-xh5YsY) or as a Reel on [Instagram](https://www.instagram.com/reels/DgfZcPoh7XR/).
+
 | Name | Plugin for | What it does |
 | --- | --- | --- |
 | [TODO](plugins/tern/TODO/README.md) | Tern | Interactive `/glitch-plan` checkpoints, read from the agent’s canonical plan locally or over SSH. |
