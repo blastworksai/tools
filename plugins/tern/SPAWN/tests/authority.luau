@@ -2641,6 +2641,66 @@ sections.setup_default_recovery=function()
 	check(not duplicate.ok and #snapshot(single.a,single.b).jobs==1 and snapshot(single.a,single.b).jobs[1].id==previous,"a different run ID cannot admit a second paid setup helper while the original run remains unfinished")
 end
 
+-- SKILLS-369: one-source review "Keep all" equals choosing source 1 for every agent and confirming.
+sections.review_keep_all = function()
+	local agents = {}
+	for index = 1, 13 do
+		local id = string.format("agent-%02d", 14 - index)
+		table.insert(agents, record(id, { provider = if index % 2 == 0 then "claude" else "codex", account_label = "Label " .. id, arguments = { "--k", tostring(index) } }))
+	end
+	local legacy = { schema = 1, agents = agents }
+	local function opened()
+		local db = boundary({ config = copy(legacy) })
+		local authority = modules(db)
+		local binding = assert(authority.open("host-A", 4))
+		return db, authority, binding
+	end
+	-- Manual route: source 1 for every id, then confirm.
+	local manual_db, manual, manual_binding = opened()
+	local view = snapshot(manual, manual_binding)
+	check(not view.ready and view.migration ~= nil and #view.migration.sources == 1, "legacy roster opens a one-source review")
+	for _, item in ipairs(view.migration.sources[1].records) do edit(manual, manual_binding, "review-choice", { id = item.id, source = 1 }) end
+	edit(manual, manual_binding, "review-confirm", {})
+	local expected_roster = runtime.json.encode(manual_db.peek("authority").config.hosts["host-A"].agents)
+	-- Keep all route.
+	local db, authority, binding = opened()
+	local before = snapshot(authority, binding)
+	local ok, err = authority.edit(binding, before.config_revision, "review-keep-all", {})
+	check(ok, "keep all accepted on a one-source review: " .. tostring(err))
+	local after = snapshot(authority, binding)
+	check(after.ready and after.migration == nil, "keep all clears the review")
+	check(after.config_revision == before.config_revision + 1, "keep all bumps the revision exactly once")
+	check(runtime.json.encode(db.peek("authority").config.hosts["host-A"].agents) == expected_roster and #after.records == 13, "keep all stores the same 13 records, byte for byte, as 13 choices plus confirm")
+	same(db.peek("config"), legacy, "keep all leaves the legacy original alone")
+	-- Refusals.
+	local again, why = authority.edit(binding, after.config_revision, "review-keep-all", {})
+	check(not again and why == "No pending migration review", "keep all with no review is refused")
+	local stale_db, stale, stale_binding = opened()
+	local stale_view = snapshot(stale, stale_binding)
+	refused_unchanged(stale_db, function() return stale.edit(stale_binding, stale_view.config_revision - 1, "review-keep-all", {}) end, "keep all on a stale revision")
+	check(snapshot(stale, stale_binding).migration ~= nil, "a refused keep all leaves the review pending")
+	local original = { schema = 1, agents = { record("shared", { command = "host-command" }), record("host-only") } }
+	local client = { schema = 1, agents = { record("shared", { command = "client-command", arguments = { "approved" } }), record("client-only") } }
+	local two_db = boundary({ config = original })
+	local two = modules(two_db)
+	local two_binding = assert(two.open("host-A", 4, client))
+	local two_view = snapshot(two, two_binding)
+	check(#two_view.migration.sources == 2, "conflicting rosters open a two-source review")
+	local host_records = two_view.migration.sources[1].records
+	local kept, kept_why = two.edit(two_binding, two_view.config_revision, "review-keep-all", {})
+	check(kept, "keep this machine's agents accepted with two sources: " .. tostring(kept_why))
+	local two_after = snapshot(two, two_binding)
+	check(two_after.ready and two_after.migration == nil and two_after.config_revision == two_view.config_revision + 1, "keep with two sources clears the review with one revision bump")
+	local stored, wanted = {}, {}
+	for _, item in ipairs(two_db.peek("authority").config.hosts["host-A"].agents) do table.insert(stored, item.id .. "=" .. tostring(item.command)) end
+	for _, item in ipairs(host_records) do table.insert(wanted, item.id .. "=" .. tostring(item.command)) end
+	table.sort(wanted)
+	check(table.concat(stored, ",") == table.concat(wanted, ",") and table.concat(stored, ","):find("host-command", 1, true) and not table.concat(stored, ","):find("client", 1, true), "keep with two sources stores exactly the execution host's own copy: " .. table.concat(stored, ","))
+	same(two_db.peek("migration-client-1"), client, "the client copy stays saved as a backup")
+	local reopened = assert(two.open("host-A", 4, client))
+	check(snapshot(two, reopened).migration == nil, "the same client copy does not raise the review again")
+end
+
 local run = assert(sections[section], "unknown authority test section: " .. section)
 local artifact=run()
 return "PASS " .. section .. " " .. tostring(checks) .. " SPAWN authority checks" .. (if artifact then "\nSPAWN_AUTHORITY_V4_JSON "..artifact else "")

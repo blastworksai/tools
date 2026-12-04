@@ -337,14 +337,14 @@ if section=='page_navigation' then
  definition.event(state,{ev='action',id=native,act='advanced-open'},cx)
  press(find_row(search_for('Inspect or re-prepare agents'),'setup-managed-advanced'))
  check_destination('managed','managed-existing')
- for _,addition in ipairs({
-  {'Add agent on this machine','setup-add-local','local-agent'},
-  {'Add SSH record manually','setup-add-ssh','ssh-agent'},
- }) do
-  navigate('setup')
-  press(find_row(search_for(addition[1]),addition[2]))
-  check_destination('agents','settings-review:'..addition[3])
- end
+ navigate('setup')
+ press(find_row(search_for('Add agent on this machine'),'setup-add-local'))
+ navigate('setup')
+ press(find_row(pane(),'setup-add-custom'))
+ check_destination('agents','settings-review:local-agent')
+ navigate('setup')
+ press(find_row(search_for('Add SSH record manually'),'setup-add-ssh'))
+ check_destination('agents','settings-review:ssh-agent')
  navigate('managed')
  local existing=assert(find_row(pane(),'managed-existing'))
  for _,option in ipairs(existing.control.options) do
@@ -356,6 +356,78 @@ if section=='page_navigation' then
  press(find_row(search_for('Review agent settings'),'managed-review-agent'))
  check_destination('agents','settings-review:local-agent')
  check(state.provider_filter=='Local agent' and state.label_filter=='Default','managed review keeps the selected agent filters')
+ -- SKILLS-365: "Add agent on this machine" opens a provider picker; one click adds one provider row.
+ do
+  local order={{'claude','Claude'},{'codex','Codex'},{'kimi','Kimi'},{'grok','Grok'},{'agy','Agy'},{'muse','Muse'},{'omp','OMP'},{'opencode','OpenCode'}}
+  local function open_picker()
+   navigate('setup')
+   press(find_row(pane(),'setup-add-local'))
+  end
+  local function by_id(id)
+   for _,item in ipairs(snapshot().records) do if item.id==id then return item end end
+  end
+  local function press_act(act,id) definition.event(state,{ev='action',id=native,act=act..'@'..snapshot().config_revision,value=id},cx) end
+  navigate('setup')
+  local before,revision=#snapshot().records,snapshot().config_revision
+  check(find_row(pane(),'setup-add-opencode')==nil,'the picker is closed until Add agent is pressed')
+  open_picker()
+  check(#snapshot().records==before and snapshot().config_revision==revision,'opening the picker writes no record')
+  check(find_row(pane(),'setup-add-local').control.label=='Cancel','the open row offers Cancel')
+  local position=0
+  for _,section in ipairs(pane().sections) do
+   for _,item in ipairs(section.rows) do
+    if item.id:match('^setup%-add%-') and item.id~='setup-add-local' and item.id~='setup-add-ssh' then
+     position+=1
+     local expected=order[position] or {'custom','Custom command'}
+     check(item.id=='setup-add-'..(if order[position] then expected[1] else 'custom') and item.indent==1,'picker row '..position..' is an indented '..expected[1]..' row in order')
+     check(item.label==expected[2] and item.control.label==(if order[position] then 'Add '..expected[2] else 'Add custom'),'picker row '..position..' label and button')
+    end
+   end
+  end
+  check(position==#order+1,'picker lists the eight providers and Custom command')
+  press(find_row(pane(),'setup-add-local'))
+  check(find_row(pane(),'setup-add-opencode')==nil and #snapshot().records==before and snapshot().config_revision==revision,'Cancel closes the picker and writes no record')
+  open_picker();press_act('add-provider:nope','setup-add-opencode')
+  check(#snapshot().records==before and snapshot().config_revision==revision and state.notice:find('Unknown provider',1,true),'an unknown provider key gives a notice and no record')
+  press(find_row(pane(),'setup-add-local'))
+  for _,item in ipairs(order) do
+   open_picker()
+   local count=#snapshot().records
+   press(find_row(pane(),'setup-add-'..item[1]))
+   local id=item[1]..'-default'
+   check(#snapshot().records==count+1,item[1]..': one click adds exactly one record')
+   local made=assert(by_id(id),item[1]..': id is <cli>-default')
+   check(made.provider==item[2] and made.command==item[1] and made.account_label=='Default' and made.review_required==true and made.backend=='local-terminal' and made.enabled==true and made.placement=='tab' and made.review_reason~=nil,item[1]..': provider label, program, Default, review required')
+   local family={claude='anthropic',codex='openai',kimi='moonshot',grok='xai',agy='google',muse='meta',opencode='opencode'}
+   check(made.provider_family==family[item[1]],item[1]..': provider family')
+   check((made.review_reason:find('underlying AI provider',1,true)~=nil)==(item[1]=='omp'),item[1]..': only OMP review text asks for an underlying provider')
+   check(find_row(pane(),'setup-add-opencode')==nil,item[1]..': the picker closes after an add')
+   check_destination('agents','settings-review:'..id)
+  end
+  open_picker();press(find_row(pane(),'setup-add-opencode'))
+  check(by_id('opencode-default-2')~=nil and by_id('opencode-default-2').provider=='OpenCode','a second OpenCode add gets opencode-default-2')
+  check_destination('agents','settings-review:opencode-default-2')
+  -- SKILLS-373: a picker-added agent with arguments, folder and model can be reviewed and approved.
+  local records=snapshot().records
+  for _,item in ipairs(records) do if item.id=='opencode-default-2' then item.arguments={'--auto'};item.cwd='/opt/glitch';item.model='opencode-go/kimi-k3';item.model_selector=true end end
+  check(A.edit(state.binding,snapshot().config_revision,'replace-records',{records=records}),'fixture: OpenCode gets arguments, a folder and a model')
+  definition.event(state,{ev='action',id=native,act='refresh'},cx)
+  navigate('agents')
+  local reviewRow=find_row(pane(),state.prefs_keys['row:settings-review:opencode-default-2'] or 'settings-review:opencode-default-2')
+  press(reviewRow)
+  local facts,confirmRow={},nil
+  for _,section in ipairs(pane().sections) do
+   if section.id=='settings-review' then
+    for _,item in ipairs(section.rows) do
+     if item.control and item.control.value~=nil then facts[item.label]=item.control.value end
+     if item.control and item.control.label=='Confirm approval' then confirmRow=item end
+    end
+   end
+  end
+  check(facts.Command=='opencode' and facts.Arguments=='--auto' and facts['Working directory']=='/opt/glitch' and facts.Model=='opencode-go/kimi-k3' and facts['Underlying AI provider']=='opencode','the review shows the command, arguments, folder, model and underlying provider')
+  check(confirmRow~=nil,'an agent with arguments, a folder and a model can be approved')
+  definition.event(state,{ev='action',id=native,act='settings-review-cancel'},cx)
+ end
  navigate('runtime')
  search_for('Reload saved settings')
  definition.event(state,{ev='action',id='main',act='page',value='start'},cx)
@@ -374,6 +446,232 @@ if section=='page_navigation' then
  local fresh=assert(spawn_row_nodes(definition.view(state,cx))[1]).c[3]
  check(#(state.intents or {})==0 and fresh.p.actions.click~=launch.p.actions.click,
   'returning through the sidebar cannot revive an earlier launch ticket')
+ -- SKILLS-367: plain fields show typed and saved text; clicking out of a text field saves it like Enter.
+ do
+  local native='main.spawn-prefs'
+  local plain=record('plain')
+  plain.provider='Claude';plain.command='claude';plain.account_label='work-acct';plain.model='opus-x';plain.model_selector=true
+  plain.arguments={'--flag','two words'};plain.cwd='/work/plain';plain.user='secretuser'
+  local rival=record('rival');rival.account_label='rival-acct';rival.cwd='/work/rival'
+  check(A.edit(state.binding,snapshot().config_revision,'replace-records',{records={plain,rival}}),'seed plain-field fixture records')
+  refresh();state.page='agents';state.advanced=true;state.provider_filter='';state.label_filter=''
+  local function rid(id,field)return 'agent:'..id..':'..field..':'..tostring(snapshot().config_revision) end
+  local function props()return assert(settings_node(definition.view(state,cx))).p end
+  local function value_of(id,field)
+   local want=rid(id,field)
+   for _,section in ipairs(logical_sections(state,definition.view(state,cx))) do
+    for _,item in ipairs(section.rows) do if item.id==want then return item.control.value end end
+   end
+  end
+  local function alias(id,field)definition.view(state,cx);return assert(state.prefs_keys['row:'..rid(id,field)],'no row '..rid(id,field)) end
+  local function open(id,field)definition.event(state,{ev='activate',item=alias(id,field)},cx)end
+  local function typed(text)definition.key(state,{name='paste',text=text},cx)end
+  local function saved(id)for _,item in ipairs(snapshot().records) do if item.id==id then return item end end end
+  -- saved values
+  check(value_of('plain','account_label')=='work-acct' and value_of('plain','provider')=='Claude','saved account label and provider show their text')
+  check(value_of('plain','model')=='opus-x','saved model shows its text')
+  check(value_of('plain','arguments')==C.render_arguments(plain.arguments) and value_of('plain','arguments'):find('two words',1,true),'saved arguments show the text the editor shows')
+  check(value_of('plain','cwd')=='/work/plain','saved working folder shows its text')
+  check(value_of('plain','command')==plain.command and value_of('plain','user')=='Configured','saved command shows its text; user still shows Configured')
+  -- typing
+  for _,case in ipairs({{'account_label','typed-label'},{'model','typed-model'},{'arguments','--a "b c"'},{'cwd','/typed/folder'}}) do
+   open('plain',case[1]);typed(case[2])
+   check(props().editing and props().editing.draft==case[2],'typing in '..case[1]..' publishes the typed text')
+   definition.key(state,{name='escape'},cx)
+  end
+  open('plain','command');typed('opencode')
+  check(props().editing.draft=='opencode','typing in command shows the typed program name')
+  definition.key(state,{name='escape'},cx)
+  for _,field in ipairs({'user'}) do
+   open('plain',field);typed('secret-'..field)
+   local draft=props().editing.draft
+   check(draft==string.rep('•',#('secret-'..field)) and not draft:find('secret',1,true),'typing in '..field..' still shows dots')
+   definition.key(state,{name='escape'},cx)
+  end
+  -- click out saves like Enter
+  local function click_away(kind)
+   if kind=='select' then definition.event(state,{ev='select',id=native,item=alias('rival','cwd')},cx)
+   else definition.event(state,{ev='activate',item=alias('rival','cwd')},cx) end
+  end
+  for _,kind in ipairs({'select','activate'}) do
+   local revision=snapshot().config_revision
+   open('plain','cwd');typed('/clicked/'..kind)
+   click_away(kind)
+   check(saved('plain').cwd=='/clicked/'..kind and snapshot().config_revision>revision,'click-out ('..kind..') saves the typed value and bumps the revision')
+   state.editing=nil
+  end
+  -- same refusal as Enter on an invalid value
+  local revision=snapshot().config_revision
+  open('plain','arguments');typed('"unclosed')
+  definition.key(state,{name='enter'},cx)
+  local refusal=state.notice
+  check(refusal and refusal~='' and snapshot().config_revision==revision,'Enter refuses an invalid arguments value and saves nothing')
+  state.notice=nil
+  open('plain','arguments');typed('"unclosed')
+  click_away('select')
+  check(state.notice==refusal and snapshot().config_revision==revision and state.editing==nil,'click-out gives the same refusal as Enter and saves nothing')
+  -- unmodified and Escape save nothing
+  local before=writes
+  open('plain','cwd');click_away('select')
+  check(writes==before and snapshot().config_revision==revision,'click-out of an unmodified draft saves nothing')
+  open('plain','cwd');typed('/escaped');definition.key(state,{name='escape'},cx)
+  check(writes==before and snapshot().config_revision==revision and state.editing==nil,'Escape cancels without saving')
+  -- clicking inside the open field does not save it
+  open('plain','cwd');typed('/inside')
+  definition.event(state,{ev='select',id=native,item=alias('plain','cwd')},cx)
+  check(state.editing and state.editing.draft=='/inside' and writes==before,'a click inside the open field keeps the draft')
+  definition.key(state,{name='escape'},cx)
+  state.advanced=false
+  -- SKILLS-367: Remove agent, two clicks, one record, refused while live or prepared.
+  local function remove_row(id)
+   for _,section in ipairs(logical_sections(state,definition.view(state,cx))) do
+    for _,item in ipairs(section.rows) do if item.id=='remove-agent-'..id then return item end end
+   end
+  end
+  local function press_remove(id)
+   local item=assert(remove_row(id),'a Remove agent row exists for '..id)
+   definition.event(state,{ev='action',id=native,act=item.control.act},cx)
+   return item
+  end
+  check(remove_row('plain') and remove_row('plain').control.label=='Remove agent','each agent page has Remove agent')
+  local count,rev=#snapshot().records,snapshot().config_revision
+  local rivalBefore=clone(saved('rival'))
+  press_remove('plain')
+  check(#snapshot().records==count and snapshot().config_revision==rev and saved('plain'),'one click removes nothing')
+  check(remove_row('plain').control.label=='Confirm remove agent','the first click shows Confirm remove agent')
+  definition.event(state,{ev='action',id=native,act='page',value='setup'},cx)
+  check(remove_row('plain')==nil or remove_row('plain').control.label=='Remove agent','navigating away disarms')
+  navigate('agents')
+  check(remove_row('plain').control.label=='Remove agent' and #snapshot().records==count,'back on the page it is disarmed and nothing was removed')
+  press_remove('plain');press_remove('rival')
+  check(remove_row('plain').control.label=='Remove agent' and #snapshot().records==count,'another action disarms the first click')
+  -- refusal: live launch
+  refresh()
+  table.insert(state.snapshot.attempts,{id='fixture-live',record_id='rival',phase='Running',unresolved=true,purpose='ordinary'})
+  press_remove('rival');press_remove('rival')
+  check(#snapshot().records==count and saved('rival') and state.notice:find('live launch',1,true),'a record with a live launch is refused and kept')
+  refresh()
+  -- refusal: prepared for ORCH+
+  state.snapshot.attempts={}
+  local prepared=clone(saved('rival'))
+  prepared.mailbox={permitted_root='/mailboxes',helper_path='/tools/mailbox_target.sh',producer_helper_path='/tools/mailbox_worker.sh',worker_identity='worker',producer={read=true,write=true,hash=true,journal=true,poll=true},capabilities={'report-files-v1','worker-poll-v1','argv-v1'},wake='worker-poll-v1',verified=true,evidence_ref='fixture-only'}
+  state.config.agents[2]=prepared
+  press_remove('rival');press_remove('rival')
+  check(#snapshot().records==count and state.notice:find('prepared for ORCH+',1,true),'a prepared record is refused and kept')
+  refresh()
+  -- early-return actions disarm too
+  for _,op in ipairs({'launch-result','add-cancel'}) do
+   state.snapshot.attempts={}
+   press_remove('plain')
+   check(remove_row('plain').control.label=='Confirm remove agent','armed before '..op)
+   definition.event(state,{ev='action',id=native,act=op..'@'..snapshot().config_revision},cx)
+   check(remove_row('plain').control.label=='Remove agent','"'..op..'" disarms Remove agent')
+   press_remove('plain')
+   check(saved('plain') and #snapshot().records==count and snapshot().config_revision==rev,'one remove click after '..op..' removes nothing')
+   refresh()
+  end
+  -- refusal: queued launch intent
+  refresh()
+  state.intents={{kind='record',record_id='plain'}}
+  press_remove('plain');press_remove('plain')
+  check(saved('plain') and #snapshot().records==count and state.notice:find('queued',1,true) and remove_row('plain').control.label=='Remove agent','a queued launch is refused, kept and disarmed')
+  state.intents={}
+  -- refusal: unresolved managed attempt
+  refresh()
+  table.insert(state.snapshot.attempts,{id='fixture-managed',record_id='plain',phase='Exited',unresolved=true,purpose='managed'})
+  press_remove('plain');press_remove('plain')
+  check(saved('plain') and #snapshot().records==count and snapshot().config_revision==rev and state.notice:find('ORCH+',1,true) and remove_row('plain').control.label=='Remove agent','an unresolved managed attempt is refused, kept and disarmed')
+  refresh()
+  -- the real removal
+  press_remove('plain');press_remove('plain')
+  check(#snapshot().records==count-1 and saved('plain')==nil and snapshot().config_revision==rev+1,'two clicks remove exactly that record through replace-records')
+  check(P.equal(saved('rival'),rivalBefore),'the other record is byte-identical')
+  check(state.page=='agents' and state.editing==nil,'after removal the agents list is shown')
+  -- SKILLS-369: a one-source migration review is one line per agent and one two-click action.
+  refresh()
+  local function review_rows()
+   local rows,total={},0
+   for _,section in ipairs(logical_sections(state,definition.view(state,cx))) do
+    for _,item in ipairs(section.rows) do rows[item.id]=item;total+=1 end
+   end
+   return rows
+  end
+  local function review_text()return runtime.json.encode(logical_sections(state,definition.view(state,cx)))end
+  local function keep_press()
+   local item=assert(review_rows()['review-keep-all'],'a Keep all row exists')
+   definition.event(state,{ev='action',id=native,act=item.control.act},cx)
+  end
+  local reviewAgents={}
+  for index=1,13 do
+   local item=clone(saved('rival'));item.id=string.format('review-%02d',index);item.account_label='Review '..index;item.arguments={'--private-review-'..index}
+   table.insert(reviewAgents,item)
+  end
+  local reviewBefore=clone(state.snapshot)
+  state.snapshot.migration={sources={{label='Execution host',records=reviewAgents}},choices={}}
+  state.advanced=false
+  local plainRows=review_rows()
+  local lines,withheld,menus=0,0,0
+  for id,item in pairs(plainRows) do
+   if id:match('^keep%-agent%-') then lines+=1 end
+   if (item.hint or ''):find('Withheld',1,true) or id:match('^source%-') then withheld+=1 end
+   if id:match('^review:') then menus+=1 end
+  end
+  check(lines==13 and withheld==0 and menus==0 and plainRows['review-confirm']==nil,'one-source review shows one line per agent, no Withheld rows, no menus')
+  check(not review_text():find('--private-review',1,true),'the one-source review shows no field values')
+  check(plainRows['review-keep-all'] and plainRows['review-keep-all'].control.label=='Keep all 13 agents' and plainRows['review-keep-all'].control.act=='review-keep-all@'..state.snapshot.config_revision,'the Keep all action names the count and carries the revision')
+  local keepCalls={};local realEdit=A.edit
+  A.edit=function(binding,expected,op,data)table.insert(keepCalls,{expected=expected,op=op});return true end
+  keep_press()
+  check(#keepCalls==0 and review_rows()['review-keep-all'].control.label=='Confirm keep all 13 agents' and state.snapshot.migration~=nil,'the first click only arms')
+  definition.event(state,{ev='action',id=native,act='refresh'},cx)
+  state.snapshot.migration={sources={{label='Execution host',records=reviewAgents}},choices={}}
+  check(review_rows()['review-keep-all'].control.label=='Keep all 13 agents','another action disarms it')
+  keep_press();definition.event(state,{ev='action',id=native,act='advanced-open'},cx)
+  check(#keepCalls==0 and state.armed==nil,'opening Advanced disarms and writes nothing')
+  local advancedRows=review_rows();local fields,advMenus,advLines=0,0,0
+  for id in pairs(advancedRows) do
+   if id:match('^source%-') then fields+=1 end
+   if id:match('^review:') then advMenus+=1 end
+   if id:match('^keep%-agent%-') then advLines+=1 end
+  end
+  check(fields==0 and advMenus==0 and advLines==13 and advancedRows['review-confirm']==nil and advancedRows['review-keep-all'],'Advanced open still shows one line per agent and Keep all for one source')
+  local pageBefore=state.page;state.page='spawn'
+  check(review_rows()['review-keep-all'] and review_rows()['review-confirm']==nil,'the Spawn page, which has no Advanced toggle, shows Keep all too')
+  keep_press();keep_press()
+  state.page=pageBefore;state.advanced=false
+  check(#keepCalls==1 and keepCalls[1].op=='review-keep-all' and keepCalls[1].expected==reviewBefore.config_revision and state.armed==nil,'the second click sends one review-keep-all at the shown revision')
+  A.edit=realEdit
+  -- two sources: one line per agent of this machine's copy, one line per other copy, one keep action
+  refresh()
+  state.snapshot.migration={sources={{label='Execution host',records=reviewAgents},{label='Client copy 1',records={reviewAgents[1]}}},choices={}}
+  local function count_rows(rows)
+   local menus,fields,lines,others=0,0,0,0
+   for id in pairs(rows) do
+    if id:match('^review:') then menus+=1 end
+    if id:match('^source%-') then fields+=1 end
+    if id:match('^keep%-agent%-') then lines+=1 end
+    if id:match('^keep%-other%-') then others+=1 end
+   end
+   return menus,fields,lines,others
+  end
+  local twoRows=review_rows();local twoMenus,twoFields,twoLines,twoOthers=count_rows(twoRows)
+  check(twoMenus==0 and twoFields==0 and twoLines==13 and twoOthers==1 and twoRows['review-confirm']==nil,'two sources show one line per agent and one line for the other copy')
+  check(twoRows['review-keep-all'].control.label=='Keep this machine’s 13 agents','two sources offer Keep this machine’s agents')
+  check(not review_text():find('--private-review',1,true),'the two-source short view shows no field values')
+  keepCalls={};A.edit=function(binding,expected,op,data)table.insert(keepCalls,{expected=expected,op=op});return true end
+  keep_press();keep_press()
+  check(#keepCalls==1 and keepCalls[1].op=='review-keep-all','two clicks send one review-keep-all with two sources')
+  A.edit=realEdit
+  state.snapshot.migration={sources={{label='Execution host',records=reviewAgents},{label='Client copy 1',records={reviewAgents[1]}}},choices={}}
+  local spawnPage=state.page;state.advanced=true;state.page='spawn'
+  local sm,sf=count_rows(review_rows())
+  check(sm==0 and sf==0 and review_rows()['review-keep-all'],'the Spawn page shows the short view with Advanced open')
+  state.page=spawnPage
+  local am,af=count_rows(review_rows())
+  check(am==13 and af>13 and review_rows()['review-confirm'],'Advanced on a page with the toggle keeps the per-agent comparison')
+  state.advanced=false
+  refresh()
+ end
  return 'PASS host_page_navigation '..tostring(checks)
 end
 local function row(revision)return 'agent:editable:json:'..tostring(revision or state.snapshot.config_revision) end

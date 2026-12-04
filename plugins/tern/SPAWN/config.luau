@@ -40,6 +40,20 @@ local PROVIDER_FAMILIES = {
 	claude = "anthropic", anthropic = "anthropic", codex = "openai", openai = "openai",
 	kimi = "moonshot", grok = "xai", agy = "google", antigravity = "google", muse = "meta", opencode = "opencode",
 }
+-- The provider rows of SPAWN's "Add agent on this machine" picker, in `rank` order. The key is the CLI's
+-- program name. Every provider SPAWN supports must be here (tests/provider_parity_test.py).
+-- OMP carries no family: Config.provider_family refuses "omp" as its own family.
+Config.ADD_PROVIDERS = {
+	claude = { label = "Claude", rank = 1 }, codex = { label = "Codex", rank = 2 }, kimi = { label = "Kimi", rank = 3 },
+	grok = { label = "Grok", rank = 4 }, agy = { label = "Agy", rank = 5 }, muse = { label = "Muse", rank = 6 },
+	omp = { label = "OMP", rank = 7 }, opencode = { label = "OpenCode", rank = 8 },
+}
+function Config.add_provider_list(): any
+	local list = {}
+	for key, item in pairs(Config.ADD_PROVIDERS) do table.insert(list, { key = key, label = item.label, rank = item.rank }) end
+	table.sort(list, function(a, b) return a.rank < b.rank end)
+	return list
+end
 function Config.provider_family(provider: any, declaration: any): (string?, string?)
 	local known = if type(provider) == "string" then PROVIDER_FAMILIES[string.lower(provider)] else nil
 	if declaration == nil or declaration == "" then return known, nil end

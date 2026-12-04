@@ -184,6 +184,7 @@ def tables() -> list:
     add("spawn/window.luau COLORS", luau_table_keys(win, r"local COLORS"))
     add("spawn/provider_icons.luau ICONS", luau_table_keys(ico, r"M\.ICONS"))
     add("spawn/config.luau PROVIDER_FAMILIES", luau_table_keys(cfg, r"local PROVIDER_FAMILIES"))
+    add("spawn/config.luau ADD_PROVIDERS", luau_table_keys(cfg, r"Config\.ADD_PROVIDERS"))
     add("spawn/structuredquestions.sh providers=", split_alt(first(r'(?m)^providers="([^"]*)"', sh)))
     add("spawn/structuredquestions.sh ARGV[1] check", split_alt(first(r"ARGV\[1\] !~ /\^\(([^)]*)\)\$/", sh)))
     add("spawn/structuredquestions.sh cli check", split_alt(first(r"\(cli !~ /\^\(([^)]*)\)\$/", sh)))

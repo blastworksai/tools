@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.7.16
+
+- **An agent with arguments, a working folder or a model can be approved.** **Review launch settings** used to block approval for any agent with arguments or with a field outside a short list, so an agent added through the provider list and then given `--auto`, a folder or a model stayed greyed on the Spawn page for good. The review page now shows the arguments, working directory, model, underlying AI provider and task argument position, and offers **Confirm approval**. A field the page cannot show (OS user, fresh-launch settings, SSH, mailbox, prompt) still blocks approval.
+- **The editor shows the saved command.** The **Command** field shows the program name (for example `opencode`) instead of **Configured**, and typing in it shows the typed text. OS user and the other private fields keep their dots (SKILLS-373).
+
+## 0.7.15
+
+- **Every saved-roster review is one line per agent and one button.** A window on another machine sends its own old roster to the host it opens; when that copy differs, the host raises a review with a second source (**Client copy N**). That review still drew every field of every agent and a **Confirm selected migration** button that needed one menu choice per agent. It now shows one line per agent of this machine's own saved copy, one line per other copy (“Not applied. Its saved copy stays as a backup.”) and **Keep this machine's N agents**, two clicks. `review-keep-all` keeps source 1, the execution host's own copy, for any number of sources; the other copies stay in their backup keys and the same copy does not raise the review again. **Advanced** on a page that has it still offers the per-agent comparison. With one source the button still reads **Keep all N agents** (SKILLS-372).
+
+## 0.7.14
+
+- **The one-source roster review is always one line per agent.** In 0.7.13 the short view showed only while **Advanced** was closed. The Spawn page has no **Advanced** button, so with **Advanced** left open it showed every field of every agent and a **Confirm selected migration** button that needed one menu choice per agent. With one source the page now always shows one line per agent and **Keep all N agents**. To leave an agent out, keep all, then use **Remove agent** on its page. With more than one source the detailed review is unchanged (SKILLS-371).
+
+## 0.7.13
+
+- **The saved-roster review has one click when there is one source.** After the one-time roster conversion, the page used to show every field of every agent and one menu per agent, even though there was only one source to choose. With exactly one source it now shows one line per agent (provider and label, no field values) and one action, **Keep all N agents**. Two deliberate clicks: the first shows **Confirm keep all N agents**, any other action disarms it. The new `review-keep-all` operation does what choosing source 1 for every agent and confirming does, in one write with one revision bump, and refuses unless exactly one source is pending. **Advanced** still shows the detailed rows, the per-agent menus (including **Omit from saved roster**) and **Confirm selected migration**. With more than one source the page is unchanged (SKILLS-369).
+
+## 0.7.12
+
+- **The agent editor shows plain fields as plain text.** Typing in provider, underlying AI provider, account label, model, arguments, working folder or task argument position now shows the typed text instead of dots, and a saved value shows its exact text instead of **Configured**. Command, OS user, key path, mailbox folder, prompt, fresh-launch, SSH and JSON fields keep their dots and **Configured**. One list in `host.luau` (`PLAIN_FIELDS`) drives both the draft and the saved display. Tab and roster labels keep their own rules.
+- **Clicking out of a text field saves it.** It used to throw the typed text away; only Enter saved. A click on another row, a button or the search box now saves a changed draft the same way Enter does (same checks, same refusal notice). An unchanged draft saves nothing and Escape still cancels.
+
+## 0.7.11
+
+- **"Add agent on this machine" offers a provider choice.** It used to add a blank "Local agent" row on every click. It now opens a list with one row each for Claude, Codex, Kimi, Grok, Agy, Muse, OMP and OpenCode, and **Custom command**. One **Add** adds one agent with that provider's label, program and underlying provider (none for OMP), account `Default` and review required, then opens it. **Cancel** closes the list and saves nothing. **Custom command** keeps the old blank row. **Add SSH record manually** is unchanged. Adding also clears the agents page filters so the new row shows.
+- **The picker list is one table, and the parity test checks it.** `Config.ADD_PROVIDERS` drives the picker. `tests/provider_parity_test.py` fails when a provider is missing from it.
+
 ## 0.7.10
 
 - **OpenCode is a SPAWN provider.** It gets Tern's built-in `provider-opencode` tab icon, a `pink` tab colour, guided-setup discovery and a model list (`opencode models`). OpenCode has no model flag, so a row's model starts `opencode --standalone` with `OPENCODE_CONFIG_CONTENT={"model":"<provider/model>"}` set in the child's environment on Linux, macOS and Windows; a row without a model starts plain `opencode`. The model is refused with an OS user or a managed fresh launch instead of being dropped. An OpenCode-only pane is not watched by TODO (SKILLS-362).

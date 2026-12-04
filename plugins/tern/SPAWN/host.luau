@@ -559,14 +559,15 @@ local REVIEW_BACKEND={["local-terminal"]="Terminal",["native-agent"]="Native age
 local REVIEWABLE_FIELDS={
 	id=true,provider=true,account_label=true,enabled=true,placement=true,backend=true,command=true,
 	arguments=true,effort=true,review_required=true,review_reason=true,
+	cwd=true,model=true,model_selector=true,provider_family=true,task_argument_index=true,
 }
 local function reviewable_launch(record)
 	-- Only a bare, exact CLI name is a displayable command. Provider detection alone
 	-- also accepts paths and wrappers, and cannot establish the executable.
+	-- Every accepted field is shown on the review page; anything else blocks approval.
 	local cli=Config.record_cli(record)
 	if cli==nil or record.command~=cli or record.provider:lower()~=cli
-		or record.backend~="local-terminal" or REVIEW_PLACEMENT[record.placement]==nil
-		or next(record.arguments)~=nil then return nil end
+		or record.backend~="local-terminal" or REVIEW_PLACEMENT[record.placement]==nil then return nil end
 	for field,value in pairs(record) do
 		if not REVIEWABLE_FIELDS[field] and not (field=="fresh_native_default" and value==false) then return nil end
 	end
@@ -672,6 +673,25 @@ local function migration_source_label(source,index)
 end
 local function review_sections(state)
 	local review=state.snapshot.migration;local rows={};local ids={}
+	if #review.sources==1 or not state.advanced or state.page=="spawn" then
+		-- One line per agent of this machine's own copy (source 1) and one two-click action that keeps it.
+		local records=review.sources[1].records;local ordered={}
+		for _,record in ipairs(records) do table.insert(ordered,record) end
+		table.sort(ordered,function(a,b)return a.id<b.id end)
+		for index,record in ipairs(ordered) do
+			local label=agent_label(record)
+			table.insert(rows,static_row("keep-agent-"..tostring(index),"Agent "..tostring(index),label,"Saved agent from "..migration_source_label(review.sources[1],1).."."))
+		end
+		for index=2,#review.sources do
+			local source=review.sources[index]
+			table.insert(rows,static_row("keep-other-"..tostring(index),"Other copy",migration_source_label(source,index).." · "..tostring(#source.records).." agents","Not applied. Its saved copy stays as a backup."))
+		end
+		local count=#ordered
+		local noun=if count==1 then "agent" else "agents"
+		local what=if #review.sources==1 then "all "..tostring(count).." "..noun else "this machine’s "..tostring(count).." "..noun
+		table.insert(rows,action_row("review-keep-all",if state.armed=="review-keep-all" then "Confirm keep "..what else "Keep "..what,action(state,"review-keep-all"),"Two deliberate clicks; keeps this machine’s agents exactly as saved. Remove an agent afterwards from its own page."))
+		return {{id="migration",page=state.page,title="Review saved sources",rows=rows}}
+	end
 	for _,source in ipairs(review.sources) do for _,record in ipairs(source.records) do ids[record.id]=true end end
 	local sorted={};for id in pairs(ids) do table.insert(sorted,id) end;table.sort(sorted)
 	for _,id in ipairs(sorted) do
@@ -755,8 +775,19 @@ local function setup_sections(state)
 		table.insert(guided,child(action_row("setup-result","Recover setup result",action(state,"launch-result"),"Recovery only: SPAWN normally saves the approved result by itself. This asks the SPAWN window that started the run to process it once; nothing is saved twice.")))
 	end
 	local rows={
-		action_row("setup-add-local","Add agent on this machine",action(state,"add-local"),"Choose a provider and account, then review its launch settings."),
+		action_row("setup-add-local","Add agent on this machine",action(state,if state.add_picker then "add-cancel" else "add-local"),"Choose a provider, then review its launch settings."),
 	}
+	if state.add_picker then
+		rows[1].control.label="Cancel"
+		for _,item in ipairs(Config.add_provider_list()) do
+			local row=child(action_row("setup-add-"..item.key,item.label,action(state,"add-provider:"..item.key),"Adds one "..item.label.." agent, then opens it for review. Nothing is launched."))
+			row.control.label="Add "..item.label
+			table.insert(rows,row)
+		end
+		local custom=child(action_row("setup-add-custom","Custom command",action(state,"add-provider:custom"),"Adds one blank agent, then opens it so you can type the command. Nothing is launched."))
+		custom.control.label="Add custom"
+		table.insert(rows,custom)
+	end
 	-- Preparation follows installation order: saved agents that ORCH+ still needs
 	-- prepared get ONE action for the missing work; prepared agents are reused.
 	if #state.config.agents>0 then
@@ -1202,6 +1233,7 @@ local function record_sections(state)
 			choice_row(prefix("placement"),"Placement",record.placement,{{value="tab",label="New tab"},{value="split",label="Split"},{value="replace_if_alone",label="Replace if alone"}},"Saved placement: tab, split, or replace_if_alone."),
 			switch_row(prefix("enabled"),"Enabled",record.enabled,"Disabled records cannot launch."),
 		}
+		table.insert(rows,action_row("remove-agent-"..record.id,if state.armed=="remove-agent:"..record.id then "Confirm remove agent" else "Remove agent",action(state,"remove-agent:"..record.id),"Two deliberate clicks; removes only this saved agent. Nothing is launched or stopped. Refused while it is running or prepared for ORCH+."))
 		if state.advanced then
 			table.insert(rows,text_row(prefix("provider_family"),"Underlying AI provider",text(record.provider_family),"For OMP and wrappers, declare the real underlying provider. This is configuration, not verified runtime identity."))
 			table.insert(rows,text_row(prefix("id"),"Stable id",record.id,"Launch-history identity.","Stable ids are immutable"))
@@ -1292,6 +1324,18 @@ local function launch_pending(state,id)
 	end
 	return false
 end
+-- Why one saved agent cannot be removed right now, or nil. A live launch is an unresolved attempt
+-- (or a queued launch intent) for the record; prepared/managed means mailbox.verified (the ORCH+
+-- preparation flag) or a managed attempt that still owes a result.
+local function removal_refusal(state,record)
+	if launch_pending(state,record.id) then return "This agent has a launch queued. It was not removed." end
+	for _,a in ipairs(state.snapshot.attempts) do
+		if a.record_id==record.id and a.unresolved and a.phase~="Exited" and a.phase~="Failed" then return "This agent has a live launch. Close it first; nothing was removed." end
+		if a.record_id==record.id and a.purpose=="managed" and a.unresolved then return "This agent is in use by ORCH+. Nothing was removed." end
+	end
+	if preparation_current(record) then return "This agent is prepared for ORCH+. Nothing was removed." end
+	return nil
+end
 local function roster_failed(state)
 	return state.scope_error or state.reload_error or state.queue_error or state.transport_error or state.presentation_error or observer_migration_error
 		or (state.snapshot and state.snapshot.ready==false)
@@ -1338,11 +1382,13 @@ local function settings_review_sections(state,review)
 		lead="Checking approval with the execution host."
 	elseif reviewable_launch(record) then
 		table.insert(rows,fact("review-command","Command",record.command))
-		table.insert(rows,fact("review-arguments","Arguments","None saved"))
-		table.insert(rows,fact("review-directory","Working directory","Inherited launch directory"))
+		table.insert(rows,fact("review-arguments","Arguments",if next(record.arguments)~=nil then Config.render_arguments(record.arguments) else "None saved"))
+		if record.task_argument_index~=nil then table.insert(rows,fact("review-task-index","Task argument position",tostring(record.task_argument_index))) end
+		table.insert(rows,fact("review-directory","Working directory",record.cwd or "Inherited launch directory"))
 		table.insert(rows,fact("review-account","Execution account","Current account on the execution host"))
 		table.insert(rows,fact("review-placement","Placement",REVIEW_PLACEMENT[record.placement]))
-		table.insert(rows,fact("review-model","Model","CLI default"))
+		table.insert(rows,fact("review-model","Model",record.model or "CLI default"))
+		if record.provider_family~=nil then table.insert(rows,fact("review-family","Underlying AI provider",record.provider_family)) end
 		table.insert(rows,fact("review-effort","Effort",record.effort or "CLI default"))
 		lead="Account details are masked. The command uses PATH. Saving approval starts no agent."
 		table.insert(rows,action_row("settings-review-confirm","Confirm approval","prefs-action="..review.token))
@@ -1613,8 +1659,15 @@ local function request_page_context(state,entry)
 	state.page_context_request={entry=entry,nonce=string.format("page-%d-%08x-%08x",os.time(),math.random(1,2147483647),math.random(1,2147483647))}
 	state.notice="Waiting for SPAWN's own native context. Navigation has not created resources or completed setup."
 end
+-- The one list of plain fields: typed text and the saved value are shown as they are.
+-- Every field not named here keeps dots while typing and "Configured" once saved.
+local PLAIN_FIELDS={command=true,provider=true,provider_family=true,account_label=true,model=true,arguments=true,cwd=true,task_argument_index=true}
+local function row_field(id)
+	if type(id)~="string" then return nil end
+	return id:match("^agent:.+:([^:]+):%d+$") or id:match("^managed:(.+)$")
+end
 local function private_row(field)
-	return field~="provider" and field~="provider_family" and field~="account_label"
+	return PLAIN_FIELDS[field]~=true
 end
 local function search_sections(sections,query)
 	local needle=text(query):match("^%s*(.-)%s*$"):lower()
@@ -1663,8 +1716,6 @@ local function prefs_view(state,sections,lead)
 				if control.value~="" then
 					if private_row(field) then
 						control.value="Configured"
-					else
-						control.value=safe_label(control.value,record or {}) or "Configured"
 					end
 					if not row.disabled then row.hint=(row.hint or "").." Type or paste a replacement." end
 				end
@@ -1703,9 +1754,12 @@ local function prefs_view(state,sections,lead)
 	if editing then
 		editing.row=keys["row:"..editing.row] or editing.row
 		if type(editing.draft)=="string" then
-			-- Preserve the native editor's UTF-16 caret position without publishing its draft.
-			local _,non_bmp=editing.draft:gsub("[\240-\244]","")
-			editing.draft=string.rep("•",math.min(MAX_TEXT,(utf8.len(editing.draft) or #editing.draft)+non_bmp))
+			-- Dots keep the native editor's UTF-16 caret position without publishing a private draft.
+			-- A plain field publishes what is typed; every other field publishes dots of the same UTF-16 length.
+			if private_row(row_field(state.editing.row)) then
+				local _,non_bmp=editing.draft:gsub("[\240-\244]","")
+				editing.draft=string.rep("•",math.min(MAX_TEXT,(utf8.len(editing.draft) or #editing.draft)+non_bmp))
+			end
 		end
 		if type(editing.option)=="string" then editing.option=keys["choice:"..editing.option] or editing.option end
 	end
@@ -1993,6 +2047,20 @@ local function open(state,cx,context_request)
 		if context_request~=nil then state.page_context_active=nil end
 	end)
 end
+-- Ends a text edit exactly as Enter does: same validation, same mutate path, same notices.
+-- An unmodified draft saves nothing. Returns true when a text edit was open.
+local function commit_text_edit(state,cx)
+	local editing=state.editing
+	if not editing or type(editing.draft)~="string" then return false end
+	if editing.changed then
+		if editing.row=="agents-filter-label" then state.label_filter=editing.draft
+		elseif editing.row=="manual-json" then state.import_text=editing.draft;state.import_review=nil
+		elseif editing.row:match("^managed:") then managed_change(state,editing.row:sub(9),editing.draft)
+		else local id,field,rev=parse_record_row(editing.row);if id then update_record(state,cx,id,field,editing.draft,rev) end end
+	end
+	state.editing=nil;state.focus=nil
+	return true
+end
 local definition
 definition={
 	font="sans",
@@ -2049,6 +2117,14 @@ definition={
 			end
 		end
 		local incoming=event
+		-- Clicking out of an open text field saves it as Enter does; clicking inside it does not.
+		if state.editing and type(state.editing.draft)=="string" then
+			local away=false
+			if (event.ev=="select" and event.id==PREFS_ID) or event.ev=="activate" or event.ev=="change" then away=((state.prefs_items and state.prefs_items[event.item]) or event.item)~=state.editing.row
+			elseif event.ev=="action" and (event.id==PREFS_ID or prefs_action~=nil) then away=true
+			elseif event.ev=="focus" and event.id=="main.spawn-page.spawn-body.spawn-search" then away=true end
+			if away then commit_text_edit(state,cx) end
+		end
 		if event.id==PREFS_ID and event.ev=="activate" then state.search_cursor=nil end
 		if event.id==PREFS_ID and event.ev=="select" then
 			local item=(state.prefs_items and state.prefs_items[event.item]) or event.item
@@ -2286,6 +2362,9 @@ definition={
 				state.focus=item;state.editing={row=item,option=row.control.value}
 			elseif editable then state.focus=item;state.editing={row=item,draft="",cursor=0,revision=revision} end
 		elseif event.ev=="action" then
+			-- Any action other than the remove click itself disarms Remove agent, before any branch can return.
+			if state.armed and state.armed:match("^remove%-agent:") and not text(event.act):match("^remove%-agent:") then state.armed=nil end
+			if state.armed=="review-keep-all" and not text(event.act):match("^review%-keep%-all@") then state.armed=nil end
 			if event.act=="settings-review-cancel" then clear_settings_review(state,true);return end
 			if event.act=="advanced-open" or event.act=="advanced-close" then
 				clear_settings_review(state,false)
@@ -2635,6 +2714,12 @@ definition={
 				end);return
 			end
 			if op=="review-confirm" then mutate(state,cx,expected,"review-confirm",{});return end
+			if op=="review-keep-all" then
+				if not state.snapshot.migration then state.armed=nil;state.notice="No saved-roster review is pending. Nothing changed.";return end
+				if state.armed~=op then state.armed=op;state.notice="Click Confirm to keep this machine’s saved agents exactly as they are.";return end
+				state.armed=nil
+				mutate(state,cx,expected,"review-keep-all",{});return
+			end
 			local recovery_attempt=op:match("^manual%-recover:(.+)$")
 			if recovery_attempt then
 				local binding=state.binding
@@ -2680,11 +2765,30 @@ definition={
 						if not consumed then state.notice..=" Result acknowledgment failed: "..tostring(consume_error) end
 					end
 				end);return
-			elseif op=="add-local" or op=="add-ssh" then
-				local base=if op=="add-ssh" then "ssh-agent" else "local-agent";local id=base;local n=1
+			elseif op=="add-local" then state.add_picker=true;return
+			elseif op=="add-cancel" then state.add_picker=nil;return
+			elseif op:match("^add%-provider:") then
+				local key=op:match("^add%-provider:(.*)$")
+				local item=Config.ADD_PROVIDERS[key]
+				if key~="custom" and not item then state.notice="Unknown provider. No agent was added.";return end
+				local base=if item then key.."-default" else "local-agent";local id=base;local n=1
+				while record_by_id(state,id) do n+=1;id=base.."-"..tostring(n) end
+				local record={id=id,provider=if item then item.label else "Local agent",account_label="Default",backend="local-terminal",enabled=true,placement="tab",arguments={},review_required=true,review_reason="Review this account's launch command and routing"}
+				if item then
+					record.command=key
+					record.provider_family=Config.provider_family(item.label,nil)
+					if key=="omp" then record.review_reason=record.review_reason..". OMP needs its underlying AI provider: set it in Advanced agent settings" end
+				end
+				local records=Authority.clone(state.config.agents)
+				table.insert(records,record)
+				state.add_picker=nil
+				-- Clear the agents page filters so an older filter cannot hide the new row (add-ssh is unchanged).
+				navigate_page(state,"agents");state.provider_filter="";state.label_filter="";mutate(state,cx,expected,"replace-records",{records=records});return
+			elseif op=="add-ssh" then
+				local base="ssh-agent";local id=base;local n=1
 				while record_by_id(state,id) do n+=1;id=base.."-"..tostring(n) end
 				local records=Authority.clone(state.config.agents)
-				table.insert(records,{id=id,provider=if op=="add-ssh" then "SSH agent" else "Local agent",account_label="Default",backend=if op=="add-ssh" then "ssh-command" else "local-terminal",enabled=true,placement="tab",arguments={},review_required=true,review_reason="Review this account's launch command and routing"})
+				table.insert(records,{id=id,provider="SSH agent",account_label="Default",backend="ssh-command",enabled=true,placement="tab",arguments={},review_required=true,review_reason="Review this account's launch command and routing"})
 				navigate_page(state,"agents");mutate(state,cx,expected,"replace-records",{records=records});return
 			end
 			if op=="launch-setup" then
@@ -2723,6 +2827,18 @@ definition={
 				state.notice="No matching unconsumed setup result remains; refresh before discarding.";return
 			end
 			if op=="launch-result" then publish_intent(state,cx,"result",expected);return end
+			local remove_id=op:match("^remove%-agent:(.+)$")
+			if remove_id then
+				local record,index=record_by_id(state,remove_id)
+				if not record then state.armed=nil;state.notice="This agent is no longer saved. Nothing was removed.";return end
+				local why=removal_refusal(state,record)
+				if why then state.armed=nil;state.notice=why;return end
+				if state.armed~=op then state.armed=op;state.notice="Click Confirm remove agent to remove only this saved agent.";return end
+				state.armed=nil
+				local records=Authority.clone(state.config.agents);table.remove(records,index)
+				navigate_page(state,"agents");state.provider_filter="";state.label_filter="";state.editing=nil;state.focus=nil
+				mutate(state,cx,expected,"replace-records",{records=records});return
+			end
 			if op=="reset-roster" or op=="clear-history" or op=="reset-transport" or op:match("^review%-reply:") then
 				if state.armed~=op then state.armed=op;state.armed_attempt_revision=state.snapshot.attempt_revision;state.notice="Inspect the displayed state, then click the confirmation again.";return end
 				state.armed=nil
@@ -2842,12 +2958,7 @@ definition={
 			return not editing and not state.settings_review and search_key(state,key)
 		end
 		if key.name=="enter" then
-			if not editing.changed then state.editing=nil;state.focus=nil;return true end
-			if editing.row=="agents-filter-label" then state.label_filter=editing.draft
-			elseif editing.row=="manual-json" then state.import_text=editing.draft;state.import_review=nil
-			elseif editing.row:match("^managed:") then managed_change(state,editing.row:sub(9),editing.draft)
-			else local id,field,rev=parse_record_row(editing.row);if id then update_record(state,cx,id,field,editing.draft,rev) end end
-			state.editing=nil;state.focus=nil;return true
+			commit_text_edit(state,cx);return true
 		end
 		if key.name=="a" and (key.ctrl or key.meta) then editing.replace=true;return true end
 		if editing.replace and (key.name=="backspace" or key.name=="delete" or (type(key.text)=="string" and key.text~="" and #key.text<=MAX_TEXT)) then
