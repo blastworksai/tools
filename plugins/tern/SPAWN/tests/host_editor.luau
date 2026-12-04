@@ -337,14 +337,14 @@ if section=='page_navigation' then
  definition.event(state,{ev='action',id=native,act='advanced-open'},cx)
  press(find_row(search_for('Inspect or re-prepare agents'),'setup-managed-advanced'))
  check_destination('managed','managed-existing')
- for _,addition in ipairs({
-  {'Add agent on this machine','setup-add-local','local-agent'},
-  {'Add SSH record manually','setup-add-ssh','ssh-agent'},
- }) do
-  navigate('setup')
-  press(find_row(search_for(addition[1]),addition[2]))
-  check_destination('agents','settings-review:'..addition[3])
- end
+ navigate('setup')
+ press(find_row(search_for('Add agent on this machine'),'setup-add-local'))
+ navigate('setup')
+ press(find_row(pane(),'setup-add-custom'))
+ check_destination('agents','settings-review:local-agent')
+ navigate('setup')
+ press(find_row(search_for('Add SSH record manually'),'setup-add-ssh'))
+ check_destination('agents','settings-review:ssh-agent')
  navigate('managed')
  local existing=assert(find_row(pane(),'managed-existing'))
  for _,option in ipairs(existing.control.options) do
@@ -356,6 +356,58 @@ if section=='page_navigation' then
  press(find_row(search_for('Review agent settings'),'managed-review-agent'))
  check_destination('agents','settings-review:local-agent')
  check(state.provider_filter=='Local agent' and state.label_filter=='Default','managed review keeps the selected agent filters')
+ -- SKILLS-365: "Add agent on this machine" opens a provider picker; one click adds one provider row.
+ do
+  local order={{'claude','Claude'},{'codex','Codex'},{'kimi','Kimi'},{'grok','Grok'},{'agy','Agy'},{'muse','Muse'},{'omp','OMP'},{'opencode','OpenCode'}}
+  local function open_picker()
+   navigate('setup')
+   press(find_row(pane(),'setup-add-local'))
+  end
+  local function by_id(id)
+   for _,item in ipairs(snapshot().records) do if item.id==id then return item end end
+  end
+  local function press_act(act,id) definition.event(state,{ev='action',id=native,act=act..'@'..snapshot().config_revision,value=id},cx) end
+  navigate('setup')
+  local before,revision=#snapshot().records,snapshot().config_revision
+  check(find_row(pane(),'setup-add-opencode')==nil,'the picker is closed until Add agent is pressed')
+  open_picker()
+  check(#snapshot().records==before and snapshot().config_revision==revision,'opening the picker writes no record')
+  check(find_row(pane(),'setup-add-local').control.label=='Cancel','the open row offers Cancel')
+  local position=0
+  for _,section in ipairs(pane().sections) do
+   for _,item in ipairs(section.rows) do
+    if item.id:match('^setup%-add%-') and item.id~='setup-add-local' and item.id~='setup-add-ssh' then
+     position+=1
+     local expected=order[position] or {'custom','Custom command'}
+     check(item.id=='setup-add-'..(if order[position] then expected[1] else 'custom') and item.indent==1,'picker row '..position..' is an indented '..expected[1]..' row in order')
+     check(item.label==expected[2] and item.control.label==(if order[position] then 'Add '..expected[2] else 'Add custom'),'picker row '..position..' label and button')
+    end
+   end
+  end
+  check(position==#order+1,'picker lists the eight providers and Custom command')
+  press(find_row(pane(),'setup-add-local'))
+  check(find_row(pane(),'setup-add-opencode')==nil and #snapshot().records==before and snapshot().config_revision==revision,'Cancel closes the picker and writes no record')
+  open_picker();press_act('add-provider:nope','setup-add-opencode')
+  check(#snapshot().records==before and snapshot().config_revision==revision and state.notice:find('Unknown provider',1,true),'an unknown provider key gives a notice and no record')
+  press(find_row(pane(),'setup-add-local'))
+  for _,item in ipairs(order) do
+   open_picker()
+   local count=#snapshot().records
+   press(find_row(pane(),'setup-add-'..item[1]))
+   local id=item[1]..'-default'
+   check(#snapshot().records==count+1,item[1]..': one click adds exactly one record')
+   local made=assert(by_id(id),item[1]..': id is <cli>-default')
+   check(made.provider==item[2] and made.command==item[1] and made.account_label=='Default' and made.review_required==true and made.backend=='local-terminal' and made.enabled==true and made.placement=='tab' and made.review_reason~=nil,item[1]..': provider label, program, Default, review required')
+   local family={claude='anthropic',codex='openai',kimi='moonshot',grok='xai',agy='google',muse='meta',opencode='opencode'}
+   check(made.provider_family==family[item[1]],item[1]..': provider family')
+   check((made.review_reason:find('underlying AI provider',1,true)~=nil)==(item[1]=='omp'),item[1]..': only OMP review text asks for an underlying provider')
+   check(find_row(pane(),'setup-add-opencode')==nil,item[1]..': the picker closes after an add')
+   check_destination('agents','settings-review:'..id)
+  end
+  open_picker();press(find_row(pane(),'setup-add-opencode'))
+  check(by_id('opencode-default-2')~=nil and by_id('opencode-default-2').provider=='OpenCode','a second OpenCode add gets opencode-default-2')
+  check_destination('agents','settings-review:opencode-default-2')
+ end
  navigate('runtime')
  search_for('Reload saved settings')
  definition.event(state,{ev='action',id='main',act='page',value='start'},cx)

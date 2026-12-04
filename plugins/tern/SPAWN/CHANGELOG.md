@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.11
+
+- **"Add agent on this machine" offers a provider choice.** It used to add a blank "Local agent" row on every click. It now opens a list with one row each for Claude, Codex, Kimi, Grok, Agy, Muse, OMP and OpenCode, and **Custom command**. One **Add** adds one agent with that provider's label, program and underlying provider (none for OMP), account `Default` and review required, then opens it. **Cancel** closes the list and saves nothing. **Custom command** keeps the old blank row. **Add SSH record manually** is unchanged. Adding also clears the agents page filters so the new row shows.
+- **The picker list is one table, and the parity test checks it.** `Config.ADD_PROVIDERS` drives the picker. `tests/provider_parity_test.py` fails when a provider is missing from it.
+
 ## 0.7.10
 
 - **OpenCode is a SPAWN provider.** It gets Tern's built-in `provider-opencode` tab icon, a `pink` tab colour, guided-setup discovery and a model list (`opencode models`). OpenCode has no model flag, so a row's model starts `opencode --standalone` with `OPENCODE_CONFIG_CONTENT={"model":"<provider/model>"}` set in the child's environment on Linux, macOS and Windows; a row without a model starts plain `opencode`. The model is refused with an OS user or a managed fresh launch instead of being dropped. An OpenCode-only pane is not watched by TODO (SKILLS-362).

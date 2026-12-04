@@ -755,8 +755,19 @@ local function setup_sections(state)
 		table.insert(guided,child(action_row("setup-result","Recover setup result",action(state,"launch-result"),"Recovery only: SPAWN normally saves the approved result by itself. This asks the SPAWN window that started the run to process it once; nothing is saved twice.")))
 	end
 	local rows={
-		action_row("setup-add-local","Add agent on this machine",action(state,"add-local"),"Choose a provider and account, then review its launch settings."),
+		action_row("setup-add-local","Add agent on this machine",action(state,if state.add_picker then "add-cancel" else "add-local"),"Choose a provider, then review its launch settings."),
 	}
+	if state.add_picker then
+		rows[1].control.label="Cancel"
+		for _,item in ipairs(Config.add_provider_list()) do
+			local row=child(action_row("setup-add-"..item.key,item.label,action(state,"add-provider:"..item.key),"Adds one "..item.label.." agent, then opens it for review. Nothing is launched."))
+			row.control.label="Add "..item.label
+			table.insert(rows,row)
+		end
+		local custom=child(action_row("setup-add-custom","Custom command",action(state,"add-provider:custom"),"Adds one blank agent, then opens it so you can type the command. Nothing is launched."))
+		custom.control.label="Add custom"
+		table.insert(rows,custom)
+	end
 	-- Preparation follows installation order: saved agents that ORCH+ still needs
 	-- prepared get ONE action for the missing work; prepared agents are reused.
 	if #state.config.agents>0 then
@@ -2680,11 +2691,30 @@ definition={
 						if not consumed then state.notice..=" Result acknowledgment failed: "..tostring(consume_error) end
 					end
 				end);return
-			elseif op=="add-local" or op=="add-ssh" then
-				local base=if op=="add-ssh" then "ssh-agent" else "local-agent";local id=base;local n=1
+			elseif op=="add-local" then state.add_picker=true;return
+			elseif op=="add-cancel" then state.add_picker=nil;return
+			elseif op:match("^add%-provider:") then
+				local key=op:match("^add%-provider:(.*)$")
+				local item=Config.ADD_PROVIDERS[key]
+				if key~="custom" and not item then state.notice="Unknown provider. No agent was added.";return end
+				local base=if item then key.."-default" else "local-agent";local id=base;local n=1
+				while record_by_id(state,id) do n+=1;id=base.."-"..tostring(n) end
+				local record={id=id,provider=if item then item.label else "Local agent",account_label="Default",backend="local-terminal",enabled=true,placement="tab",arguments={},review_required=true,review_reason="Review this account's launch command and routing"}
+				if item then
+					record.command=key
+					record.provider_family=Config.provider_family(item.label,nil)
+					if key=="omp" then record.review_reason=record.review_reason..". OMP needs its underlying AI provider: set it in Advanced agent settings" end
+				end
+				local records=Authority.clone(state.config.agents)
+				table.insert(records,record)
+				state.add_picker=nil
+				-- Clear the agents page filters so an older filter cannot hide the new row (add-ssh is unchanged).
+				navigate_page(state,"agents");state.provider_filter="";state.label_filter="";mutate(state,cx,expected,"replace-records",{records=records});return
+			elseif op=="add-ssh" then
+				local base="ssh-agent";local id=base;local n=1
 				while record_by_id(state,id) do n+=1;id=base.."-"..tostring(n) end
 				local records=Authority.clone(state.config.agents)
-				table.insert(records,{id=id,provider=if op=="add-ssh" then "SSH agent" else "Local agent",account_label="Default",backend=if op=="add-ssh" then "ssh-command" else "local-terminal",enabled=true,placement="tab",arguments={},review_required=true,review_reason="Review this account's launch command and routing"})
+				table.insert(records,{id=id,provider="SSH agent",account_label="Default",backend="ssh-command",enabled=true,placement="tab",arguments={},review_required=true,review_reason="Review this account's launch command and routing"})
 				navigate_page(state,"agents");mutate(state,cx,expected,"replace-records",{records=records});return
 			end
 			if op=="launch-setup" then
