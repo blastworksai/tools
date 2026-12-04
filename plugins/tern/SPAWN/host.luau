@@ -672,8 +672,8 @@ local function migration_source_label(source,index)
 end
 local function review_sections(state)
 	local review=state.snapshot.migration;local rows={};local ids={}
-	if #review.sources==1 then
-		-- One source means one real answer: a static line per agent and a single two-click action.
+	if #review.sources==1 or not state.advanced or state.page=="spawn" then
+		-- One line per agent of this machine's own copy (source 1) and one two-click action that keeps it.
 		local records=review.sources[1].records;local ordered={}
 		for _,record in ipairs(records) do table.insert(ordered,record) end
 		table.sort(ordered,function(a,b)return a.id<b.id end)
@@ -681,9 +681,14 @@ local function review_sections(state)
 			local label=agent_label(record)
 			table.insert(rows,static_row("keep-agent-"..tostring(index),"Agent "..tostring(index),label,"Saved agent from "..migration_source_label(review.sources[1],1).."."))
 		end
+		for index=2,#review.sources do
+			local source=review.sources[index]
+			table.insert(rows,static_row("keep-other-"..tostring(index),"Other copy",migration_source_label(source,index).." · "..tostring(#source.records).." agents","Not applied. Its saved copy stays as a backup."))
+		end
 		local count=#ordered
 		local noun=if count==1 then "agent" else "agents"
-		table.insert(rows,action_row("review-keep-all",if state.armed=="review-keep-all" then "Confirm keep all "..tostring(count).." "..noun else "Keep all "..tostring(count).." "..noun,action(state,"review-keep-all"),"Two deliberate clicks; keeps every agent exactly as saved. Remove an agent afterwards from its own page."))
+		local what=if #review.sources==1 then "all "..tostring(count).." "..noun else "this machine’s "..tostring(count).." "..noun
+		table.insert(rows,action_row("review-keep-all",if state.armed=="review-keep-all" then "Confirm keep "..what else "Keep "..what,action(state,"review-keep-all"),"Two deliberate clicks; keeps this machine’s agents exactly as saved. Remove an agent afterwards from its own page."))
 		return {{id="migration",page=state.page,title="Review saved sources",rows=rows}}
 	end
 	for _,source in ipairs(review.sources) do for _,record in ipairs(source.records) do ids[record.id]=true end end
@@ -2707,8 +2712,8 @@ definition={
 			end
 			if op=="review-confirm" then mutate(state,cx,expected,"review-confirm",{});return end
 			if op=="review-keep-all" then
-				if not (state.snapshot.migration and #state.snapshot.migration.sources==1) then state.armed=nil;state.notice="Keep all needs exactly one saved source. Nothing changed.";return end
-				if state.armed~=op then state.armed=op;state.notice="Click Confirm keep all to keep every saved agent exactly as it is.";return end
+				if not state.snapshot.migration then state.armed=nil;state.notice="No saved-roster review is pending. Nothing changed.";return end
+				if state.armed~=op then state.armed=op;state.notice="Click Confirm to keep this machine’s saved agents exactly as they are.";return end
 				state.armed=nil
 				mutate(state,cx,expected,"review-keep-all",{});return
 			end

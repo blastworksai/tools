@@ -618,15 +618,35 @@ if section=='page_navigation' then
   state.page=pageBefore;state.advanced=false
   check(#keepCalls==1 and keepCalls[1].op=='review-keep-all' and keepCalls[1].expected==reviewBefore.config_revision and state.armed==nil,'the second click sends one review-keep-all at the shown revision')
   A.edit=realEdit
-  -- two sources: today's page, no Keep all
+  -- two sources: one line per agent of this machine's copy, one line per other copy, one keep action
   refresh()
   state.snapshot.migration={sources={{label='Execution host',records=reviewAgents},{label='Client copy 1',records={reviewAgents[1]}}},choices={}}
-  local twoRows=review_rows();local twoMenus,twoFields=0,0
-  for id in pairs(twoRows) do
-   if id:match('^review:') then twoMenus+=1 end
-   if id:match('^source%-') then twoFields+=1 end
+  local function count_rows(rows)
+   local menus,fields,lines,others=0,0,0,0
+   for id in pairs(rows) do
+    if id:match('^review:') then menus+=1 end
+    if id:match('^source%-') then fields+=1 end
+    if id:match('^keep%-agent%-') then lines+=1 end
+    if id:match('^keep%-other%-') then others+=1 end
+   end
+   return menus,fields,lines,others
   end
-  check(twoRows['review-keep-all']==nil and twoRows['review-confirm'] and twoMenus==13 and twoFields>13,'two sources show the unchanged detailed review')
+  local twoRows=review_rows();local twoMenus,twoFields,twoLines,twoOthers=count_rows(twoRows)
+  check(twoMenus==0 and twoFields==0 and twoLines==13 and twoOthers==1 and twoRows['review-confirm']==nil,'two sources show one line per agent and one line for the other copy')
+  check(twoRows['review-keep-all'].control.label=='Keep this machine’s 13 agents','two sources offer Keep this machine’s agents')
+  check(not review_text():find('--private-review',1,true),'the two-source short view shows no field values')
+  keepCalls={};A.edit=function(binding,expected,op,data)table.insert(keepCalls,{expected=expected,op=op});return true end
+  keep_press();keep_press()
+  check(#keepCalls==1 and keepCalls[1].op=='review-keep-all','two clicks send one review-keep-all with two sources')
+  A.edit=realEdit
+  state.snapshot.migration={sources={{label='Execution host',records=reviewAgents},{label='Client copy 1',records={reviewAgents[1]}}},choices={}}
+  local spawnPage=state.page;state.advanced=true;state.page='spawn'
+  local sm,sf=count_rows(review_rows())
+  check(sm==0 and sf==0 and review_rows()['review-keep-all'],'the Spawn page shows the short view with Advanced open')
+  state.page=spawnPage
+  local am,af=count_rows(review_rows())
+  check(am==13 and af>13 and review_rows()['review-confirm'],'Advanced on a page with the toggle keeps the per-agent comparison')
+  state.advanced=false
   refresh()
  end
  return 'PASS host_page_navigation '..tostring(checks)

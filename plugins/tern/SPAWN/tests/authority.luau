@@ -2686,7 +2686,19 @@ sections.review_keep_all = function()
 	local two_binding = assert(two.open("host-A", 4, client))
 	local two_view = snapshot(two, two_binding)
 	check(#two_view.migration.sources == 2, "conflicting rosters open a two-source review")
-	refused_unchanged(two_db, function() return two.edit(two_binding, two_view.config_revision, "review-keep-all", {}) end, "keep all with two sources")
+	local host_records = two_view.migration.sources[1].records
+	local kept, kept_why = two.edit(two_binding, two_view.config_revision, "review-keep-all", {})
+	check(kept, "keep this machine's agents accepted with two sources: " .. tostring(kept_why))
+	local two_after = snapshot(two, two_binding)
+	check(two_after.ready and two_after.migration == nil and two_after.config_revision == two_view.config_revision + 1, "keep with two sources clears the review with one revision bump")
+	local stored, wanted = {}, {}
+	for _, item in ipairs(two_db.peek("authority").config.hosts["host-A"].agents) do table.insert(stored, item.id .. "=" .. tostring(item.command)) end
+	for _, item in ipairs(host_records) do table.insert(wanted, item.id .. "=" .. tostring(item.command)) end
+	table.sort(wanted)
+	check(table.concat(stored, ",") == table.concat(wanted, ",") and table.concat(stored, ","):find("host-command", 1, true) and not table.concat(stored, ","):find("client", 1, true), "keep with two sources stores exactly the execution host's own copy: " .. table.concat(stored, ","))
+	same(two_db.peek("migration-client-1"), client, "the client copy stays saved as a backup")
+	local reopened = assert(two.open("host-A", 4, client))
+	check(snapshot(two, reopened).migration == nil, "the same client copy does not raise the review again")
 end
 
 local run = assert(sections[section], "unknown authority test section: " .. section)

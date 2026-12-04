@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.15
+
+- **Every saved-roster review is one line per agent and one button.** A window on another machine sends its own old roster to the host it opens; when that copy differs, the host raises a review with a second source (**Client copy N**). That review still drew every field of every agent and a **Confirm selected migration** button that needed one menu choice per agent. It now shows one line per agent of this machine's own saved copy, one line per other copy (“Not applied. Its saved copy stays as a backup.”) and **Keep this machine's N agents**, two clicks. `review-keep-all` keeps source 1, the execution host's own copy, for any number of sources; the other copies stay in their backup keys and the same copy does not raise the review again. **Advanced** on a page that has it still offers the per-agent comparison. With one source the button still reads **Keep all N agents** (SKILLS-372).
+
 ## 0.7.14
 
 - **The one-source roster review is always one line per agent.** In 0.7.13 the short view showed only while **Advanced** was closed. The Spawn page has no **Advanced** button, so with **Advanced** left open it showed every field of every agent and a **Confirm selected migration** button that needed one menu choice per agent. With one source the page now always shows one line per agent and **Keep all N agents**. To leave an agent out, keep all, then use **Remove agent** on its page. With more than one source the detailed review is unchanged (SKILLS-371).
