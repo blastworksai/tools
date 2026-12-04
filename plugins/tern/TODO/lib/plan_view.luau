@@ -198,19 +198,10 @@ end
 -- Match known reader conditions and render fixed copy. Raw errors can include paths,
 -- process diagnostics or command output, even when they start with a familiar message.
 local READ_ERRORS = {
-    { "No plan is attached.", "No plan is attached. Close this panel and attach a plan." },
-    { "this session is not working on a published plan", "This session is not working on a published plan." },
-    { "the publishing agent process has ended", "The publishing agent process ended or changed. Attach the plan again." },
-    { "the publishing session identity changed", "The publishing session changed. Attach the plan again." },
-    { "this session published a different plan", "A different plan is published. Attach the intended plan." },
-    { "This file now belongs to a different plan.", "The source has a different plan. Attach the intended plan." },
-    { "the published file now belongs to a different plan", "The source has a different plan. Attach the intended plan." },
     { "SSH plan read timed out.", "The SSH plan read timed out." },
-    { "The plan read timed out.", "The plan read timed out." },
     { "PLAN checkpoint block exceeds", "The checkpoint block exceeds 1 MiB." },
     { "PLAN needs one explicit TERN-SESSION checkpoint block", "The plan needs one explicit checkpoint block." },
     { "Source returned an invalid checkpoint report", "The source returned an invalid checkpoint report." },
-    { "Could not start the read-only source reader", "Could not start the source reader. Check Python 3 and Tern." },
 }
 
 function view.readError(errorText: string): string
@@ -285,12 +276,6 @@ function view.draw(ui, plan, source, errorText, updated, sync, selectedCheckpoin
         local fallback = if canChoosePlan then ui.el("button", {
             key = "browse-plans", text = "Browse plans", actions = { click = "browse-plans" },
         }) else nil
-        if errorText:match("^No plan is published for this session yet%.") then
-            return main({ ui.node("progress", { key = "checkpoints", label = "Waiting for a plan…" }), fallback })
-        end
-        if errorText:match("^Waiting for a plan is paused") then
-            return main({ ui.text("Waiting for a plan is paused."), fallback })
-        end
         return main({
             ui.node("checklist", {
                 key = "checkpoints", mode = "full",

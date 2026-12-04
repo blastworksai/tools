@@ -1,0 +1,1096 @@
+[
+ {
+  "name": "in-process-thread1-typed-skill",
+  "kind": "positive",
+  "note": "in-process TUI holds the thread lock + a row-less internal thread lock + a tmp lock; the row filter leaves one thread; typed $glitch-execute and its item_completed skill record count once; no update_plan tool -> none",
+  "files": [
+   {
+    "src": "derived/state_5.sqlite",
+    "dst": ".codex/state_5.sqlite"
+   },
+   {
+    "src": "rollout-thread1-todo-and-skill.jsonl",
+    "dst": ".codex/sessions/2026/12/04/rollout-2026-12-04T01-11-45-01a23e64-86be-75e3-89bd-487f54e99489.jsonl"
+   },
+   {
+    "src": "rollout-thread2-after-new.jsonl",
+    "dst": ".codex/sessions/2026/12/04/rollout-2026-12-04T01-14-02-01a23e66-9dc6-7bd1-a07a-b89a73db3f9f.jsonl"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e64-86be-75e3-89bd-487f54e99489.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e64-8710-7ca3-bf28-d49d0f0a4172.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e66-9dc6-7bd1-a07a-b89a73db3f9f.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e66-9dce-7df0-830e-6c99a0482c99.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/tmp/arg0-linux/codex-arg0nPgWpR/.lock"
+   }
+  ],
+  "procs": [
+   {
+    "pid": 1678690,
+    "comm": "codex",
+    "argv": [
+     "codex",
+     "-m",
+     "gpt-6-luna",
+     "-c",
+     "model_reasoning_effort=low",
+     "-c",
+     "features.hooks=false"
+    ],
+    "start_ticks": 4430000
+   }
+  ],
+  "locks": [
+   {
+    "pid": 1678690,
+    "kind": "FLOCK",
+    "mode": "WRITE",
+    "path": ".codex/tmp/arg0-linux/codex-arg0nPgWpR/.lock"
+   },
+   {
+    "pid": 1678690,
+    "kind": "FLOCK",
+    "mode": "WRITE",
+    "path": ".codex/thread-writer-locks/01a23e64-86be-75e3-89bd-487f54e99489.lock"
+   },
+   {
+    "pid": 1678690,
+    "kind": "FLOCK",
+    "mode": "WRITE",
+    "path": ".codex/thread-writer-locks/01a23e64-8710-7ca3-bf28-d49d0f0a4172.lock"
+   }
+  ],
+  "runs": [
+   {
+    "pid": 1678690,
+    "expect": {
+     "identify": true,
+     "locate": {
+      "status": "ok",
+      "proof": "exact",
+      "ref": "01a23e64-86be-75e3-89bd-487f54e99489",
+      "cwd": "/var/tmp/claudekk-todo-probes/codex-codexbwai"
+     },
+     "read": {
+      "todo_status": "none",
+      "todos": [],
+      "invocations": [
+       "/var/tmp/claudekk-todo-probes/codex-codexbwai/plan-probe.md"
+      ],
+      "boundary_seen": false
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "update-plan-full-list",
+  "kind": "positive",
+  "note": "derived: two update_plan calls (codex UpdatePlanArgs shape, never observed on the estate); the latest FULL list wins",
+  "files": [
+   {
+    "src": "derived/state_5.sqlite",
+    "dst": ".codex/state_5.sqlite"
+   },
+   {
+    "src": "derived/rollout-update-plan.jsonl",
+    "dst": ".codex/sessions/2026/12/04/rollout-2026-12-04T01-11-45-01a23e64-86be-75e3-89bd-487f54e99489.jsonl"
+   },
+   {
+    "src": "rollout-thread2-after-new.jsonl",
+    "dst": ".codex/sessions/2026/12/04/rollout-2026-12-04T01-14-02-01a23e66-9dc6-7bd1-a07a-b89a73db3f9f.jsonl"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e64-86be-75e3-89bd-487f54e99489.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e64-8710-7ca3-bf28-d49d0f0a4172.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e66-9dc6-7bd1-a07a-b89a73db3f9f.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e66-9dce-7df0-830e-6c99a0482c99.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/tmp/arg0-linux/codex-arg0nPgWpR/.lock"
+   }
+  ],
+  "procs": [
+   {
+    "pid": 1678690,
+    "comm": "codex",
+    "argv": [
+     "codex",
+     "-m",
+     "gpt-6-luna",
+     "-c",
+     "model_reasoning_effort=low",
+     "-c",
+     "features.hooks=false"
+    ],
+    "start_ticks": 4430000
+   }
+  ],
+  "locks": [
+   {
+    "pid": 1678690,
+    "kind": "FLOCK",
+    "mode": "WRITE",
+    "path": ".codex/thread-writer-locks/01a23e64-86be-75e3-89bd-487f54e99489.lock"
+   }
+  ],
+  "runs": [
+   {
+    "pid": 1678690,
+    "expect": {
+     "identify": true,
+     "locate": {
+      "status": "ok",
+      "proof": "exact",
+      "ref": "01a23e64-86be-75e3-89bd-487f54e99489",
+      "cwd": "/var/tmp/claudekk-todo-probes/codex-codexbwai"
+     },
+     "read": {
+      "todo_status": "ok",
+      "todos": [
+       {
+        "text": "probe alpha",
+        "state": "done"
+       },
+       {
+        "text": "probe beta",
+        "state": "active"
+       },
+       {
+        "text": "probe gamma",
+        "state": "pending"
+       }
+      ],
+      "invocations": [
+       "/var/tmp/claudekk-todo-probes/codex-codexbwai/plan-probe.md"
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "untrusted-mentions-ignored",
+  "kind": "positive",
+  "note": "derived: $glitch-execute in a skills-provenance message, an assistant message and a user message without provenance metadata: none is trusted",
+  "files": [
+   {
+    "src": "derived/state_5.sqlite",
+    "dst": ".codex/state_5.sqlite"
+   },
+   {
+    "src": "derived/rollout-untrusted.jsonl",
+    "dst": ".codex/sessions/2026/12/04/rollout-2026-12-04T01-11-45-01a23e64-86be-75e3-89bd-487f54e99489.jsonl"
+   },
+   {
+    "src": "rollout-thread2-after-new.jsonl",
+    "dst": ".codex/sessions/2026/12/04/rollout-2026-12-04T01-14-02-01a23e66-9dc6-7bd1-a07a-b89a73db3f9f.jsonl"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e64-86be-75e3-89bd-487f54e99489.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e64-8710-7ca3-bf28-d49d0f0a4172.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e66-9dc6-7bd1-a07a-b89a73db3f9f.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e66-9dce-7df0-830e-6c99a0482c99.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/tmp/arg0-linux/codex-arg0nPgWpR/.lock"
+   }
+  ],
+  "procs": [
+   {
+    "pid": 1678690,
+    "comm": "codex",
+    "argv": [
+     "codex",
+     "-m",
+     "gpt-6-luna",
+     "-c",
+     "model_reasoning_effort=low",
+     "-c",
+     "features.hooks=false"
+    ],
+    "start_ticks": 4430000
+   }
+  ],
+  "locks": [
+   {
+    "pid": 1678690,
+    "kind": "FLOCK",
+    "mode": "WRITE",
+    "path": ".codex/thread-writer-locks/01a23e64-86be-75e3-89bd-487f54e99489.lock"
+   }
+  ],
+  "runs": [
+   {
+    "pid": 1678690,
+    "expect": {
+     "identify": true,
+     "locate": {
+      "status": "ok",
+      "proof": "exact",
+      "ref": "01a23e64-86be-75e3-89bd-487f54e99489",
+      "cwd": "/var/tmp/claudekk-todo-probes/codex-codexbwai"
+     },
+     "read": {
+      "todo_status": "none",
+      "invocations": []
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "update-plan-field-renamed",
+  "kind": "drift",
+  "note": "derived: update_plan with steps/title instead of plan/step",
+  "files": [
+   {
+    "src": "derived/state_5.sqlite",
+    "dst": ".codex/state_5.sqlite"
+   },
+   {
+    "src": "derived/rollout-update-plan-drift.jsonl",
+    "dst": ".codex/sessions/2026/12/04/rollout-2026-12-04T01-11-45-01a23e64-86be-75e3-89bd-487f54e99489.jsonl"
+   },
+   {
+    "src": "rollout-thread2-after-new.jsonl",
+    "dst": ".codex/sessions/2026/12/04/rollout-2026-12-04T01-14-02-01a23e66-9dc6-7bd1-a07a-b89a73db3f9f.jsonl"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e64-86be-75e3-89bd-487f54e99489.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e64-8710-7ca3-bf28-d49d0f0a4172.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e66-9dc6-7bd1-a07a-b89a73db3f9f.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e66-9dce-7df0-830e-6c99a0482c99.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/tmp/arg0-linux/codex-arg0nPgWpR/.lock"
+   }
+  ],
+  "procs": [
+   {
+    "pid": 1678690,
+    "comm": "codex",
+    "argv": [
+     "codex",
+     "-m",
+     "gpt-6-luna",
+     "-c",
+     "model_reasoning_effort=low",
+     "-c",
+     "features.hooks=false"
+    ],
+    "start_ticks": 4430000
+   }
+  ],
+  "locks": [
+   {
+    "pid": 1678690,
+    "kind": "FLOCK",
+    "mode": "WRITE",
+    "path": ".codex/thread-writer-locks/01a23e64-86be-75e3-89bd-487f54e99489.lock"
+   }
+  ],
+  "runs": [
+   {
+    "pid": 1678690,
+    "expect": {
+     "identify": true,
+     "locate": {
+      "status": "ok",
+      "proof": "exact",
+      "ref": "01a23e64-86be-75e3-89bd-487f54e99489",
+      "cwd": "/var/tmp/claudekk-todo-probes/codex-codexbwai"
+     },
+     "read": {
+      "todo_status": "format_changed",
+      "todos": []
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "cold-start-first-prompt",
+  "kind": "cold_start",
+  "note": "derived: the first prompt only",
+  "files": [
+   {
+    "src": "derived/state_5.sqlite",
+    "dst": ".codex/state_5.sqlite"
+   },
+   {
+    "src": "derived/rollout-cold-start.jsonl",
+    "dst": ".codex/sessions/2026/12/04/rollout-2026-12-04T01-11-45-01a23e64-86be-75e3-89bd-487f54e99489.jsonl"
+   },
+   {
+    "src": "rollout-thread2-after-new.jsonl",
+    "dst": ".codex/sessions/2026/12/04/rollout-2026-12-04T01-14-02-01a23e66-9dc6-7bd1-a07a-b89a73db3f9f.jsonl"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e64-86be-75e3-89bd-487f54e99489.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e64-8710-7ca3-bf28-d49d0f0a4172.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e66-9dc6-7bd1-a07a-b89a73db3f9f.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e66-9dce-7df0-830e-6c99a0482c99.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/tmp/arg0-linux/codex-arg0nPgWpR/.lock"
+   }
+  ],
+  "procs": [
+   {
+    "pid": 1678690,
+    "comm": "codex",
+    "argv": [
+     "codex",
+     "-m",
+     "gpt-6-luna",
+     "-c",
+     "model_reasoning_effort=low",
+     "-c",
+     "features.hooks=false"
+    ],
+    "start_ticks": 4430000
+   }
+  ],
+  "locks": [
+   {
+    "pid": 1678690,
+    "kind": "FLOCK",
+    "mode": "WRITE",
+    "path": ".codex/thread-writer-locks/01a23e64-86be-75e3-89bd-487f54e99489.lock"
+   }
+  ],
+  "runs": [
+   {
+    "pid": 1678690,
+    "expect": {
+     "identify": true,
+     "locate": {
+      "status": "ok",
+      "proof": "exact",
+      "ref": "01a23e64-86be-75e3-89bd-487f54e99489",
+      "cwd": "/var/tmp/claudekk-todo-probes/codex-codexbwai"
+     },
+     "read": {
+      "todo_status": "none",
+      "todos": [],
+      "invocations": [],
+      "boundary_seen": false
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "after-new-old-lock-released",
+  "kind": "after_clear",
+  "note": "the real capture after /new: the new thread (row) + its row-less sibling + tmp lock; the old thread plan is not carried",
+  "files": [
+   {
+    "src": "derived/state_5.sqlite",
+    "dst": ".codex/state_5.sqlite"
+   },
+   {
+    "src": "rollout-thread1-todo-and-skill.jsonl",
+    "dst": ".codex/sessions/2026/12/04/rollout-2026-12-04T01-11-45-01a23e64-86be-75e3-89bd-487f54e99489.jsonl"
+   },
+   {
+    "src": "rollout-thread2-after-new.jsonl",
+    "dst": ".codex/sessions/2026/12/04/rollout-2026-12-04T01-14-02-01a23e66-9dc6-7bd1-a07a-b89a73db3f9f.jsonl"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e64-86be-75e3-89bd-487f54e99489.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e64-8710-7ca3-bf28-d49d0f0a4172.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e66-9dc6-7bd1-a07a-b89a73db3f9f.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e66-9dce-7df0-830e-6c99a0482c99.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/tmp/arg0-linux/codex-arg0nPgWpR/.lock"
+   }
+  ],
+  "procs": [
+   {
+    "pid": 1678690,
+    "comm": "codex",
+    "argv": [
+     "codex",
+     "-m",
+     "gpt-6-luna",
+     "-c",
+     "model_reasoning_effort=low",
+     "-c",
+     "features.hooks=false"
+    ],
+    "start_ticks": 4430000
+   }
+  ],
+  "locks": [
+   {
+    "pid": 1678690,
+    "kind": "FLOCK",
+    "mode": "WRITE",
+    "path": ".codex/tmp/arg0-linux/codex-arg0nPgWpR/.lock"
+   },
+   {
+    "pid": 1678690,
+    "kind": "FLOCK",
+    "mode": "WRITE",
+    "path": ".codex/thread-writer-locks/01a23e66-9dc6-7bd1-a07a-b89a73db3f9f.lock"
+   },
+   {
+    "pid": 1678690,
+    "kind": "FLOCK",
+    "mode": "WRITE",
+    "path": ".codex/thread-writer-locks/01a23e66-9dce-7df0-830e-6c99a0482c99.lock"
+   }
+  ],
+  "runs": [
+   {
+    "pid": 1678690,
+    "hint": "01a23e64-86be-75e3-89bd-487f54e99489",
+    "expect": {
+     "identify": true,
+     "locate": {
+      "status": "ok",
+      "proof": "exact",
+      "ref": "01a23e66-9dc6-7bd1-a07a-b89a73db3f9f",
+      "cwd": "/var/tmp/claudekk-todo-probes/codex-codexbwai"
+     },
+     "read": {
+      "todo_status": "none",
+      "invocations": [],
+      "boundary_seen": false
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "after-new-inside-lock-window",
+  "kind": "after_clear",
+  "note": "ruling: inside ~1 min after /new both threads (rows + rollouts) are locked -> ambiguous, never a guess",
+  "files": [
+   {
+    "src": "derived/state_5.sqlite",
+    "dst": ".codex/state_5.sqlite"
+   },
+   {
+    "src": "rollout-thread1-todo-and-skill.jsonl",
+    "dst": ".codex/sessions/2026/12/04/rollout-2026-12-04T01-11-45-01a23e64-86be-75e3-89bd-487f54e99489.jsonl"
+   },
+   {
+    "src": "rollout-thread2-after-new.jsonl",
+    "dst": ".codex/sessions/2026/12/04/rollout-2026-12-04T01-14-02-01a23e66-9dc6-7bd1-a07a-b89a73db3f9f.jsonl"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e64-86be-75e3-89bd-487f54e99489.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e64-8710-7ca3-bf28-d49d0f0a4172.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e66-9dc6-7bd1-a07a-b89a73db3f9f.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e66-9dce-7df0-830e-6c99a0482c99.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/tmp/arg0-linux/codex-arg0nPgWpR/.lock"
+   }
+  ],
+  "procs": [
+   {
+    "pid": 1678690,
+    "comm": "codex",
+    "argv": [
+     "codex",
+     "-m",
+     "gpt-6-luna",
+     "-c",
+     "model_reasoning_effort=low",
+     "-c",
+     "features.hooks=false"
+    ],
+    "start_ticks": 4430000
+   }
+  ],
+  "locks": [
+   {
+    "pid": 1678690,
+    "kind": "FLOCK",
+    "mode": "WRITE",
+    "path": ".codex/tmp/arg0-linux/codex-arg0nPgWpR/.lock"
+   },
+   {
+    "pid": 1678690,
+    "kind": "FLOCK",
+    "mode": "WRITE",
+    "path": ".codex/thread-writer-locks/01a23e64-86be-75e3-89bd-487f54e99489.lock"
+   },
+   {
+    "pid": 1678690,
+    "kind": "FLOCK",
+    "mode": "WRITE",
+    "path": ".codex/thread-writer-locks/01a23e64-8710-7ca3-bf28-d49d0f0a4172.lock"
+   },
+   {
+    "pid": 1678690,
+    "kind": "FLOCK",
+    "mode": "WRITE",
+    "path": ".codex/thread-writer-locks/01a23e66-9dc6-7bd1-a07a-b89a73db3f9f.lock"
+   },
+   {
+    "pid": 1678690,
+    "kind": "FLOCK",
+    "mode": "WRITE",
+    "path": ".codex/thread-writer-locks/01a23e66-9dce-7df0-830e-6c99a0482c99.lock"
+   }
+  ],
+  "runs": [
+   {
+    "pid": 1678690,
+    "expect": {
+     "locate": {
+      "status": "ambiguous",
+      "proof": null,
+      "ref": null
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "two-typed-plans",
+  "kind": "two_plans",
+  "note": "derived: a second typed $glitch-execute turn; oldest first",
+  "files": [
+   {
+    "src": "derived/state_5.sqlite",
+    "dst": ".codex/state_5.sqlite"
+   },
+   {
+    "src": "derived/rollout-two-plans.jsonl",
+    "dst": ".codex/sessions/2026/12/04/rollout-2026-12-04T01-11-45-01a23e64-86be-75e3-89bd-487f54e99489.jsonl"
+   },
+   {
+    "src": "rollout-thread2-after-new.jsonl",
+    "dst": ".codex/sessions/2026/12/04/rollout-2026-12-04T01-14-02-01a23e66-9dc6-7bd1-a07a-b89a73db3f9f.jsonl"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e64-86be-75e3-89bd-487f54e99489.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e64-8710-7ca3-bf28-d49d0f0a4172.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e66-9dc6-7bd1-a07a-b89a73db3f9f.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e66-9dce-7df0-830e-6c99a0482c99.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/tmp/arg0-linux/codex-arg0nPgWpR/.lock"
+   }
+  ],
+  "procs": [
+   {
+    "pid": 1678690,
+    "comm": "codex",
+    "argv": [
+     "codex",
+     "-m",
+     "gpt-6-luna",
+     "-c",
+     "model_reasoning_effort=low",
+     "-c",
+     "features.hooks=false"
+    ],
+    "start_ticks": 4430000
+   }
+  ],
+  "locks": [
+   {
+    "pid": 1678690,
+    "kind": "FLOCK",
+    "mode": "WRITE",
+    "path": ".codex/thread-writer-locks/01a23e64-86be-75e3-89bd-487f54e99489.lock"
+   }
+  ],
+  "runs": [
+   {
+    "pid": 1678690,
+    "expect": {
+     "identify": true,
+     "locate": {
+      "status": "ok",
+      "proof": "exact",
+      "ref": "01a23e64-86be-75e3-89bd-487f54e99489",
+      "cwd": "/var/tmp/claudekk-todo-probes/codex-codexbwai"
+     },
+     "read": {
+      "todo_status": "none",
+      "invocations": [
+       "/var/tmp/claudekk-todo-probes/codex-codexbwai/plan-probe.md",
+       "/var/tmp/claudekk-todo-probes/codex-codexbwai/plan-probe-two.md"
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "lock-files-left-by-dead-pid",
+  "kind": "stale_pid_dead",
+  "note": "lock files and rows remain after the in-process codex died; a new codex holds no lock -> unknown, never the newest rollout",
+  "files": [
+   {
+    "src": "derived/state_5.sqlite",
+    "dst": ".codex/state_5.sqlite"
+   },
+   {
+    "src": "rollout-thread1-todo-and-skill.jsonl",
+    "dst": ".codex/sessions/2026/12/04/rollout-2026-12-04T01-11-45-01a23e64-86be-75e3-89bd-487f54e99489.jsonl"
+   },
+   {
+    "src": "rollout-thread2-after-new.jsonl",
+    "dst": ".codex/sessions/2026/12/04/rollout-2026-12-04T01-14-02-01a23e66-9dc6-7bd1-a07a-b89a73db3f9f.jsonl"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e64-86be-75e3-89bd-487f54e99489.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e64-8710-7ca3-bf28-d49d0f0a4172.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e66-9dc6-7bd1-a07a-b89a73db3f9f.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e66-9dce-7df0-830e-6c99a0482c99.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/tmp/arg0-linux/codex-arg0nPgWpR/.lock"
+   }
+  ],
+  "procs": [
+   {
+    "pid": 1679999,
+    "comm": "codex",
+    "argv": [
+     "codex",
+     "-m",
+     "gpt-6-luna",
+     "-c",
+     "model_reasoning_effort=low",
+     "-c",
+     "features.hooks=false"
+    ],
+    "start_ticks": 4440000
+   }
+  ],
+  "locks": [],
+  "runs": [
+   {
+    "pid": 1679999,
+    "expect": {
+     "locate": {
+      "status": "session_unknown",
+      "proof": null,
+      "ref": null
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "tui-thin-client-resume",
+  "kind": "stale_pid_dead",
+  "note": "ruling: daemon-backed TUI (codex resume <id>) holds no flock; the app-server daemon (not in the pane) holds the locks of its dead clients; argv resume id is not proof",
+  "files": [
+   {
+    "src": "derived/state_5.sqlite",
+    "dst": ".codex/state_5.sqlite"
+   },
+   {
+    "src": "rollout-thread1-todo-and-skill.jsonl",
+    "dst": ".codex/sessions/2026/12/04/rollout-2026-12-04T01-11-45-01a23e64-86be-75e3-89bd-487f54e99489.jsonl"
+   },
+   {
+    "src": "rollout-thread2-after-new.jsonl",
+    "dst": ".codex/sessions/2026/12/04/rollout-2026-12-04T01-14-02-01a23e66-9dc6-7bd1-a07a-b89a73db3f9f.jsonl"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e64-86be-75e3-89bd-487f54e99489.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e64-8710-7ca3-bf28-d49d0f0a4172.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e66-9dc6-7bd1-a07a-b89a73db3f9f.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e66-9dce-7df0-830e-6c99a0482c99.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/tmp/arg0-linux/codex-arg0nPgWpR/.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e68-23e1-7c12-859b-40b40a20f7ef.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e68-61a6-7112-a1b7-59734dda67e9.lock"
+   }
+  ],
+  "procs": [
+   {
+    "pid": 1736054,
+    "comm": "codex",
+    "argv": [
+     "codex",
+     "resume",
+     "01a23e66-9dc6-7bd1-a07a-b89a73db3f9f"
+    ],
+    "start_ticks": 4446000
+   },
+   {
+    "pid": 19724,
+    "ppid": 2311,
+    "comm": "codex",
+    "argv": [
+     "/home/codexbwai/.codex/packages/app-server-daemon/releases/0.173.0-x86_64-unknown-linux-musl/codex",
+     "app-server"
+    ],
+    "start_ticks": 30000
+   }
+  ],
+  "locks": [
+   {
+    "pid": 19724,
+    "kind": "FLOCK",
+    "mode": "WRITE",
+    "path": ".codex/thread-writer-locks/01a23e66-9dc6-7bd1-a07a-b89a73db3f9f.lock"
+   },
+   {
+    "pid": 19724,
+    "kind": "FLOCK",
+    "mode": "WRITE",
+    "path": ".codex/thread-writer-locks/01a23e68-23e1-7c12-859b-40b40a20f7ef.lock"
+   },
+   {
+    "pid": 19724,
+    "kind": "FLOCK",
+    "mode": "WRITE",
+    "path": ".codex/thread-writer-locks/01a23e68-61a6-7112-a1b7-59734dda67e9.lock"
+   },
+   {
+    "pid": 19724,
+    "kind": "FLOCK",
+    "mode": "WRITE",
+    "path": ".codex/thread-writer-locks/01a23e64-86be-75e3-89bd-487f54e99489.lock"
+   }
+  ],
+  "runs": [
+   {
+    "pid": 1736054,
+    "hint": "01a23e66-9dc6-7bd1-a07a-b89a73db3f9f",
+    "expect": {
+     "identify": true,
+     "locate": {
+      "status": "session_unknown",
+      "proof": null,
+      "ref": null
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "pid-reused-holds-nothing",
+  "kind": "stale_pid_reused",
+  "note": "same pid, new start ticks, no locks of its own; the hint of the old thread is not used",
+  "files": [
+   {
+    "src": "derived/state_5.sqlite",
+    "dst": ".codex/state_5.sqlite"
+   },
+   {
+    "src": "rollout-thread1-todo-and-skill.jsonl",
+    "dst": ".codex/sessions/2026/12/04/rollout-2026-12-04T01-11-45-01a23e64-86be-75e3-89bd-487f54e99489.jsonl"
+   },
+   {
+    "src": "rollout-thread2-after-new.jsonl",
+    "dst": ".codex/sessions/2026/12/04/rollout-2026-12-04T01-14-02-01a23e66-9dc6-7bd1-a07a-b89a73db3f9f.jsonl"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e64-86be-75e3-89bd-487f54e99489.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e64-8710-7ca3-bf28-d49d0f0a4172.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e66-9dc6-7bd1-a07a-b89a73db3f9f.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e66-9dce-7df0-830e-6c99a0482c99.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/tmp/arg0-linux/codex-arg0nPgWpR/.lock"
+   }
+  ],
+  "procs": [
+   {
+    "pid": 1678690,
+    "comm": "codex",
+    "argv": [
+     "codex",
+     "-m",
+     "gpt-6-luna",
+     "-c",
+     "model_reasoning_effort=low",
+     "-c",
+     "features.hooks=false"
+    ],
+    "start_ticks": 4430500
+   }
+  ],
+  "locks": [],
+  "runs": [
+   {
+    "pid": 1678690,
+    "hint": "01a23e64-86be-75e3-89bd-487f54e99489",
+    "expect": {
+     "locate": {
+      "status": "session_unknown",
+      "proof": null
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "two-panes-one-folder",
+  "kind": "two_panes_same_cwd",
+  "note": "two in-process codex panes in the same cwd each hold their own thread lock; a thin-client pane beside them stays unknown",
+  "files": [
+   {
+    "src": "derived/state_5.sqlite",
+    "dst": ".codex/state_5.sqlite"
+   },
+   {
+    "src": "rollout-thread1-todo-and-skill.jsonl",
+    "dst": ".codex/sessions/2026/12/04/rollout-2026-12-04T01-11-45-01a23e64-86be-75e3-89bd-487f54e99489.jsonl"
+   },
+   {
+    "src": "rollout-thread2-after-new.jsonl",
+    "dst": ".codex/sessions/2026/12/04/rollout-2026-12-04T01-14-02-01a23e66-9dc6-7bd1-a07a-b89a73db3f9f.jsonl"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e64-86be-75e3-89bd-487f54e99489.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e64-8710-7ca3-bf28-d49d0f0a4172.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e66-9dc6-7bd1-a07a-b89a73db3f9f.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e66-9dce-7df0-830e-6c99a0482c99.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/tmp/arg0-linux/codex-arg0nPgWpR/.lock"
+   }
+  ],
+  "procs": [
+   {
+    "pid": 1678690,
+    "comm": "codex",
+    "argv": [
+     "codex",
+     "-m",
+     "gpt-6-luna",
+     "-c",
+     "model_reasoning_effort=low",
+     "-c",
+     "features.hooks=false"
+    ],
+    "start_ticks": 4430000
+   },
+   {
+    "pid": 1678800,
+    "comm": "codex",
+    "argv": [
+     "codex",
+     "-m",
+     "gpt-6-luna",
+     "-c",
+     "model_reasoning_effort=low",
+     "-c",
+     "features.hooks=false"
+    ],
+    "start_ticks": 4431000
+   },
+   {
+    "pid": 1739830,
+    "comm": "codex",
+    "argv": [
+     "codex"
+    ],
+    "start_ticks": 4447000
+   }
+  ],
+  "locks": [
+   {
+    "pid": 1678690,
+    "kind": "FLOCK",
+    "mode": "WRITE",
+    "path": ".codex/thread-writer-locks/01a23e64-86be-75e3-89bd-487f54e99489.lock"
+   },
+   {
+    "pid": 1678800,
+    "kind": "FLOCK",
+    "mode": "WRITE",
+    "path": ".codex/thread-writer-locks/01a23e66-9dc6-7bd1-a07a-b89a73db3f9f.lock"
+   },
+   {
+    "pid": 1678800,
+    "kind": "FLOCK",
+    "mode": "WRITE",
+    "path": ".codex/thread-writer-locks/01a23e66-9dce-7df0-830e-6c99a0482c99.lock"
+   }
+  ],
+  "runs": [
+   {
+    "pid": 1678690,
+    "expect": {
+     "identify": true,
+     "locate": {
+      "status": "ok",
+      "proof": "exact",
+      "ref": "01a23e64-86be-75e3-89bd-487f54e99489",
+      "cwd": "/var/tmp/claudekk-todo-probes/codex-codexbwai"
+     }
+    }
+   },
+   {
+    "pid": 1678800,
+    "expect": {
+     "identify": true,
+     "locate": {
+      "status": "ok",
+      "proof": "exact",
+      "ref": "01a23e66-9dc6-7bd1-a07a-b89a73db3f9f",
+      "cwd": "/var/tmp/claudekk-todo-probes/codex-codexbwai"
+     }
+    }
+   },
+   {
+    "pid": 1739830,
+    "expect": {
+     "locate": {
+      "status": "session_unknown",
+      "proof": null
+     }
+    }
+   }
+  ]
+ }
+]

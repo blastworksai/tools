@@ -1,0 +1,697 @@
+[
+ {
+  "name": "turn-lease-exact",
+  "kind": "positive",
+  "note": "lock held during a turn: pid matches and startedAt >= birth (derived lock: startedAt moved to 2100 so the check holds after any later boot); todos from the latest tools.update_store; the user-slash skill activation is trusted",
+  "files": [
+   {
+    "src": "sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/agents/main/wire.jsonl",
+    "dst": ".kimi-code/sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/agents/main/wire.jsonl"
+   },
+   {
+    "src": "sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/state.json",
+    "dst": ".kimi-code/sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/state.json"
+   },
+   {
+    "src": "derived/locks/session_8be169a9-bf0f-4f10-8adc-055f39d15718.lock",
+    "dst": ".kimi-code/locks/sessions/session_8be169a9-bf0f-4f10-8adc-055f39d15718.lock"
+   },
+   {
+    "src": "locks/sessions/session_98e0187a-aabb-4c27-a60f-65cf6ae882da.lock",
+    "dst": ".kimi-code/locks/sessions/session_98e0187a-aabb-4c27-a60f-65cf6ae882da.lock"
+   },
+   {
+    "src": "derived/wire-cold-start.jsonl",
+    "dst": ".kimi-code/sessions/wd_kimi-probeuser_7f1c36e627ae/session_98e0187a-aabb-4c27-a60f-65cf6ae882da/agents/main/wire.jsonl"
+   }
+  ],
+  "procs": [
+   {
+    "pid": 1633055,
+    "comm": "kimi-code",
+    "argv": [
+     "kimi-code"
+    ],
+    "start_ticks": 4394494
+   }
+  ],
+  "runs": [
+   {
+    "pid": 1633055,
+    "expect": {
+     "identify": true,
+     "locate": {
+      "status": "ok",
+      "proof": "exact",
+      "ref": "session_8be169a9-bf0f-4f10-8adc-055f39d15718",
+      "cwd": "/var/tmp/claudekk-todo-probes/kimi-probeuser"
+     },
+     "read": {
+      "todo_status": "ok",
+      "todos": [
+       {
+        "text": "probe alpha",
+        "state": "done"
+       },
+       {
+        "text": "probe beta",
+        "state": "pending"
+       },
+       {
+        "text": "probe gamma",
+        "state": "pending"
+       }
+      ],
+      "invocations": [
+       "/var/tmp/claudekk-todo-probes/kimi-probeuser/plan-probe.md"
+      ],
+      "boundary_seen": false
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "idle-hint-last-seen",
+  "kind": "positive",
+  "note": "ruling: idle (lease released), the hint of the session this pid+birth last proved -> last_seen",
+  "files": [
+   {
+    "src": "sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/agents/main/wire.jsonl",
+    "dst": ".kimi-code/sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/agents/main/wire.jsonl"
+   },
+   {
+    "src": "sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/state.json",
+    "dst": ".kimi-code/sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/state.json"
+   },
+   {
+    "src": "locks/sessions/session_98e0187a-aabb-4c27-a60f-65cf6ae882da.lock",
+    "dst": ".kimi-code/locks/sessions/session_98e0187a-aabb-4c27-a60f-65cf6ae882da.lock"
+   },
+   {
+    "src": "derived/wire-cold-start.jsonl",
+    "dst": ".kimi-code/sessions/wd_kimi-probeuser_7f1c36e627ae/session_98e0187a-aabb-4c27-a60f-65cf6ae882da/agents/main/wire.jsonl"
+   }
+  ],
+  "procs": [
+   {
+    "pid": 1633055,
+    "comm": "kimi-code",
+    "argv": [
+     "kimi-code"
+    ],
+    "start_ticks": 4394494
+   }
+  ],
+  "runs": [
+   {
+    "pid": 1633055,
+    "hint": "session_8be169a9-bf0f-4f10-8adc-055f39d15718",
+    "expect": {
+     "identify": true,
+     "locate": {
+      "status": "ok",
+      "proof": "last_seen",
+      "ref": "session_8be169a9-bf0f-4f10-8adc-055f39d15718",
+      "cwd": "/var/tmp/claudekk-todo-probes/kimi-probeuser"
+     },
+     "read": {
+      "todo_status": "ok",
+      "todos": [
+       {
+        "text": "probe alpha",
+        "state": "done"
+       },
+       {
+        "text": "probe beta",
+        "state": "pending"
+       },
+       {
+        "text": "probe gamma",
+        "state": "pending"
+       }
+      ],
+      "invocations": [
+       "/var/tmp/claudekk-todo-probes/kimi-probeuser/plan-probe.md"
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "todolist-call-fallback",
+  "kind": "positive",
+  "note": "derived: no tools.update_store in range -> the latest TodoList tool.call that passes todos",
+  "files": [
+   {
+    "src": "derived/wire-todolist-only.jsonl",
+    "dst": ".kimi-code/sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/agents/main/wire.jsonl"
+   },
+   {
+    "src": "sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/state.json",
+    "dst": ".kimi-code/sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/state.json"
+   },
+   {
+    "src": "derived/locks/session_8be169a9-bf0f-4f10-8adc-055f39d15718.lock",
+    "dst": ".kimi-code/locks/sessions/session_8be169a9-bf0f-4f10-8adc-055f39d15718.lock"
+   }
+  ],
+  "procs": [
+   {
+    "pid": 1633055,
+    "comm": "kimi-code",
+    "argv": [
+     "kimi-code"
+    ],
+    "start_ticks": 4394494
+   }
+  ],
+  "runs": [
+   {
+    "pid": 1633055,
+    "expect": {
+     "identify": true,
+     "locate": {
+      "status": "ok",
+      "proof": "exact",
+      "ref": "session_8be169a9-bf0f-4f10-8adc-055f39d15718",
+      "cwd": "/var/tmp/claudekk-todo-probes/kimi-probeuser"
+     },
+     "read": {
+      "todo_status": "ok",
+      "todos": [
+       {
+        "text": "probe alpha",
+        "state": "done"
+       },
+       {
+        "text": "probe beta",
+        "state": "pending"
+       },
+       {
+        "text": "probe gamma",
+        "state": "pending"
+       }
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "update-store-title-renamed",
+  "kind": "drift",
+  "note": "derived: tools.update_store items carry text instead of title",
+  "files": [
+   {
+    "src": "derived/wire-store-drift.jsonl",
+    "dst": ".kimi-code/sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/agents/main/wire.jsonl"
+   },
+   {
+    "src": "sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/state.json",
+    "dst": ".kimi-code/sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/state.json"
+   },
+   {
+    "src": "derived/locks/session_8be169a9-bf0f-4f10-8adc-055f39d15718.lock",
+    "dst": ".kimi-code/locks/sessions/session_8be169a9-bf0f-4f10-8adc-055f39d15718.lock"
+   }
+  ],
+  "procs": [
+   {
+    "pid": 1633055,
+    "comm": "kimi-code",
+    "argv": [
+     "kimi-code"
+    ],
+    "start_ticks": 4394494
+   }
+  ],
+  "runs": [
+   {
+    "pid": 1633055,
+    "expect": {
+     "identify": true,
+     "locate": {
+      "status": "ok",
+      "proof": "exact",
+      "ref": "session_8be169a9-bf0f-4f10-8adc-055f39d15718",
+      "cwd": "/var/tmp/claudekk-todo-probes/kimi-probeuser"
+     },
+     "read": {
+      "todo_status": "format_changed",
+      "todos": []
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "todolist-unknown-status",
+  "kind": "drift",
+  "note": "derived: fallback TodoList call with an unknown status word",
+  "files": [
+   {
+    "src": "derived/wire-todolist-bad-status.jsonl",
+    "dst": ".kimi-code/sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/agents/main/wire.jsonl"
+   },
+   {
+    "src": "sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/state.json",
+    "dst": ".kimi-code/sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/state.json"
+   },
+   {
+    "src": "derived/locks/session_8be169a9-bf0f-4f10-8adc-055f39d15718.lock",
+    "dst": ".kimi-code/locks/sessions/session_8be169a9-bf0f-4f10-8adc-055f39d15718.lock"
+   }
+  ],
+  "procs": [
+   {
+    "pid": 1633055,
+    "comm": "kimi-code",
+    "argv": [
+     "kimi-code"
+    ],
+    "start_ticks": 4394494
+   }
+  ],
+  "runs": [
+   {
+    "pid": 1633055,
+    "expect": {
+     "identify": true,
+     "locate": {
+      "status": "ok",
+      "proof": "exact",
+      "ref": "session_8be169a9-bf0f-4f10-8adc-055f39d15718",
+      "cwd": "/var/tmp/claudekk-todo-probes/kimi-probeuser"
+     },
+     "read": {
+      "todo_status": "format_changed",
+      "todos": []
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "cold-start-first-turn",
+  "kind": "cold_start",
+  "note": "derived: the first prompt only, lease held: no list yet",
+  "files": [
+   {
+    "src": "derived/wire-cold-start.jsonl",
+    "dst": ".kimi-code/sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/agents/main/wire.jsonl"
+   },
+   {
+    "src": "sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/state.json",
+    "dst": ".kimi-code/sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/state.json"
+   },
+   {
+    "src": "derived/locks/session_8be169a9-bf0f-4f10-8adc-055f39d15718.lock",
+    "dst": ".kimi-code/locks/sessions/session_8be169a9-bf0f-4f10-8adc-055f39d15718.lock"
+   }
+  ],
+  "procs": [
+   {
+    "pid": 1633055,
+    "comm": "kimi-code",
+    "argv": [
+     "kimi-code"
+    ],
+    "start_ticks": 4394494
+   }
+  ],
+  "runs": [
+   {
+    "pid": 1633055,
+    "expect": {
+     "identify": true,
+     "locate": {
+      "status": "ok",
+      "proof": "exact",
+      "ref": "session_8be169a9-bf0f-4f10-8adc-055f39d15718",
+      "cwd": "/var/tmp/claudekk-todo-probes/kimi-probeuser"
+     },
+     "read": {
+      "todo_status": "none",
+      "todos": [],
+      "invocations": [],
+      "boundary_seen": false
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "idle-no-lock-no-hint",
+  "kind": "cold_start",
+  "note": "ruling: watcher attaches to an idle Kimi: no lock and no hint -> session_unknown, never the newest session; a hint whose files are gone is refused too",
+  "files": [
+   {
+    "src": "sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/agents/main/wire.jsonl",
+    "dst": ".kimi-code/sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/agents/main/wire.jsonl"
+   },
+   {
+    "src": "sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/state.json",
+    "dst": ".kimi-code/sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/state.json"
+   },
+   {
+    "src": "sessions/wd_kimi-probeuser_7f1c36e627ae/session_32b06c5d-354a-400d-a540-32638729373f/agents/main/wire.jsonl",
+    "dst": ".kimi-code/sessions/wd_kimi-probeuser_7f1c36e627ae/session_32b06c5d-354a-400d-a540-32638729373f/agents/main/wire.jsonl"
+   },
+   {
+    "src": "locks/sessions/session_98e0187a-aabb-4c27-a60f-65cf6ae882da.lock",
+    "dst": ".kimi-code/locks/sessions/session_98e0187a-aabb-4c27-a60f-65cf6ae882da.lock"
+   },
+   {
+    "src": "derived/wire-cold-start.jsonl",
+    "dst": ".kimi-code/sessions/wd_kimi-probeuser_7f1c36e627ae/session_98e0187a-aabb-4c27-a60f-65cf6ae882da/agents/main/wire.jsonl"
+   }
+  ],
+  "procs": [
+   {
+    "pid": 1633055,
+    "comm": "kimi-code",
+    "argv": [
+     "kimi-code"
+    ],
+    "start_ticks": 4394494
+   },
+   {
+    "pid": 1633100,
+    "comm": "kimi-code",
+    "argv": [
+     "kimi-code"
+    ],
+    "start_ticks": 4394600
+   }
+  ],
+  "runs": [
+   {
+    "pid": 1633055,
+    "expect": {
+     "locate": {
+      "status": "session_unknown",
+      "proof": null,
+      "ref": null
+     }
+    }
+   },
+   {
+    "pid": 1633100,
+    "hint": "session_0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f",
+    "expect": {
+     "locate": {
+      "status": "session_unknown",
+      "proof": null,
+      "ref": null
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "after-clear-new-session-lease",
+  "kind": "after_clear",
+  "note": "/clear made a new session folder; its first turn holds the new lease; exact evidence beats the old hint; nothing carried over",
+  "files": [
+   {
+    "src": "sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/agents/main/wire.jsonl",
+    "dst": ".kimi-code/sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/agents/main/wire.jsonl"
+   },
+   {
+    "src": "sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/state.json",
+    "dst": ".kimi-code/sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/state.json"
+   },
+   {
+    "src": "sessions/wd_kimi-probeuser_7f1c36e627ae/session_32b06c5d-354a-400d-a540-32638729373f/agents/main/wire.jsonl",
+    "dst": ".kimi-code/sessions/wd_kimi-probeuser_7f1c36e627ae/session_32b06c5d-354a-400d-a540-32638729373f/agents/main/wire.jsonl"
+   },
+   {
+    "src": "derived/locks/session_32b06c5d-354a-400d-a540-32638729373f.lock",
+    "dst": ".kimi-code/locks/sessions/session_32b06c5d-354a-400d-a540-32638729373f.lock"
+   }
+  ],
+  "procs": [
+   {
+    "pid": 1633055,
+    "comm": "kimi-code",
+    "argv": [
+     "kimi-code"
+    ],
+    "start_ticks": 4394494
+   }
+  ],
+  "runs": [
+   {
+    "pid": 1633055,
+    "hint": "session_8be169a9-bf0f-4f10-8adc-055f39d15718",
+    "expect": {
+     "identify": true,
+     "locate": {
+      "status": "ok",
+      "proof": "exact",
+      "ref": "session_32b06c5d-354a-400d-a540-32638729373f",
+      "cwd": null
+     },
+     "read": {
+      "todo_status": "none",
+      "todos": [],
+      "invocations": [],
+      "boundary_seen": false
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "two-skill-plans",
+  "kind": "two_plans",
+  "note": "derived: a second /glitch-execute skill activation; oldest first",
+  "files": [
+   {
+    "src": "derived/wire-two-plans.jsonl",
+    "dst": ".kimi-code/sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/agents/main/wire.jsonl"
+   },
+   {
+    "src": "sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/state.json",
+    "dst": ".kimi-code/sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/state.json"
+   },
+   {
+    "src": "derived/locks/session_8be169a9-bf0f-4f10-8adc-055f39d15718.lock",
+    "dst": ".kimi-code/locks/sessions/session_8be169a9-bf0f-4f10-8adc-055f39d15718.lock"
+   }
+  ],
+  "procs": [
+   {
+    "pid": 1633055,
+    "comm": "kimi-code",
+    "argv": [
+     "kimi-code"
+    ],
+    "start_ticks": 4394494
+   }
+  ],
+  "runs": [
+   {
+    "pid": 1633055,
+    "expect": {
+     "identify": true,
+     "locate": {
+      "status": "ok",
+      "proof": "exact",
+      "ref": "session_8be169a9-bf0f-4f10-8adc-055f39d15718",
+      "cwd": "/var/tmp/claudekk-todo-probes/kimi-probeuser"
+     },
+     "read": {
+      "todo_status": "ok",
+      "invocations": [
+       "/var/tmp/claudekk-todo-probes/kimi-probeuser/plan-probe.md",
+       "/var/tmp/claudekk-todo-probes/kimi-probeuser/plan-probe-two.md"
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "dead-pid-lock-left-behind",
+  "kind": "stale_pid_dead",
+  "note": "ruling: the stale lock of dead pid 3374379 (with a session folder) never names another process",
+  "files": [
+   {
+    "src": "sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/agents/main/wire.jsonl",
+    "dst": ".kimi-code/sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/agents/main/wire.jsonl"
+   },
+   {
+    "src": "sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/state.json",
+    "dst": ".kimi-code/sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/state.json"
+   },
+   {
+    "src": "locks/sessions/session_98e0187a-aabb-4c27-a60f-65cf6ae882da.lock",
+    "dst": ".kimi-code/locks/sessions/session_98e0187a-aabb-4c27-a60f-65cf6ae882da.lock"
+   },
+   {
+    "src": "derived/wire-cold-start.jsonl",
+    "dst": ".kimi-code/sessions/wd_kimi-probeuser_7f1c36e627ae/session_98e0187a-aabb-4c27-a60f-65cf6ae882da/agents/main/wire.jsonl"
+   }
+  ],
+  "procs": [
+   {
+    "pid": 1633055,
+    "comm": "kimi-code",
+    "argv": [
+     "kimi-code"
+    ],
+    "start_ticks": 4394494
+   }
+  ],
+  "runs": [
+   {
+    "pid": 1633055,
+    "expect": {
+     "locate": {
+      "status": "session_unknown",
+      "proof": null,
+      "ref": null
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "pid-reused-old-lease",
+  "kind": "stale_pid_reused",
+  "note": "a new Kimi on the dead pid 3374379: the lock startedAt is before this process birth -> rejected",
+  "files": [
+   {
+    "src": "sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/agents/main/wire.jsonl",
+    "dst": ".kimi-code/sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/agents/main/wire.jsonl"
+   },
+   {
+    "src": "sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/state.json",
+    "dst": ".kimi-code/sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/state.json"
+   },
+   {
+    "src": "locks/sessions/session_98e0187a-aabb-4c27-a60f-65cf6ae882da.lock",
+    "dst": ".kimi-code/locks/sessions/session_98e0187a-aabb-4c27-a60f-65cf6ae882da.lock"
+   },
+   {
+    "src": "derived/wire-cold-start.jsonl",
+    "dst": ".kimi-code/sessions/wd_kimi-probeuser_7f1c36e627ae/session_98e0187a-aabb-4c27-a60f-65cf6ae882da/agents/main/wire.jsonl"
+   }
+  ],
+  "procs": [
+   {
+    "pid": 3374379,
+    "comm": "kimi-code",
+    "argv": [
+     "kimi-code"
+    ],
+    "start_ticks": 4394494
+   }
+  ],
+  "runs": [
+   {
+    "pid": 3374379,
+    "expect": {
+     "locate": {
+      "status": "session_unknown",
+      "proof": null,
+      "ref": null
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "two-panes-one-folder",
+  "kind": "two_panes_same_cwd",
+  "note": "two Kimi panes in the same cwd each hold their own lease; a third idle pane whose hint names a session another pid holds is refused",
+  "files": [
+   {
+    "src": "sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/agents/main/wire.jsonl",
+    "dst": ".kimi-code/sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/agents/main/wire.jsonl"
+   },
+   {
+    "src": "sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/state.json",
+    "dst": ".kimi-code/sessions/wd_kimi-probeuser_7f1c36e627ae/session_8be169a9-bf0f-4f10-8adc-055f39d15718/state.json"
+   },
+   {
+    "src": "sessions/wd_kimi-probeuser_7f1c36e627ae/session_32b06c5d-354a-400d-a540-32638729373f/agents/main/wire.jsonl",
+    "dst": ".kimi-code/sessions/wd_kimi-probeuser_7f1c36e627ae/session_32b06c5d-354a-400d-a540-32638729373f/agents/main/wire.jsonl"
+   },
+   {
+    "src": "derived/locks/session_8be169a9-bf0f-4f10-8adc-055f39d15718.lock",
+    "dst": ".kimi-code/locks/sessions/session_8be169a9-bf0f-4f10-8adc-055f39d15718.lock"
+   },
+   {
+    "src": "derived/locks/pane-b-session_32b06c5d-354a-400d-a540-32638729373f.lock",
+    "dst": ".kimi-code/locks/sessions/session_32b06c5d-354a-400d-a540-32638729373f.lock"
+   }
+  ],
+  "procs": [
+   {
+    "pid": 1633055,
+    "comm": "kimi-code",
+    "argv": [
+     "kimi-code"
+    ],
+    "start_ticks": 4394494
+   },
+   {
+    "pid": 1650001,
+    "comm": "kimi-code",
+    "argv": [
+     "kimi-code"
+    ],
+    "start_ticks": 4400000
+   },
+   {
+    "pid": 1650100,
+    "comm": "kimi-code",
+    "argv": [
+     "kimi-code"
+    ],
+    "start_ticks": 4400100
+   }
+  ],
+  "runs": [
+   {
+    "pid": 1633055,
+    "expect": {
+     "identify": true,
+     "locate": {
+      "status": "ok",
+      "proof": "exact",
+      "ref": "session_8be169a9-bf0f-4f10-8adc-055f39d15718",
+      "cwd": "/var/tmp/claudekk-todo-probes/kimi-probeuser"
+     }
+    }
+   },
+   {
+    "pid": 1650001,
+    "expect": {
+     "identify": true,
+     "locate": {
+      "status": "ok",
+      "proof": "exact",
+      "ref": "session_32b06c5d-354a-400d-a540-32638729373f",
+      "cwd": null
+     }
+    }
+   },
+   {
+    "pid": 1650100,
+    "hint": "session_32b06c5d-354a-400d-a540-32638729373f",
+    "expect": {
+     "locate": {
+      "status": "session_unknown",
+      "proof": null,
+      "ref": null
+     }
+    }
+   }
+  ]
+ }
+]

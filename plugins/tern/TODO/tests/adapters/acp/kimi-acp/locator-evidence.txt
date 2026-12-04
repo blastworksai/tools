@@ -1,0 +1,10 @@
+# client(python, claudekk) -> sudo -iu einh -> kimi acp (node, process title 'kimi-code'), kimi 2.7.3 (einh's ~/.local/bin/kimi)
+1840298 1840295 root     sudo -iu einh sh -c cd /var/tmp/claudekk-todo-probes/acp-kimi-einh && exec kimi acp
+1840301 1840298 einh     kimi-code
+# exe: /usr/bin/node; cmdline: kimi-code                           
+# ACP session id: session_6c8d735f-0fc4-41f0-b400-4a4c9f03f56c; session dir ~/.kimi-code/sessions/wd_acp-kimi-einh_1ffdc1c0be7c/session_6c8d735f-0fc4-41f0-b400-4a4c9f03f56c/
+# ~/.kimi-code/locks/sessions/ has NO session_6c8d735f-*.lock (listing):
+session_72c700f3-71ed-4d6d-8cac-eb264dad611f.lock
+session_98e0187a-aabb-4c27-a60f-65cf6ae882da.lock
+# /proc/locks lines for pid 1840301: 0
+# kimi-code fds of pid 1840301 polled every 0.5 s through turn 2: only ~/.kimi-code/cache/query-store/shard-03/db.wal seen; session wire.jsonl never held open

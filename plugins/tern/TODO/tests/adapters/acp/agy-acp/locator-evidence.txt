@@ -1,0 +1,11 @@
+# client(python, claudekk) -> sudo -iu agykk -> agy acp (agy 1.5.22, exe ~/.local/bin/agy)
+1901133 1901131 root     sudo -iu agykk sh -c cd /var/tmp/claudekk-todo-probes/acp-agy-agykk && exec agy acp
+1901136 1901133 agykk    agy acp
+# ACP session id = conversation id: d0bc88c3-0d01-4ff2-b7a4-a5d050531468
+# presence/<convId>.lock for this ACP conversation: ABSENT
+# FLOCK locks held by pid 1901136: 0
+# conversation files held open by pid 1901136 (/proc/1901136/fd):
+39 -> ~/.gemini/antigravity-cli/conversations/d0bc88c3-0d01-4ff2-b7a4-a5d050531468.db-wal
+40 -> ~/.gemini/antigravity-cli/conversations/d0bc88c3-0d01-4ff2-b7a4-a5d050531468.db
+41 -> ~/.gemini/antigravity-cli/conversations/d0bc88c3-0d01-4ff2-b7a4-a5d050531468.db-shm
+# transcript: ~/.gemini/antigravity-cli/brain/d0bc88c3-0d01-4ff2-b7a4-a5d050531468/.system_generated/logs/transcript.jsonl

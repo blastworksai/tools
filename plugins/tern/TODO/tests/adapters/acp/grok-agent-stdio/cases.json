@@ -1,0 +1,237 @@
+[
+  {
+    "name": "stdio-fd-names-session",
+    "kind": "positive",
+    "adapter": "grok",
+    "note": "grok agent stdio: registry empty, the open events.jsonl names the session; the host-turn /glitch-execute (answered Unknown command) is not an invocation; list from the plan record",
+    "files": [
+      {
+        "src": "derived/active_sessions.empty.json",
+        "dst": ".grok/active_sessions.json"
+      },
+      {
+        "src": "derived/updates-with-plan.jsonl",
+        "dst": ".grok/sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Facp-grok-einh/01a23e72-44cd-7033-8d2b-3ee0b6168b55/updates.jsonl"
+      },
+      {
+        "src": "derived/events.jsonl",
+        "dst": ".grok/sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Facp-grok-einh/01a23e72-44cd-7033-8d2b-3ee0b6168b55/events.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1878183,
+        "comm": "sudo",
+        "argv": [
+          "sudo",
+          "-iu",
+          "einh",
+          "sh",
+          "-c",
+          "cd /var/tmp/claudekk-todo-probes/acp-grok-einh && exec grok agent --reasoning-effort low stdio"
+        ],
+        "start_ticks": 4469990
+      },
+      {
+        "pid": 1878193,
+        "ppid": 1878183,
+        "owner": "1000",
+        "comm": "grok",
+        "argv": [
+          "grok",
+          "agent",
+          "--reasoning-effort",
+          "low",
+          "stdio"
+        ],
+        "start_ticks": 4470000
+      }
+    ],
+    "fds": {
+      "1878193": [
+        "/dev/null",
+        "pipe:[123]",
+        "{home}/.grok/sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Facp-grok-einh/01a23e72-44cd-7033-8d2b-3ee0b6168b55/events.jsonl",
+        "{home}/.grok/logs/unified.jsonl"
+      ]
+    },
+    "runs": [
+      {
+        "pid": 1878193,
+        "expect": {
+          "identify": true,
+          "locate": {
+            "status": "ok",
+            "proof": "exact",
+            "ref": "01a23e72-44cd-7033-8d2b-3ee0b6168b55",
+            "cwd": "/var/tmp/claudekk-todo-probes/acp-grok-einh"
+          },
+          "read": {
+            "todo_status": "ok",
+            "todos": [
+              {
+                "text": "probe alpha",
+                "state": "done"
+              },
+              {
+                "text": "probe beta",
+                "state": "pending"
+              },
+              {
+                "text": "probe gamma",
+                "state": "pending"
+              }
+            ],
+            "invocations": [],
+            "boundary_seen": false
+          }
+        }
+      },
+      {
+        "pid": 1878183,
+        "expect": {
+          "identify": false,
+          "locate": {
+            "status": "session_unknown"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "stdio-todo-write-call-alone",
+    "kind": "cold_start",
+    "adapter": "grok",
+    "note": "the raw excerpt: a todo_write call with no plan record yet is never read as the list",
+    "files": [
+      {
+        "src": "derived/active_sessions.empty.json",
+        "dst": ".grok/active_sessions.json"
+      },
+      {
+        "src": "updates-excerpt-run1.jsonl",
+        "dst": ".grok/sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Facp-grok-einh/01a23e72-44cd-7033-8d2b-3ee0b6168b55/updates.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1878193,
+        "ppid": 1878183,
+        "owner": "1000",
+        "comm": "grok",
+        "argv": [
+          "grok",
+          "agent",
+          "--reasoning-effort",
+          "low",
+          "stdio"
+        ],
+        "start_ticks": 4470000
+      }
+    ],
+    "fds": {
+      "1878193": [
+        "/dev/null",
+        "pipe:[123]",
+        "{home}/.grok/sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Facp-grok-einh/01a23e72-44cd-7033-8d2b-3ee0b6168b55/events.jsonl",
+        "{home}/.grok/logs/unified.jsonl"
+      ]
+    },
+    "runs": [
+      {
+        "pid": 1878193,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "ref": "01a23e72-44cd-7033-8d2b-3ee0b6168b55"
+          },
+          "read": {
+            "todo_status": "none",
+            "todos": [],
+            "invocations": []
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "stdio-no-session-fd",
+    "kind": "stale_pid_dead",
+    "adapter": "grok",
+    "note": "a stdio bridge holding no session file: never the leftover folder",
+    "files": [
+      {
+        "src": "derived/active_sessions.empty.json",
+        "dst": ".grok/active_sessions.json"
+      },
+      {
+        "src": "derived/updates-with-plan.jsonl",
+        "dst": ".grok/sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Facp-grok-einh/01a23e72-44cd-7033-8d2b-3ee0b6168b55/updates.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1878193,
+        "ppid": 1878183,
+        "owner": "1000",
+        "comm": "grok",
+        "argv": [
+          "grok",
+          "agent",
+          "--reasoning-effort",
+          "low",
+          "stdio"
+        ],
+        "start_ticks": 4470000
+      }
+    ],
+    "fds": {
+      "1878193": [
+        "/dev/null"
+      ]
+    },
+    "runs": [
+      {
+        "pid": 1878193,
+        "expect": {
+          "locate": {
+            "status": "session_unknown",
+            "proof": null,
+            "ref": null
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "agent-without-stdio-not-recognised",
+    "kind": "positive",
+    "adapter": "grok",
+    "note": "grok agent without stdio is not an agent pane",
+    "procs": [
+      {
+        "pid": 1878193,
+        "ppid": 1878183,
+        "owner": "1000",
+        "comm": "grok",
+        "argv": [
+          "grok",
+          "agent",
+          "login"
+        ],
+        "start_ticks": 4470000
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1878193,
+        "expect": {
+          "identify": false,
+          "locate": {
+            "status": "session_unknown"
+          }
+        }
+      }
+    ]
+  }
+]

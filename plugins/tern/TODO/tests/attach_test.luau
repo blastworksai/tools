@@ -135,7 +135,7 @@ return {
         assert(#f.events==1 and f.events[1].pane==11,"confirmation never fired from Settings")
         assert(f.bound and f.bound.panel==11 and f.bound.target==10)
     end},
-    {"the view is told by event, just before the host resolves the split, whether to wait for a plan",function()
+    {"the view is told by event, just before the host resolves the split, that it is shown and with which settings",function()
         local f=fixture()
         local order={}
         local api={bind=function() table.insert(order,"bind") end,configure=function(cx,panel,target) table.insert(order,"configure:"..panel..":"..target) end,

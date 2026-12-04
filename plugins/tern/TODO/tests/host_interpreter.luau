@@ -88,74 +88,19 @@ return {
         assert(f.delivered[1].value.status == 1 and f.delivered[1].value.stdout:find("plan unavailable", 1, true))
         assert(f.delivered[1].problem == nil)
     end },
-    { "a mutating publication command is never replayed after its helper result", function()
+    { "a command is never replayed on another interpreter after its helper result", function()
         local f = fixture({ py = result(0, "TODO_PYTHON_3=3.12\n") }, result(1, '{"ok":false,"error":"process changed"}'))
-        f.run({ "-I", "todo.py", "publish", "--agent-pid", "42", "--plan", "/plan.md" })
+        f.run({ "-I", "todo.py", "source", "--plan", "/plan.md" })
         assert(#f.helpers == 1 and #f.delivered == 1)
-        assert(f.probes[#f.probes][1] == "py", "a publication result must stop interpreter fallback")
-        assert(f.helpers[1][4] == "todo.py" and f.helpers[1][5] == "publish")
+        assert(f.probes[#f.probes][1] == "py", "a helper result must stop interpreter fallback")
+        assert(f.helpers[1][4] == "todo.py" and f.helpers[1][5] == "source")
         assert(f.delivered[1].value.status == 1)
     end },
     { "helper spawn failure does not retry the command on another interpreter", function()
         local f = fixture({ python = result(0, "TODO_PYTHON_3=3.10\n") }, "spawn failure")
-        f.run({ "-I", "todo.py", "clear", "--agent-pid", "42" })
+        f.run({ "-I", "todo.py", "source", "--plan", "/plan.md" })
         assert(#f.helpers == 1 and #f.delivered == 1)
-        assert(f.probes[#f.probes][1] == "python", "a helper spawn failure must not replay clear")
+        assert(f.probes[#f.probes][1] == "python", "a helper spawn failure must not replay the command")
         assert(f.delivered[1].value == nil and f.delivered[1].problem:find("helper spawn failed", 1, true))
-    end },
-    { "initial PublicationUnavailable stays visible, recovers, and only terminal discovery errors exit", function()
-        local function discoveryState()
-            local state = { alive = true, visible = true, discover_pid = 73, polls = 0 }
-            function state.apply(status, envelope)
-                local outcome = selection.discoveryOutcome(status, true, envelope)
-                if outcome.action == "retry" then
-                    state.error = outcome.error
-                    state.polls += 1
-                elseif outcome.action == "active" then
-                    state.source = outcome.source
-                    state.discover_pid = nil
-                    state.error = nil
-                elseif outcome.action == "terminal" or outcome.action == "none" then
-                    state.alive = false
-                    state.visible = false
-                end
-                return outcome.action
-            end
-            return state
-        end
-
-        local recovering = discoveryState()
-        local action = recovering.apply(1, {
-            ok = false,
-            error = "cannot inspect native process 73: PermissionError",
-            terminal = false,
-        })
-        assert(action == "retry" and recovering.alive and recovering.visible)
-        assert(recovering.discover_pid == 73 and recovering.polls == 1 and recovering.source == nil)
-        assert(recovering.error:find("PermissionError", 1, true))
-
-        action = recovering.apply(0, {
-            ok = true,
-            state = "active",
-            source = { path = "/recovered.md", plan_id = "plan-abcdef123456", publication = { pid = 73 } },
-        })
-        assert(action == "active" and recovering.alive and recovering.visible)
-        assert(recovering.discover_pid == nil and recovering.error == nil)
-        assert(recovering.source.path == "/recovered.md" and recovering.polls == 1)
-
-        -- Real stdout from `todo.py discover --parent-pid 999999999` after the
-        -- helper's ProcessEnded fix, with an isolated absent publication root.
-        local endedHelper = fixture(
-            { python = result(0, "TODO_PYTHON_3=3.12\n") },
-            result(1, '{"ok": false, "error": "process has ended", "terminal": true}')
-        )
-        endedHelper.run({ "-I", "todo.py", "discover", "--parent-pid", "999999999" })
-        assert(#endedHelper.helpers == 1 and #endedHelper.delivered == 1)
-        local decoded, envelope = pcall(tern.json.decode, endedHelper.delivered[1].value.stdout)
-        assert(decoded and envelope.ok == false and envelope.error == "process has ended" and envelope.terminal == true)
-        local ended = discoveryState()
-        action = ended.apply(endedHelper.delivered[1].value.status, envelope)
-        assert(action == "terminal" and not ended.alive and not ended.visible)
-        assert(selection.discoveryOutcome(0, true, { ok = true, state = "none" }).action == "none")
     end },
 }

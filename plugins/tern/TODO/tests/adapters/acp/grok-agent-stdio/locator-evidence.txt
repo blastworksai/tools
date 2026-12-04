@@ -1,0 +1,9 @@
+# client(python, claudekk) -> sudo -iu einh -> grok agent stdio (grok 1.0.100)
+1878183 1878174 root     sudo -iu einh sh -c cd /var/tmp/claudekk-todo-probes/acp-grok-einh && exec grok agent --reasoning-effort low stdio
+1878193 1878183 einh     grok agent --reasoning-effort low stdio
+# exe: /opt/agents/grok/.grok/downloads/grok-1.0.100-linux-x86_64
+# ~/.grok/active_sessions.json while this ACP session was live: []
+# session files held open by pid 1878193 (/proc/1878193/fd):
+54 -> ~/.grok/sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Facp-grok-einh/01a23e72-44cd-7033-8d2b-3ee0b6168b55/events.jsonl
+# /proc/locks for pid 1878193 (READ flock is on its own executable, not a session):
+3: FLOCK  ADVISORY  READ 1878193 fc:00:12189761 0 EOF
