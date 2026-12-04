@@ -1213,6 +1213,7 @@ local function record_sections(state)
 			choice_row(prefix("placement"),"Placement",record.placement,{{value="tab",label="New tab"},{value="split",label="Split"},{value="replace_if_alone",label="Replace if alone"}},"Saved placement: tab, split, or replace_if_alone."),
 			switch_row(prefix("enabled"),"Enabled",record.enabled,"Disabled records cannot launch."),
 		}
+		table.insert(rows,action_row("remove-agent-"..record.id,if state.armed=="remove-agent:"..record.id then "Confirm remove agent" else "Remove agent",action(state,"remove-agent:"..record.id),"Two deliberate clicks; removes only this saved agent. Nothing is launched or stopped. Refused while it is running or prepared for ORCH+."))
 		if state.advanced then
 			table.insert(rows,text_row(prefix("provider_family"),"Underlying AI provider",text(record.provider_family),"For OMP and wrappers, declare the real underlying provider. This is configuration, not verified runtime identity."))
 			table.insert(rows,text_row(prefix("id"),"Stable id",record.id,"Launch-history identity.","Stable ids are immutable"))
@@ -1302,6 +1303,18 @@ local function launch_pending(state,id)
 		if pending.kind=="record" and pending.record_id==id then return true end
 	end
 	return false
+end
+-- Why one saved agent cannot be removed right now, or nil. A live launch is an unresolved attempt
+-- (or a queued launch intent) for the record; prepared/managed means mailbox.verified (the ORCH+
+-- preparation flag) or a managed attempt that still owes a result.
+local function removal_refusal(state,record)
+	if launch_pending(state,record.id) then return "This agent has a launch queued. It was not removed." end
+	for _,a in ipairs(state.snapshot.attempts) do
+		if a.record_id==record.id and a.unresolved and a.phase~="Exited" and a.phase~="Failed" then return "This agent has a live launch. Close it first; nothing was removed." end
+		if a.record_id==record.id and a.purpose=="managed" and a.unresolved then return "This agent is in use by ORCH+. Nothing was removed." end
+	end
+	if preparation_current(record) then return "This agent is prepared for ORCH+. Nothing was removed." end
+	return nil
 end
 local function roster_failed(state)
 	return state.scope_error or state.reload_error or state.queue_error or state.transport_error or state.presentation_error or observer_migration_error
@@ -1624,8 +1637,15 @@ local function request_page_context(state,entry)
 	state.page_context_request={entry=entry,nonce=string.format("page-%d-%08x-%08x",os.time(),math.random(1,2147483647),math.random(1,2147483647))}
 	state.notice="Waiting for SPAWN's own native context. Navigation has not created resources or completed setup."
 end
+-- The one list of plain fields: typed text and the saved value are shown as they are.
+-- Every field not named here keeps dots while typing and "Configured" once saved.
+local PLAIN_FIELDS={provider=true,provider_family=true,account_label=true,model=true,arguments=true,cwd=true,task_argument_index=true}
+local function row_field(id)
+	if type(id)~="string" then return nil end
+	return id:match("^agent:.+:([^:]+):%d+$") or id:match("^managed:(.+)$")
+end
 local function private_row(field)
-	return field~="provider" and field~="provider_family" and field~="account_label"
+	return PLAIN_FIELDS[field]~=true
 end
 local function search_sections(sections,query)
 	local needle=text(query):match("^%s*(.-)%s*$"):lower()
@@ -1674,8 +1694,6 @@ local function prefs_view(state,sections,lead)
 				if control.value~="" then
 					if private_row(field) then
 						control.value="Configured"
-					else
-						control.value=safe_label(control.value,record or {}) or "Configured"
 					end
 					if not row.disabled then row.hint=(row.hint or "").." Type or paste a replacement." end
 				end
@@ -1714,9 +1732,12 @@ local function prefs_view(state,sections,lead)
 	if editing then
 		editing.row=keys["row:"..editing.row] or editing.row
 		if type(editing.draft)=="string" then
-			-- Preserve the native editor's UTF-16 caret position without publishing its draft.
-			local _,non_bmp=editing.draft:gsub("[\240-\244]","")
-			editing.draft=string.rep("•",math.min(MAX_TEXT,(utf8.len(editing.draft) or #editing.draft)+non_bmp))
+			-- Dots keep the native editor's UTF-16 caret position without publishing a private draft.
+			-- A plain field publishes what is typed; every other field publishes dots of the same UTF-16 length.
+			if private_row(row_field(state.editing.row)) then
+				local _,non_bmp=editing.draft:gsub("[\240-\244]","")
+				editing.draft=string.rep("•",math.min(MAX_TEXT,(utf8.len(editing.draft) or #editing.draft)+non_bmp))
+			end
 		end
 		if type(editing.option)=="string" then editing.option=keys["choice:"..editing.option] or editing.option end
 	end
@@ -2004,6 +2025,20 @@ local function open(state,cx,context_request)
 		if context_request~=nil then state.page_context_active=nil end
 	end)
 end
+-- Ends a text edit exactly as Enter does: same validation, same mutate path, same notices.
+-- An unmodified draft saves nothing. Returns true when a text edit was open.
+local function commit_text_edit(state,cx)
+	local editing=state.editing
+	if not editing or type(editing.draft)~="string" then return false end
+	if editing.changed then
+		if editing.row=="agents-filter-label" then state.label_filter=editing.draft
+		elseif editing.row=="manual-json" then state.import_text=editing.draft;state.import_review=nil
+		elseif editing.row:match("^managed:") then managed_change(state,editing.row:sub(9),editing.draft)
+		else local id,field,rev=parse_record_row(editing.row);if id then update_record(state,cx,id,field,editing.draft,rev) end end
+	end
+	state.editing=nil;state.focus=nil
+	return true
+end
 local definition
 definition={
 	font="sans",
@@ -2060,6 +2095,14 @@ definition={
 			end
 		end
 		local incoming=event
+		-- Clicking out of an open text field saves it as Enter does; clicking inside it does not.
+		if state.editing and type(state.editing.draft)=="string" then
+			local away=false
+			if (event.ev=="select" and event.id==PREFS_ID) or event.ev=="activate" or event.ev=="change" then away=((state.prefs_items and state.prefs_items[event.item]) or event.item)~=state.editing.row
+			elseif event.ev=="action" and (event.id==PREFS_ID or prefs_action~=nil) then away=true
+			elseif event.ev=="focus" and event.id=="main.spawn-page.spawn-body.spawn-search" then away=true end
+			if away then commit_text_edit(state,cx) end
+		end
 		if event.id==PREFS_ID and event.ev=="activate" then state.search_cursor=nil end
 		if event.id==PREFS_ID and event.ev=="select" then
 			local item=(state.prefs_items and state.prefs_items[event.item]) or event.item
@@ -2753,6 +2796,19 @@ definition={
 				state.notice="No matching unconsumed setup result remains; refresh before discarding.";return
 			end
 			if op=="launch-result" then publish_intent(state,cx,"result",expected);return end
+			if state.armed and state.armed~=op and state.armed:match("^remove%-agent:") then state.armed=nil end
+			local remove_id=op:match("^remove%-agent:(.+)$")
+			if remove_id then
+				local record,index=record_by_id(state,remove_id)
+				if not record then state.armed=nil;state.notice="This agent is no longer saved. Nothing was removed.";return end
+				local why=removal_refusal(state,record)
+				if why then state.armed=nil;state.notice=why;return end
+				if state.armed~=op then state.armed=op;state.notice="Click Confirm remove agent to remove only this saved agent.";return end
+				state.armed=nil
+				local records=Authority.clone(state.config.agents);table.remove(records,index)
+				navigate_page(state,"agents");state.provider_filter="";state.label_filter="";state.editing=nil;state.focus=nil
+				mutate(state,cx,expected,"replace-records",{records=records});return
+			end
 			if op=="reset-roster" or op=="clear-history" or op=="reset-transport" or op:match("^review%-reply:") then
 				if state.armed~=op then state.armed=op;state.armed_attempt_revision=state.snapshot.attempt_revision;state.notice="Inspect the displayed state, then click the confirmation again.";return end
 				state.armed=nil
@@ -2872,12 +2928,7 @@ definition={
 			return not editing and not state.settings_review and search_key(state,key)
 		end
 		if key.name=="enter" then
-			if not editing.changed then state.editing=nil;state.focus=nil;return true end
-			if editing.row=="agents-filter-label" then state.label_filter=editing.draft
-			elseif editing.row=="manual-json" then state.import_text=editing.draft;state.import_review=nil
-			elseif editing.row:match("^managed:") then managed_change(state,editing.row:sub(9),editing.draft)
-			else local id,field,rev=parse_record_row(editing.row);if id then update_record(state,cx,id,field,editing.draft,rev) end end
-			state.editing=nil;state.focus=nil;return true
+			commit_text_edit(state,cx);return true
 		end
 		if key.name=="a" and (key.ctrl or key.meta) then editing.replace=true;return true end
 		if editing.replace and (key.name=="backspace" or key.name=="delete" or (type(key.text)=="string" and key.text~="" and #key.text<=MAX_TEXT)) then

@@ -169,6 +169,10 @@ These routes run as the selected OS account, **not in a sandbox**. Labels, profi
 | `effort` | Optional effort level, only for a CLI with a verified effort flag and only its listed values. Empty adds no flag. |
 | `provider_family` | Optional explicit underlying AI provider for wrappers, OMP and review policy. Configure it in Advanced agent settings; the display name is not identity proof. |
 
+#### What the editor shows
+
+In the agent editor, plain fields show what you type and what is saved: provider, underlying AI provider, account label, model, arguments, working folder and task argument position. Every other field (command or executable, OS user, key path, mailbox folder, startup prompt, fresh-launch fields, SSH fields and pasted JSON) shows dots while you type and **Configured** once saved. Clicking out of a text field saves it exactly as Enter does, with the same checks and the same refusal notice; an unchanged field saves nothing, and Escape cancels.
+
 #### Model and effort per CLI
 
 The flags are derived from `model` and `effort` through one table (`selectors.luau`), taken from each CLI's own `--help`. They go after the saved arguments (at the task slot for a fresh launch, before any `--`). Only the program's option region counts (it ends at the program's own `--`). If the arguments already type the same flag, the typed flag wins and none is added; Setup, Agent settings, full-record JSON and approval refuse a clash unless the record already held it with an unchanged launch contract.

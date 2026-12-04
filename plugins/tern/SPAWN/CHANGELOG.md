@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.12
+
+- **The agent editor shows plain fields as plain text.** Typing in provider, underlying AI provider, account label, model, arguments, working folder or task argument position now shows the typed text instead of dots, and a saved value shows its exact text instead of **Configured**. Command, OS user, key path, mailbox folder, prompt, fresh-launch, SSH and JSON fields keep their dots and **Configured**. One list in `host.luau` (`PLAIN_FIELDS`) drives both the draft and the saved display. Tab and roster labels keep their own rules.
+- **Clicking out of a text field saves it.** It used to throw the typed text away; only Enter saved. A click on another row, a button or the search box now saves a changed draft the same way Enter does (same checks, same refusal notice). An unchanged draft saves nothing and Escape still cancels.
+
 ## 0.7.11
 
 - **"Add agent on this machine" offers a provider choice.** It used to add a blank "Local agent" row on every click. It now opens a list with one row each for Claude, Codex, Kimi, Grok, Agy, Muse, OMP and OpenCode, and **Custom command**. One **Add** adds one agent with that provider's label, program and underlying provider (none for OMP), account `Default` and review required, then opens it. **Cancel** closes the list and saves nothing. **Custom command** keeps the old blank row. **Add SSH record manually** is unchanged. Adding also clears the agents page filters so the new row shows.

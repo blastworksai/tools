@@ -426,6 +426,122 @@ if section=='page_navigation' then
  local fresh=assert(spawn_row_nodes(definition.view(state,cx))[1]).c[3]
  check(#(state.intents or {})==0 and fresh.p.actions.click~=launch.p.actions.click,
   'returning through the sidebar cannot revive an earlier launch ticket')
+ -- SKILLS-367: plain fields show typed and saved text; clicking out of a text field saves it like Enter.
+ do
+  local native='main.spawn-prefs'
+  local plain=record('plain')
+  plain.provider='Claude';plain.command='claude';plain.account_label='work-acct';plain.model='opus-x';plain.model_selector=true
+  plain.arguments={'--flag','two words'};plain.cwd='/work/plain';plain.user='secretuser'
+  local rival=record('rival');rival.account_label='rival-acct';rival.cwd='/work/rival'
+  check(A.edit(state.binding,snapshot().config_revision,'replace-records',{records={plain,rival}}),'seed plain-field fixture records')
+  refresh();state.page='agents';state.advanced=true;state.provider_filter='';state.label_filter=''
+  local function rid(id,field)return 'agent:'..id..':'..field..':'..tostring(snapshot().config_revision) end
+  local function props()return assert(settings_node(definition.view(state,cx))).p end
+  local function value_of(id,field)
+   local want=rid(id,field)
+   for _,section in ipairs(logical_sections(state,definition.view(state,cx))) do
+    for _,item in ipairs(section.rows) do if item.id==want then return item.control.value end end
+   end
+  end
+  local function alias(id,field)definition.view(state,cx);return assert(state.prefs_keys['row:'..rid(id,field)],'no row '..rid(id,field)) end
+  local function open(id,field)definition.event(state,{ev='activate',item=alias(id,field)},cx)end
+  local function typed(text)definition.key(state,{name='paste',text=text},cx)end
+  local function saved(id)for _,item in ipairs(snapshot().records) do if item.id==id then return item end end end
+  -- saved values
+  check(value_of('plain','account_label')=='work-acct' and value_of('plain','provider')=='Claude','saved account label and provider show their text')
+  check(value_of('plain','model')=='opus-x','saved model shows its text')
+  check(value_of('plain','arguments')==C.render_arguments(plain.arguments) and value_of('plain','arguments'):find('two words',1,true),'saved arguments show the text the editor shows')
+  check(value_of('plain','cwd')=='/work/plain','saved working folder shows its text')
+  check(value_of('plain','command')=='Configured' and value_of('plain','user')=='Configured','saved command and user still show Configured')
+  -- typing
+  for _,case in ipairs({{'account_label','typed-label'},{'model','typed-model'},{'arguments','--a "b c"'},{'cwd','/typed/folder'}}) do
+   open('plain',case[1]);typed(case[2])
+   check(props().editing and props().editing.draft==case[2],'typing in '..case[1]..' publishes the typed text')
+   definition.key(state,{name='escape'},cx)
+  end
+  for _,field in ipairs({'command','user'}) do
+   open('plain',field);typed('secret-'..field)
+   local draft=props().editing.draft
+   check(draft==string.rep('•',#('secret-'..field)) and not draft:find('secret',1,true),'typing in '..field..' still shows dots')
+   definition.key(state,{name='escape'},cx)
+  end
+  -- click out saves like Enter
+  local function click_away(kind)
+   if kind=='select' then definition.event(state,{ev='select',id=native,item=alias('rival','cwd')},cx)
+   else definition.event(state,{ev='activate',item=alias('rival','cwd')},cx) end
+  end
+  for _,kind in ipairs({'select','activate'}) do
+   local revision=snapshot().config_revision
+   open('plain','cwd');typed('/clicked/'..kind)
+   click_away(kind)
+   check(saved('plain').cwd=='/clicked/'..kind and snapshot().config_revision>revision,'click-out ('..kind..') saves the typed value and bumps the revision')
+   state.editing=nil
+  end
+  -- same refusal as Enter on an invalid value
+  local revision=snapshot().config_revision
+  open('plain','arguments');typed('"unclosed')
+  definition.key(state,{name='enter'},cx)
+  local refusal=state.notice
+  check(refusal and refusal~='' and snapshot().config_revision==revision,'Enter refuses an invalid arguments value and saves nothing')
+  state.notice=nil
+  open('plain','arguments');typed('"unclosed')
+  click_away('select')
+  check(state.notice==refusal and snapshot().config_revision==revision and state.editing==nil,'click-out gives the same refusal as Enter and saves nothing')
+  -- unmodified and Escape save nothing
+  local before=writes
+  open('plain','cwd');click_away('select')
+  check(writes==before and snapshot().config_revision==revision,'click-out of an unmodified draft saves nothing')
+  open('plain','cwd');typed('/escaped');definition.key(state,{name='escape'},cx)
+  check(writes==before and snapshot().config_revision==revision and state.editing==nil,'Escape cancels without saving')
+  -- clicking inside the open field does not save it
+  open('plain','cwd');typed('/inside')
+  definition.event(state,{ev='select',id=native,item=alias('plain','cwd')},cx)
+  check(state.editing and state.editing.draft=='/inside' and writes==before,'a click inside the open field keeps the draft')
+  definition.key(state,{name='escape'},cx)
+  state.advanced=false
+  -- SKILLS-367: Remove agent, two clicks, one record, refused while live or prepared.
+  local function remove_row(id)
+   for _,section in ipairs(logical_sections(state,definition.view(state,cx))) do
+    for _,item in ipairs(section.rows) do if item.id=='remove-agent-'..id then return item end end
+   end
+  end
+  local function press_remove(id)
+   local item=assert(remove_row(id),'a Remove agent row exists for '..id)
+   definition.event(state,{ev='action',id=native,act=item.control.act},cx)
+   return item
+  end
+  check(remove_row('plain') and remove_row('plain').control.label=='Remove agent','each agent page has Remove agent')
+  local count,rev=#snapshot().records,snapshot().config_revision
+  local rivalBefore=clone(saved('rival'))
+  press_remove('plain')
+  check(#snapshot().records==count and snapshot().config_revision==rev and saved('plain'),'one click removes nothing')
+  check(remove_row('plain').control.label=='Confirm remove agent','the first click shows Confirm remove agent')
+  definition.event(state,{ev='action',id=native,act='page',value='setup'},cx)
+  check(remove_row('plain')==nil or remove_row('plain').control.label=='Remove agent','navigating away disarms')
+  navigate('agents')
+  check(remove_row('plain').control.label=='Remove agent' and #snapshot().records==count,'back on the page it is disarmed and nothing was removed')
+  press_remove('plain');press_remove('rival')
+  check(remove_row('plain').control.label=='Remove agent' and #snapshot().records==count,'another action disarms the first click')
+  -- refusal: live launch
+  refresh()
+  table.insert(state.snapshot.attempts,{id='fixture-live',record_id='rival',phase='Running',unresolved=true,purpose='ordinary'})
+  press_remove('rival');press_remove('rival')
+  check(#snapshot().records==count and saved('rival') and state.notice:find('live launch',1,true),'a record with a live launch is refused and kept')
+  refresh()
+  -- refusal: prepared for ORCH+
+  state.snapshot.attempts={}
+  local prepared=clone(saved('rival'))
+  prepared.mailbox={permitted_root='/mailboxes',helper_path='/tools/mailbox_target.sh',producer_helper_path='/tools/mailbox_worker.sh',worker_identity='worker',producer={read=true,write=true,hash=true,journal=true,poll=true},capabilities={'report-files-v1','worker-poll-v1','argv-v1'},wake='worker-poll-v1',verified=true,evidence_ref='fixture-only'}
+  state.config.agents[2]=prepared
+  press_remove('rival');press_remove('rival')
+  check(#snapshot().records==count and state.notice:find('prepared for ORCH+',1,true),'a prepared record is refused and kept')
+  refresh()
+  -- the real removal
+  press_remove('plain');press_remove('plain')
+  check(#snapshot().records==count-1 and saved('plain')==nil and snapshot().config_revision==rev+1,'two clicks remove exactly that record through replace-records')
+  check(P.equal(saved('rival'),rivalBefore),'the other record is byte-identical')
+  check(state.page=='agents' and state.editing==nil,'after removal the agents list is shown')
+ end
  return 'PASS host_page_navigation '..tostring(checks)
 end
 local function row(revision)return 'agent:editable:json:'..tostring(revision or state.snapshot.config_revision) end
