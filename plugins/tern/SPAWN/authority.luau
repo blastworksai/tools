@@ -1545,6 +1545,14 @@ function M.edit(binding,expected,operation,data)
 		table.sort(selected,function(a,b)return a.id<b.id end)
 		local canonical,why=Config.validate_records(selected);if not canonical then return false,why end
 		root.config.hosts[root.host_key].agents=canonical;root.review=nil;root.config_revision+=1
+	elseif operation=="review-keep-all" then
+		if not root.review then return false,"No pending migration review" end
+		if #root.review.sources~=1 then return false,"Keep all needs exactly one saved source; review each agent instead" end
+		local selected={}
+		for _,record in ipairs(root.review.sources[1].records) do table.insert(selected,record) end
+		table.sort(selected,function(a,b)return a.id<b.id end)
+		local canonical,why=Config.validate_records(selected);if not canonical then return false,why end
+		root.config.hosts[root.host_key].agents=canonical;root.review=nil;root.config_revision+=1
 	elseif root.review then return false,"Complete migration/source review first"
 	elseif operation=="replace-records" then
 		local canonical,why=Config.validate_records(data.records);if not canonical then return false,why end

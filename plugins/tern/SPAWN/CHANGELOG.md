@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.13
+
+- **The saved-roster review has one click when there is one source.** After the one-time roster conversion, the page used to show every field of every agent and one menu per agent, even though there was only one source to choose. With exactly one source it now shows one line per agent (provider and label, no field values) and one action, **Keep all N agents**. Two deliberate clicks: the first shows **Confirm keep all N agents**, any other action disarms it. The new `review-keep-all` operation does what choosing source 1 for every agent and confirming does, in one write with one revision bump, and refuses unless exactly one source is pending. **Advanced** still shows the detailed rows, the per-agent menus (including **Omit from saved roster**) and **Confirm selected migration**. With more than one source the page is unchanged (SKILLS-369).
+
 ## 0.7.12
 
 - **The agent editor shows plain fields as plain text.** Typing in provider, underlying AI provider, account label, model, arguments, working folder or task argument position now shows the typed text instead of dots, and a saved value shows its exact text instead of **Configured**. Command, OS user, key path, mailbox folder, prompt, fresh-launch, SSH and JSON fields keep their dots and **Configured**. One list in `host.luau` (`PLAIN_FIELDS`) drives both the draft and the saved display. Tab and roster labels keep their own rules.

@@ -294,6 +294,8 @@ Mailbox helper regressions run outside Tern: `python3 tests/mailbox_posix.py` on
 
 ### Files
 
+**Saved-roster review.** The one-time roster conversion can leave a review before any agent starts. With exactly one saved source, the page lists each agent (provider and label only) and offers **Keep all N agents**, with two deliberate clicks. **Advanced** shows the per-field rows, the per-agent menus (with **Omit from saved roster**) and **Confirm selected migration**. With more than one source the detailed review is the only form.
+
 - `plugin.toml`: package, Config block and `spawn.dispatch` block declaration
 - `provider_icons.luau`: the provider icon and safe account label rules
 - `window.luau`: menus, status-bar launcher, request transport, pane allocation, outcome display, tab names, colours and icons

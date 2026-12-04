@@ -564,6 +564,67 @@ if section=='page_navigation' then
   check(#snapshot().records==count-1 and saved('plain')==nil and snapshot().config_revision==rev+1,'two clicks remove exactly that record through replace-records')
   check(P.equal(saved('rival'),rivalBefore),'the other record is byte-identical')
   check(state.page=='agents' and state.editing==nil,'after removal the agents list is shown')
+  -- SKILLS-369: a one-source migration review is one line per agent and one two-click action.
+  refresh()
+  local function review_rows()
+   local rows,total={},0
+   for _,section in ipairs(logical_sections(state,definition.view(state,cx))) do
+    for _,item in ipairs(section.rows) do rows[item.id]=item;total+=1 end
+   end
+   return rows
+  end
+  local function review_text()return runtime.json.encode(logical_sections(state,definition.view(state,cx)))end
+  local function keep_press()
+   local item=assert(review_rows()['review-keep-all'],'a Keep all row exists')
+   definition.event(state,{ev='action',id=native,act=item.control.act},cx)
+  end
+  local reviewAgents={}
+  for index=1,13 do
+   local item=clone(saved('rival'));item.id=string.format('review-%02d',index);item.account_label='Review '..index;item.arguments={'--private-review-'..index}
+   table.insert(reviewAgents,item)
+  end
+  local reviewBefore=clone(state.snapshot)
+  state.snapshot.migration={sources={{label='Execution host',records=reviewAgents}},choices={}}
+  state.advanced=false
+  local plainRows=review_rows()
+  local lines,withheld,menus=0,0,0
+  for id,item in pairs(plainRows) do
+   if id:match('^keep%-agent%-') then lines+=1 end
+   if (item.hint or ''):find('Withheld',1,true) or id:match('^source%-') then withheld+=1 end
+   if id:match('^review:') then menus+=1 end
+  end
+  check(lines==13 and withheld==0 and menus==0 and plainRows['review-confirm']==nil,'one-source review shows one line per agent, no Withheld rows, no menus')
+  check(not review_text():find('--private-review',1,true),'the one-source review shows no field values')
+  check(plainRows['review-keep-all'] and plainRows['review-keep-all'].control.label=='Keep all 13 agents' and plainRows['review-keep-all'].control.act=='review-keep-all@'..state.snapshot.config_revision,'the Keep all action names the count and carries the revision')
+  local keepCalls={};local realEdit=A.edit
+  A.edit=function(binding,expected,op,data)table.insert(keepCalls,{expected=expected,op=op});return true end
+  keep_press()
+  check(#keepCalls==0 and review_rows()['review-keep-all'].control.label=='Confirm keep all 13 agents' and state.snapshot.migration~=nil,'the first click only arms')
+  definition.event(state,{ev='action',id=native,act='refresh'},cx)
+  state.snapshot.migration={sources={{label='Execution host',records=reviewAgents}},choices={}}
+  check(review_rows()['review-keep-all'].control.label=='Keep all 13 agents','another action disarms it')
+  keep_press();definition.event(state,{ev='action',id=native,act='advanced-open'},cx)
+  check(#keepCalls==0 and state.armed==nil,'opening Advanced disarms and writes nothing')
+  local advancedRows=review_rows();local fields,advMenus=0,0
+  for id in pairs(advancedRows) do
+   if id:match('^source%-') then fields+=1 end
+   if id:match('^review:') then advMenus+=1 end
+  end
+  check(fields>0 and advMenus==13 and advancedRows['review-confirm'] and advancedRows['review-keep-all']==nil,'Advanced shows the detailed fields, per-agent menus and Confirm selected migration')
+  definition.event(state,{ev='action',id=native,act='advanced-close'},cx)
+  keep_press();keep_press()
+  check(#keepCalls==1 and keepCalls[1].op=='review-keep-all' and keepCalls[1].expected==reviewBefore.config_revision and state.armed==nil,'the second click sends one review-keep-all at the shown revision')
+  A.edit=realEdit
+  -- two sources: today's page, no Keep all
+  refresh()
+  state.snapshot.migration={sources={{label='Execution host',records=reviewAgents},{label='Client copy 1',records={reviewAgents[1]}}},choices={}}
+  local twoRows=review_rows();local twoMenus,twoFields=0,0
+  for id in pairs(twoRows) do
+   if id:match('^review:') then twoMenus+=1 end
+   if id:match('^source%-') then twoFields+=1 end
+  end
+  check(twoRows['review-keep-all']==nil and twoRows['review-confirm'] and twoMenus==13 and twoFields>13,'two sources show the unchanged detailed review')
+  refresh()
  end
  return 'PASS host_page_navigation '..tostring(checks)
 end

@@ -672,6 +672,20 @@ local function migration_source_label(source,index)
 end
 local function review_sections(state)
 	local review=state.snapshot.migration;local rows={};local ids={}
+	if #review.sources==1 and not state.advanced then
+		-- One source means one real answer: a static line per agent and a single two-click action.
+		local records=review.sources[1].records;local ordered={}
+		for _,record in ipairs(records) do table.insert(ordered,record) end
+		table.sort(ordered,function(a,b)return a.id<b.id end)
+		for index,record in ipairs(ordered) do
+			local label=agent_label(record)
+			table.insert(rows,static_row("keep-agent-"..tostring(index),"Agent "..tostring(index),label,"Saved agent from "..migration_source_label(review.sources[1],1).."."))
+		end
+		local count=#ordered
+		local noun=if count==1 then "agent" else "agents"
+		table.insert(rows,action_row("review-keep-all",if state.armed=="review-keep-all" then "Confirm keep all "..tostring(count).." "..noun else "Keep all "..tostring(count).." "..noun,action(state,"review-keep-all"),"Two deliberate clicks; keeps every agent exactly as saved. Open Advanced to review fields or omit an agent."))
+		return {{id="migration",page=state.page,title="Review saved sources",rows=rows}}
+	end
 	for _,source in ipairs(review.sources) do for _,record in ipairs(source.records) do ids[record.id]=true end end
 	local sorted={};for id in pairs(ids) do table.insert(sorted,id) end;table.sort(sorted)
 	for _,id in ipairs(sorted) do
@@ -2342,6 +2356,7 @@ definition={
 		elseif event.ev=="action" then
 			-- Any action other than the remove click itself disarms Remove agent, before any branch can return.
 			if state.armed and state.armed:match("^remove%-agent:") and not text(event.act):match("^remove%-agent:") then state.armed=nil end
+			if state.armed=="review-keep-all" and not text(event.act):match("^review%-keep%-all@") then state.armed=nil end
 			if event.act=="settings-review-cancel" then clear_settings_review(state,true);return end
 			if event.act=="advanced-open" or event.act=="advanced-close" then
 				clear_settings_review(state,false)
@@ -2691,6 +2706,12 @@ definition={
 				end);return
 			end
 			if op=="review-confirm" then mutate(state,cx,expected,"review-confirm",{});return end
+			if op=="review-keep-all" then
+				if not (state.snapshot.migration and #state.snapshot.migration.sources==1) then state.armed=nil;state.notice="Keep all needs exactly one saved source. Nothing changed.";return end
+				if state.armed~=op then state.armed=op;state.notice="Click Confirm keep all to keep every saved agent exactly as it is.";return end
+				state.armed=nil
+				mutate(state,cx,expected,"review-keep-all",{});return
+			end
 			local recovery_attempt=op:match("^manual%-recover:(.+)$")
 			if recovery_attempt then
 				local binding=state.binding
