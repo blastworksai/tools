@@ -1,0 +1,16 @@
+# client(python, claudekk) -> sudo(1815153) -> sudo -> codex-acp(node) -> node codex.js app-server -> codex app-server (bundled 0.165.0)
+1815153 1815147 root     sudo -iu codexbwai sh -c cd /var/tmp/claudekk-todo-probes/acp-codex-codexbwai && exec codex-acp
+1815159 1815153 codexbw+ node /usr/local/bin/codex-acp
+1815206 1815159 codexbw+ /usr/bin/node /usr/local/lib/node_modules/@agentclientprotocol/codex-acp/node_modules/@openai/codex/bin/codex.js app-server
+1815236 1815206 codexbw+ /usr/local/lib/node_modules/@agentclientprotocol/codex-acp/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex app-server
+1816133 1815236 codexbw+ /usr/local/lib/node_modules/@agentclientprotocol/codex-acp/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex-code-mode-host
+# app-server exe: /usr/local/lib/node_modules/@agentclientprotocol/codex-acp/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex
+# FLOCK WRITE locks held by app-server pid 1815236:
+6: FLOCK  ADVISORY  WRITE 1815236 fc:00:20325821 0 EOF
+25: FLOCK  ADVISORY  WRITE 1815236 fc:00:2101396 0 EOF
+111: FLOCK  ADVISORY  WRITE 1815236 fc:00:2099270 0 EOF
+inode 20325821 -> ~/.codex/tmp/arg0-linux/codex-arg0nPgWpR/.lock
+inode 2101396 -> ~/.codex/thread-writer-locks/01a23e6e-5c6f-7070-849d-3687cab34915.lock
+inode 2099270 -> ~/.codex/thread-writer-locks/01a23e6e-5bfd-75a0-9408-1af19ea5bce1.lock
+# threads row (state_5.sqlite opened mode=ro as codexbwai; immutable=1 did NOT show the new rows, they were still in the WAL)
+('01a23e6e-5bfd-75a0-9408-1af19ea5bce1', '~/.codex/sessions/2026/12/04/rollout-2026-12-04T01-22-29-01a23e6e-5bfd-75a0-9408-1af19ea5bce1.jsonl', 'vscode', '0.165.0')

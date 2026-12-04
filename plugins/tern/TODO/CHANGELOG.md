@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.11.0
+
+TODO now watches the pane. Nothing has to run in the agent any more.
+
+- **What you see.** TODO finds the agent that runs in the attached pane and reads that agent's own session files, read-only. It shows up to three stacked sections in a fixed order: the Glitch plan, the agent's own todo list, and the `TODO.md` board. A source that is not there is left out. A source that fails says why, in its own section.
+- **Agents.** Claude Code, Codex, Kimi, Grok, Antigravity (`agy`), Muse and omp. TODO reads only the agent in the pane's foreground; a background run or a sub-agent is never chosen. Agent bridges (ACP) in a pane are not shown, and how a `tern acp` chat can be shown is still open. Codex in its terminal view shows "agent detected, session not identifiable", and Codex shows **Executing** only from an argument-list command or an `apply_patch` call that names the plan. TODO refuses any symbolic link in a path it reads. Kimi is exact only during a turn and then shows "last seen during a turn". TODO says so instead of guessing which session is yours.
+- **Plans.** The plan label is **Last requested plan** until TODO sees the session work on the plan, then **Executing**. A plan without a checkpoint block shows an outline "from the plan's text": its title, START HERE, checkpoint headings and latest progress.
+- **Settings.** The Glitch and board options now add sections instead of switching modes. New line **Read agents that run as another account**, Off by default.
+- **Another account (opt-in).** When the agent runs as another account than Tern, an administrator installs from a root-owned clone of the release and runs `bin/install_reader.py` from it as root once, never from the viewer's plugin folder. The installer refuses a source that is not root-owned or is writable by group or others. It byte-copies a fixed list of reader files into a root-owned folder, prints the file hashes and prints one narrow sudoers line to add with `visudo`. Under sudo the reader ignores session hints and the Glitch root argument, so an idle Kimi session under another account shows "session not identifiable". TODO then reads with `sudo -n`, which never asks for a password. Run the installer again after each TODO update. A refusal shows a plain message.
+- **Linux only.** Agent tracking is qualified on Linux only. On macOS and Windows the agent and plan sections say "Agent tracking is Linux-only in this version", and the board section still works.
+- **Removed.** The agent-side publish road is gone: `todo.py publish`, `clear`, `adopt`, `ancestry`, `discover` and `published`, the publication store (`bin/publication.py`), the entry hook and its installers (`integrations/glitch-plan-session-view/`), the agent instructions (`agents/INSTRUCTIONS.md`), `lib/wait_requests.luau` and the tests of those parts. The old companion is removed separately after release; see the runbook.
+- Saved views from 0.10.x are dropped, with a one-time notice.
+
 ## 0.10.0
 
 - Offer a native choice of canonical plans from the execution host when automatic attachment finds no verified publication. Open the explicit selection in the live, read-only checklist.

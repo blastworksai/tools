@@ -1,0 +1,545 @@
+[
+  {
+    "name": "tui-before-clear",
+    "kind": "positive",
+    "note": "typed /glitch-execute + its skill-load record count once; tasks folder gives the list in id order",
+    "files": [
+      {
+        "src": "derived/sessions-1642464.before-clear.json",
+        "dst": ".claude/sessions/1642464.json"
+      },
+      {
+        "src": "session-before-clear.jsonl",
+        "dst": ".claude/projects/-var-tmp-claudekk-todo-probes-claude/0d9a8b38-ec03-4165-babc-af4d74e60760.jsonl"
+      },
+      {
+        "src": "tasks/0d9a8b38-ec03-4165-babc-af4d74e60760",
+        "dst": ".claude/tasks/0d9a8b38-ec03-4165-babc-af4d74e60760"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1642000,
+        "comm": "node",
+        "argv": [
+          "node",
+          "/usr/local/bin/claude-agent-acp"
+        ],
+        "start_ticks": 4400000
+      },
+      {
+        "pid": 1642464,
+        "comm": "claude",
+        "argv": [
+          "claude",
+          "--model",
+          "haiku"
+        ],
+        "start_ticks": 4402229
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1642464,
+        "expect": {
+          "identify": true,
+          "locate": {
+            "status": "ok",
+            "proof": "exact",
+            "ref": "0d9a8b38-ec03-4165-babc-af4d74e60760",
+            "cwd": "/var/tmp/claudekk-todo-probes/claude"
+          },
+          "read": {
+            "todo_status": "ok",
+            "todos": [
+              {
+                "text": "probe alpha",
+                "state": "done"
+              },
+              {
+                "text": "probe beta",
+                "state": "pending"
+              },
+              {
+                "text": "probe gamma",
+                "state": "pending"
+              }
+            ],
+            "invocations": [
+              "/var/tmp/claudekk-todo-probes/claude/plan-probe.md"
+            ],
+            "boundary_seen": false
+          }
+        }
+      },
+      {
+        "pid": 1642000,
+        "expect": {
+          "identify": false,
+          "locate": {
+            "status": "session_unknown"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "acp-sdk-child-session-id",
+    "kind": "positive",
+    "note": "claude-agent-acp SDK child: no pid record, --session-id in argv; transcript found by exact file name",
+    "files": [
+      {
+        "src": "derived/acp-sdk-transcript.jsonl",
+        "dst": ".claude/projects/-var-tmp-claudekk-todo-probes-acp-claude-claudekk/7b610e41-7c73-4842-bad5-4b3133bb6c6f.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1762666,
+        "comm": "claude",
+        "argv": [
+          "/usr/local/lib/node_modules/@agentclientprotocol/claude-agent-acp/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude",
+          "--output-format",
+          "stream-json",
+          "--session-id=7b610e41-7c73-4842-bad5-4b3133bb6c6f",
+          "--replay-user-messages"
+        ],
+        "start_ticks": 4455384
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1762666,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "proof": "exact",
+            "ref": "7b610e41-7c73-4842-bad5-4b3133bb6c6f",
+            "cwd": null
+          },
+          "read": {
+            "todo_status": "none",
+            "todos": [],
+            "invocations": [
+              "/var/tmp/claudekk-todo-probes/acp-claude-claudekk/plan-probe.md"
+            ],
+            "boundary_seen": false
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "task-field-renamed",
+    "kind": "drift",
+    "note": "a task file with title instead of subject",
+    "files": [
+      {
+        "src": "derived/sessions-1642464.before-clear.json",
+        "dst": ".claude/sessions/1642464.json"
+      },
+      {
+        "src": "session-before-clear.jsonl",
+        "dst": ".claude/projects/-var-tmp-claudekk-todo-probes-claude/0d9a8b38-ec03-4165-babc-af4d74e60760.jsonl"
+      },
+      {
+        "src": "derived/tasks-drift",
+        "dst": ".claude/tasks/0d9a8b38-ec03-4165-babc-af4d74e60760"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1642464,
+        "comm": "claude",
+        "argv": [
+          "claude",
+          "--model",
+          "haiku"
+        ],
+        "start_ticks": 4402229
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1642464,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "ref": "0d9a8b38-ec03-4165-babc-af4d74e60760"
+          },
+          "read": {
+            "todo_status": "format_changed",
+            "todos": []
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "cold-start-no-todo-tool",
+    "kind": "cold_start",
+    "note": "first prompt only, no tasks folder: the session keeps no list",
+    "files": [
+      {
+        "src": "derived/sessions-1642464.before-clear.json",
+        "dst": ".claude/sessions/1642464.json"
+      },
+      {
+        "src": "derived/session-cold-start.jsonl",
+        "dst": ".claude/projects/-var-tmp-claudekk-todo-probes-claude/0d9a8b38-ec03-4165-babc-af4d74e60760.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1642464,
+        "comm": "claude",
+        "argv": [
+          "claude",
+          "--model",
+          "haiku"
+        ],
+        "start_ticks": 4402229
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1642464,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "ref": "0d9a8b38-ec03-4165-babc-af4d74e60760"
+          },
+          "read": {
+            "todo_status": "none",
+            "todos": [],
+            "invocations": [],
+            "boundary_seen": false
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "after-clear",
+    "kind": "after_clear",
+    "note": "new sessionId; derived-from via clear; only a model-issued Skill call: no trusted invocation; the old transcript and list stay unread",
+    "files": [
+      {
+        "src": "sessions-1642464.after-clear.json",
+        "dst": ".claude/sessions/1642464.json"
+      },
+      {
+        "src": "session-after-clear.jsonl",
+        "dst": ".claude/projects/-var-tmp-claudekk-todo-probes-claude/baf21729-4c02-440d-84f9-e9e6f42cffa3.jsonl"
+      },
+      {
+        "src": "session-before-clear.jsonl",
+        "dst": ".claude/projects/-var-tmp-claudekk-todo-probes-claude/0d9a8b38-ec03-4165-babc-af4d74e60760.jsonl"
+      },
+      {
+        "src": "tasks/0d9a8b38-ec03-4165-babc-af4d74e60760",
+        "dst": ".claude/tasks/0d9a8b38-ec03-4165-babc-af4d74e60760"
+      },
+      {
+        "src": "tasks/baf21729-4c02-440d-84f9-e9e6f42cffa3",
+        "dst": ".claude/tasks/baf21729-4c02-440d-84f9-e9e6f42cffa3"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1642464,
+        "comm": "claude",
+        "argv": [
+          "claude",
+          "--model",
+          "haiku"
+        ],
+        "start_ticks": 4402229
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1642464,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "proof": "exact",
+            "ref": "baf21729-4c02-440d-84f9-e9e6f42cffa3",
+            "cwd": "/var/tmp/claudekk-todo-probes/claude"
+          },
+          "read": {
+            "todo_status": "ok_empty",
+            "todos": [],
+            "invocations": [],
+            "boundary_seen": true
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "clear-boundary-mid-file",
+    "kind": "after_clear",
+    "note": "synthetic join of the two real excerpts: a typed invocation before a derived-from via clear record is not carried over",
+    "files": [
+      {
+        "src": "sessions-1642464.after-clear.json",
+        "dst": ".claude/sessions/1642464.json"
+      },
+      {
+        "src": "derived/session-clear-mid-file.jsonl",
+        "dst": ".claude/projects/-var-tmp-claudekk-todo-probes-claude/baf21729-4c02-440d-84f9-e9e6f42cffa3.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1642464,
+        "comm": "claude",
+        "argv": [
+          "claude"
+        ],
+        "start_ticks": 4402229
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1642464,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "ref": "baf21729-4c02-440d-84f9-e9e6f42cffa3"
+          },
+          "read": {
+            "todo_status": "none",
+            "invocations": [],
+            "boundary_seen": true
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "two-plans-latest-last",
+    "kind": "two_plans",
+    "note": "two typed invocations, oldest first",
+    "files": [
+      {
+        "src": "derived/sessions-1642464.before-clear.json",
+        "dst": ".claude/sessions/1642464.json"
+      },
+      {
+        "src": "derived/session-two-plans.jsonl",
+        "dst": ".claude/projects/-var-tmp-claudekk-todo-probes-claude/0d9a8b38-ec03-4165-babc-af4d74e60760.jsonl"
+      },
+      {
+        "src": "tasks/0d9a8b38-ec03-4165-babc-af4d74e60760",
+        "dst": ".claude/tasks/0d9a8b38-ec03-4165-babc-af4d74e60760"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1642464,
+        "comm": "claude",
+        "argv": [
+          "claude",
+          "--model",
+          "haiku"
+        ],
+        "start_ticks": 4402229
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1642464,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "ref": "0d9a8b38-ec03-4165-babc-af4d74e60760"
+          },
+          "read": {
+            "todo_status": "ok",
+            "todos": [
+              {
+                "text": "probe alpha",
+                "state": "done"
+              },
+              {
+                "text": "probe beta",
+                "state": "pending"
+              },
+              {
+                "text": "probe gamma",
+                "state": "pending"
+              }
+            ],
+            "invocations": [
+              "/var/tmp/claudekk-todo-probes/claude/plan-probe.md",
+              "/var/tmp/claudekk-todo-probes/claude/plan-probe-2.md"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "dead-pid-record-left-behind",
+    "kind": "stale_pid_dead",
+    "note": "a record for a dead pid is never used for another process",
+    "files": [
+      {
+        "src": "derived/sessions-1642464.before-clear.json",
+        "dst": ".claude/sessions/1642464.json"
+      },
+      {
+        "src": "session-before-clear.jsonl",
+        "dst": ".claude/projects/-var-tmp-claudekk-todo-probes-claude/0d9a8b38-ec03-4165-babc-af4d74e60760.jsonl"
+      },
+      {
+        "src": "tasks/0d9a8b38-ec03-4165-babc-af4d74e60760",
+        "dst": ".claude/tasks/0d9a8b38-ec03-4165-babc-af4d74e60760"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1642999,
+        "comm": "claude",
+        "argv": [
+          "claude",
+          "--model",
+          "haiku"
+        ],
+        "start_ticks": 4402500
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1642999,
+        "expect": {
+          "locate": {
+            "status": "session_unknown",
+            "proof": null,
+            "ref": null
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "pid-reused-other-start",
+    "kind": "stale_pid_reused",
+    "note": "same pid, different start ticks",
+    "files": [
+      {
+        "src": "derived/sessions-1642464.before-clear.json",
+        "dst": ".claude/sessions/1642464.json"
+      },
+      {
+        "src": "session-before-clear.jsonl",
+        "dst": ".claude/projects/-var-tmp-claudekk-todo-probes-claude/0d9a8b38-ec03-4165-babc-af4d74e60760.jsonl"
+      },
+      {
+        "src": "tasks/0d9a8b38-ec03-4165-babc-af4d74e60760",
+        "dst": ".claude/tasks/0d9a8b38-ec03-4165-babc-af4d74e60760"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1642464,
+        "comm": "claude",
+        "argv": [
+          "claude",
+          "--model",
+          "haiku"
+        ],
+        "start_ticks": 4402230
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1642464,
+        "expect": {
+          "locate": {
+            "status": "session_unknown",
+            "proof": null
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "two-panes-one-folder",
+    "kind": "two_panes_same_cwd",
+    "note": "two claude processes in the same cwd each get their own pid record",
+    "files": [
+      {
+        "src": "derived/sessions-1642464.before-clear.json",
+        "dst": ".claude/sessions/1642464.json"
+      },
+      {
+        "src": "session-before-clear.jsonl",
+        "dst": ".claude/projects/-var-tmp-claudekk-todo-probes-claude/0d9a8b38-ec03-4165-babc-af4d74e60760.jsonl"
+      },
+      {
+        "src": "tasks/0d9a8b38-ec03-4165-babc-af4d74e60760",
+        "dst": ".claude/tasks/0d9a8b38-ec03-4165-babc-af4d74e60760"
+      },
+      {
+        "src": "derived/sessions-1650001.pane-b.json",
+        "dst": ".claude/sessions/1650001.json"
+      },
+      {
+        "src": "session-after-clear.jsonl",
+        "dst": ".claude/projects/-var-tmp-claudekk-todo-probes-claude/baf21729-4c02-440d-84f9-e9e6f42cffa3.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1642464,
+        "comm": "claude",
+        "argv": [
+          "claude",
+          "--model",
+          "haiku"
+        ],
+        "start_ticks": 4402229
+      },
+      {
+        "pid": 1650001,
+        "comm": "claude",
+        "argv": [
+          "claude",
+          "--model",
+          "haiku"
+        ],
+        "start_ticks": 4410000
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1642464,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "ref": "0d9a8b38-ec03-4165-babc-af4d74e60760",
+            "cwd": "/var/tmp/claudekk-todo-probes/claude"
+          }
+        }
+      },
+      {
+        "pid": 1650001,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "ref": "baf21729-4c02-440d-84f9-e9e6f42cffa3",
+            "cwd": "/var/tmp/claudekk-todo-probes/claude"
+          },
+          "read": {
+            "todo_status": "none",
+            "invocations": [],
+            "boundary_seen": true
+          }
+        }
+      }
+    ]
+  }
+]

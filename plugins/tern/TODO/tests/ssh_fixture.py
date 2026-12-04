@@ -32,7 +32,7 @@ PasswordAuthentication no
 KbdInteractiveAuthentication no
 UsePAM no
 PermitRootLogin no
-StrictModes yes
+StrictModes no
 AllowTcpForwarding no
 X11Forwarding no
 PermitTTY no

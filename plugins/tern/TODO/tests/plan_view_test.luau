@@ -95,8 +95,8 @@ return {
         assert(visible.error and visible.error.status=="blocked")
         assert(visible.error.note=="Check the plan source and your access.")
         assert(visible.cp1==nil, "Failed source retained an old success checkpoint")
-        assert(view.readError("This file now belongs to a different plan. /private/fixtures/plan.md")==
-            "The source has a different plan. Attach the intended plan.")
+        assert(view.readError("SSH plan read timed out. /private/fixtures/plan.md")==
+            "The SSH plan read timed out.")
     end},
     {"one action per checkpoint in plan order; only selected child rows appear",function()
         local card=view.draw(ui,detailed(),"Local",nil,"now")

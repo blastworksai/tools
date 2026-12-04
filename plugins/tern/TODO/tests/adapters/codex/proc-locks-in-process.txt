@@ -1,0 +1,13 @@
+# captured 2026-12-04T00:15:16Z after /new + one turn; agent pid 1678690 (codexbwai, in-process TUI)
+## /proc/locks FLOCK lines for pid 1678690
+5: FLOCK  ADVISORY  WRITE 1678690 fc:00:20325814 0 EOF
+19: FLOCK  ADVISORY  WRITE 1678690 fc:00:2101396 0 EOF
+20: FLOCK  ADVISORY  WRITE 1678690 fc:00:2100496 0 EOF
+## inode -> path (stat -c %i)
+20325814 
+2101396 ~/.codex/thread-writer-locks/01a23e66-9dce-7df0-830e-6c99a0482c99.lock
+2100496 ~/.codex/thread-writer-locks/01a23e66-9dc6-7bd1-a07a-b89a73db3f9f.lock
+## /proc/1678690/fd thread-writer-locks + rollouts
+61 -> ~/.codex/thread-writer-locks/01a23e66-9dc6-7bd1-a07a-b89a73db3f9f.lock
+75 -> ~/.codex/sessions/2026/12/04/rollout-2026-12-04T01-14-02-01a23e66-9dc6-7bd1-a07a-b89a73db3f9f.jsonl
+76 -> ~/.codex/thread-writer-locks/01a23e66-9dce-7df0-830e-6c99a0482c99.lock

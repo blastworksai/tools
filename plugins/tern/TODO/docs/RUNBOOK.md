@@ -1,38 +1,81 @@
 # TODO rollout runbook
 
-Blastworks.ai · MIT. Use the reviewed tools release and the existing release route. Live rollout requires separate authority for each target.
+Blastworks.ai · MIT. Use the reviewed tools release and the existing release route.
+Live rollout requires separate authority for each target.
 
-## Configure an execution host
+## Roll out 0.11.0
 
-1. Confirm the native Tern daemon and the immutable TODO package approved for that machine. Automatic setup on macOS, Windows and Linux requires an installed Python 3.11 or later. Use the normal desktop login for a local setup. The daemon must be able to verify the local Glitch root and the installed Claude or Codex executable.
-2. Install the local package with `tern plugin install "$TODO_PACKAGE"`. Use `tern plugin install --force "$TODO_PACKAGE"` for an approved update. Preserve plugin data. If the daemon is stopped, setup runs on its next eligible load.
-3. Enable **Do you use Glitch?** in TODO Settings on that host. An existing opt-in stays in effect across package updates. The helper uses an explicitly set `GLITCH_ROOT` in the daemon environment or an unambiguous owned local Glitch installation. Resolve any ownership or root ambiguity on that host before retrying. A connected window on another host does not authorize its remote daemon to write hook settings.
-4. Read `TODO hook setup` in the native daemon log. `installed` or `current` means the helper read back its hook configuration. `unconfigured` and `error` carry the reason. An interrupted run can retry at the next eligible load. Switching Glitch off stops future automatic setup. Use rollback or removal for hooks already registered.
-5. Open a fresh agent session in native Tern. In Codex, review and trust the intended TODO hooks through `/hooks`. The helper does not grant trust or restart agent sessions. Verify a real execute in that pane and inspect TODO's selected plan. A callback receipt alone does not prove that the view displays it.
+1. Confirm the native Tern daemon and the immutable TODO package approved for that machine. Python 3.11 or later must be installed on the machine where the agents run.
+2. Install the package with `tern plugin install "$TODO_PACKAGE"`. Use `tern plugin install --force "$TODO_PACKAGE"` for an approved update. Preserve plugin data.
+3. Reload. A view saved by 0.10.x is dropped and the pane shows a one-time notice. Attach the pane again under **Attach to**.
+4. Verify in a real pane on Linux. Start an agent, open **TODO** from the status bar and check that the agent's todo list shows. Run `/glitch-execute "plans/Fixture plan.md"` (Codex: `$glitch-execute`) and check that the plan section shows with the label **Last requested plan**.
+5. Check one pane in the same folder as another: each must show its own agent or "ambiguous", never the other's.
+6. On macOS or Windows the agent and plan sections must say "Agent tracking is Linux-only in this version", and the board section must still work.
 
-The installer writes a versioned companion under `<glitch-root>/_local/tern-todo/versions/` and a setup record under `_local/tern-todo/.setup/`. It refreshes the discoverable companion descriptor and docs when their existing copies match a known version. It merges Claude's local `.claude/settings.local.json` and Codex's effective `$CODEX_HOME/hooks.json`, or `~/.codex/hooks.json` by default. It preserves other hooks and settings. The engine's `.codex` directory cannot serve as an automatic setup target, including via an alias. Managed Glitch files remain under engine ownership.
+Nothing in 0.11.0 writes to an agent, a plan or a hook file.
 
-## Verify on the target
+## Read agents that run as another account (opt-in)
 
-- In Claude Code, use `/glitch-execute "plans/Fixture plan.md"`. In Codex, use `$glitch-execute "plans/Fixture plan.md"`. Confirm the correct title and a checkpoint change in TODO. In Codex 0.172.0, `/glitch-execute` is not accepted by the native slash menu.
-- Compare the fixture's bytes before and after the hook alone. Use a separate agreed legacy fixture to check the one scoped adoption command after the authorized block edit. The planning companion explains the block and the generic interface for other agents. [Planning companion](../integrations/glitch-plan-session-view/README.md)
-- Reset one of two panes and verify that the other remains bound. Claude `/clear` reports the reset in the same process. Codex `/new` reports the new session on its first prompt, so its old pane binding can remain visible until then. Confirm that ordinary turns and compaction preserve the binding.
-- Verify an already authorized native remote route with the same checks. The execution host owns its own opt-in and setup. Raw SSH without native Tern ancestry cannot publish. The viewer account needs permission to inspect the live process chain, read the plan and traverse its ancestor folders. Do not copy plans or credentials, forward sockets, or change permissions to work around a failed check.
+Needed only when Tern launches agents under another operating-system account, as the Blastworks estate does with `sudo -iu <seat>`.
+An administrator does this once per machine and repeats step 1 after every TODO update, because TODO shows `reader_missing` while the installed reader differs from the plugin's own copies.
 
-See the [validation record](VALIDATION.md) for measured Tern and CLI versions. Record the exact versions, reviewed source, installed hashes, native trust, view and remote results for each rollout. Automatic hook setup is for interactive native panes on macOS, Windows and Linux. Headless sessions, workers and read-only modes stay outside that scope.
+1. Get the release into a root-owned folder. Root never runs or copies files the viewer can change, so do not install from the plugin folder Tern uses.
 
-## Check, roll back or remove the hook setup
+   ```sh
+   sudo git clone --branch <tag> --depth 1 https://github.com/blastworksai/tools /usr/local/src/tern-tools
+   ```
 
-Run the installed package's helper as the same account. Use the actual absolute installed package and approved Glitch root. Turn off **Do you use Glitch?** before a rollback or removal to prevent a future eligible load from setting the hooks up again.
+   Use `git archive` of the tag into a root-owned folder instead if you prefer. To update, remove `/usr/local/src/tern-tools` as root and clone the new tag.
+2. Run the installer from that clone as root. It refuses a source folder, file or parent folder that is not owned by root or that group or others can write.
+   It byte-copies a fixed list of reader files to `/usr/local/lib/tern-todo/reader/`, never imports them, prints the sha256 of each and prints the sudoers line. It never edits sudoers.
+
+   ```sh
+   sudo python3 -I -S /usr/local/src/tern-tools/plugins/tern/TODO/bin/install_reader.py --source /usr/local/src/tern-tools/plugins/tern/TODO/bin
+   ```
+
+   Repeat steps 1 and 2 after every TODO update.
+3. Add the sudoers line the installer printed, with `visudo -f /etc/sudoers.d/tern-todo-reader`. Paste exactly that line and no other: do not widen its arguments by hand. Replace `<viewer>` with the account that runs Tern and `<agent-accounts>` with the agent accounts, never root, if the printed line shows those placeholders.
+4. Turn on **Read agents that run as another account?** in TODO Settings.
+5. Verify with a pane whose agent runs as another account. The sections must show that agent's todos. A refusal must show the sudo message and never prompt.
+
+   Under sudo the reader ignores session hints and the Glitch root argument. An idle Kimi session under another account shows "session not identifiable", and plans resolve from the agent's own folder.
+
+To undo: turn the setting Off, delete the sudoers file, and remove `/usr/local/lib/tern-todo/` and `/usr/local/src/tern-tools` as root.
+
+## After release: remove the old companion
+
+This step needs the owner's yes, because it deletes files and edits hook settings.
+Run it only after 0.11.0 is live.
+The old installer is no longer in the tree. It imports its sibling modules `entry_hook` and `install_files`, and it reads `plugin.toml` two folders above itself, so extract the manifest and the whole old folder together, keeping the layout, into private scratch (mode 0700):
 
 ```sh
-python3 -I "$TODO_INSTALLED/integrations/glitch-plan-session-view/install_hooks.py" --root "$GLITCH_ROOT" --action check
-python3 -I "$TODO_INSTALLED/integrations/glitch-plan-session-view/install_hooks.py" --root "$GLITCH_ROOT" --action rollback
-python3 -I "$TODO_INSTALLED/integrations/glitch-plan-session-view/install_hooks.py" --root "$GLITCH_ROOT" --action remove
+SCRATCH=$(mktemp -d /var/tmp/todo-old-XXXXXX)
+git -C /opt/glitch/workspaces/tools archive cb7079b plugins/tern/TODO/plugin.toml plugins/tern/TODO/integrations/glitch-plan-session-view | tar -x -C "$SCRATCH"
+OLD="$SCRATCH/plugins/tern/TODO/integrations/glitch-plan-session-view"
 ```
 
-Use one action at a time. `check` reads back the current recorded registration. `rollback` restores the recorded prior TODO registration. `remove` removes the identified TODO hooks. Other hooks and permission settings stay intact. If readback reports conflicting edits, stop and reconcile that account's settings before retrying. Start a fresh agent session to verify the result. Keep the canonical plans and the separate native TODO package data. Removing the package itself is a distinct action (`tern plugin remove todo`).
+1. Remove the hooks with the installer's own scoped action, as each account where it was set up:
 
-For an approved runtime at a nonstandard location, the installer also accepts `--claude-executable` and `--codex-executable` with absolute native executable paths. It still checks ownership, permissions and version before registering hooks.
+   ```sh
+   python3 -I "$OLD/install_hooks.py" --root /opt/glitch --action remove
+   ```
 
-The manual publisher and reader retain their native metadata protections and platform boundaries. Linux metadata access uses the existing `agents` group where available. macOS and Windows use owner-only caches. A cooperating writer's record lock serializes replacements and cleanup. Cleanup's final check and unlink are separate operations against a writer outside that lock. [Validation record](VALIDATION.md)
+   `remove` takes `--root` (the Glitch root) and `--action remove`; `--plugin-data` is not needed. It edits the Brain's local Claude settings (`/opt/glitch/.claude/settings.local.json`, three TODO entries) and the Codex `hooks.json` of that account (`$CODEX_HOME/hooks.json`, else `~/.codex/hooks.json`). Run it once for each account whose Codex `hooks.json` it wrote, with that account's `CODEX_HOME`. Other hooks and settings stay.
+2. Read back by searching the files, not with `--action check`: after a removal `check` reports "unconfigured" before it looks at any hook file. Run these for each settings file and `hooks.json` the removal touched. Each must print nothing.
+
+   ```sh
+   grep -n 'tern-todo\|entry_hook' /opt/glitch/.claude/settings.local.json "${CODEX_HOME:-$HOME/.codex}/hooks.json"
+   ```
+
+   Open each file and confirm that only unrelated hooks are left. If the removal reported conflicting edits, stop and reconcile that file by hand.
+3. Only after a clean readback, delete the companion folder `/opt/glitch/_local/tern-todo/` and the scratch folder `$SCRATCH`.
+4. Start a fresh agent session and confirm that it starts without a TODO hook.
+
+The canonical plans and the TODO package data are not touched.
+Removing the package itself is a separate action (`tern plugin remove todo`).
+
+## Roll back
+
+Install the previous package with `tern plugin install --force "$PREVIOUS_PACKAGE"`.
+Do not run the companion removal before the release is accepted, because 0.10.x needs its hooks.
+See the [validation record](VALIDATION.md) for the checks to repeat after a rollback.

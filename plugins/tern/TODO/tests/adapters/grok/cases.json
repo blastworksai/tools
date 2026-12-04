@@ -1,0 +1,967 @@
+[
+  {
+    "name": "tui-one-registry-entry",
+    "kind": "positive",
+    "note": "one registry entry for pid + pid_start: exact; the latest plan record is the list; the displayAsSkill chunk is the invocation; a hint naming another session is ignored",
+    "files": [
+      {
+        "src": "active_sessions.one-session.json",
+        "dst": ".grok/active_sessions.json"
+      },
+      {
+        "src": "sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e64-bb70-7491-950c-8728a0bee831/updates.jsonl",
+        "dst": ".grok/sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e64-bb70-7491-950c-8728a0bee831/updates.jsonl"
+      },
+      {
+        "src": "sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e64-bb70-7491-950c-8728a0bee831/chat_history.jsonl",
+        "dst": ".grok/sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e64-bb70-7491-950c-8728a0bee831/chat_history.jsonl"
+      },
+      {
+        "src": "logs-unified.pid-excerpt.jsonl",
+        "dst": ".grok/logs/unified.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1677120,
+        "comm": "sudo",
+        "argv": [
+          "sudo",
+          "-iu",
+          "probeuser",
+          "grok",
+          "-m",
+          "grok-4.7-build-fast"
+        ],
+        "start_ticks": 4416840
+      },
+      {
+        "pid": 1677128,
+        "comm": "grok",
+        "argv": [
+          "grok",
+          "-m",
+          "grok-4.7-build-fast"
+        ],
+        "start_ticks": 4416847,
+        "ppid": 1677120
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1677128,
+        "expect": {
+          "identify": true,
+          "locate": {
+            "status": "ok",
+            "proof": "exact",
+            "ref": "01a23e64-bb70-7491-950c-8728a0bee831",
+            "cwd": "/var/tmp/claudekk-todo-probes/grok-probeuser"
+          },
+          "read": {
+            "todo_status": "ok",
+            "todos": [
+              {
+                "text": "probe alpha",
+                "state": "done"
+              },
+              {
+                "text": "probe beta",
+                "state": "pending"
+              },
+              {
+                "text": "probe gamma",
+                "state": "pending"
+              }
+            ],
+            "invocations": [
+              "/var/tmp/claudekk-todo-probes/grok-probeuser/plan-probe.md"
+            ],
+            "boundary_seen": false
+          }
+        },
+        "hint": "01a23e66-552e-7062-95b1-f13e097fffeb"
+      },
+      {
+        "pid": 1677120,
+        "expect": {
+          "identify": false,
+          "locate": {
+            "status": "session_unknown"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "merge-delta-is-not-the-list",
+    "kind": "positive",
+    "note": "mid-turn: the newest record is a todo_write merge:true delta (one item, completed); the list stays the latest plan record (three pending)",
+    "files": [
+      {
+        "src": "active_sessions.one-session.json",
+        "dst": ".grok/active_sessions.json"
+      },
+      {
+        "src": "derived/updates-mid-turn-delta.jsonl",
+        "dst": ".grok/sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e64-bb70-7491-950c-8728a0bee831/updates.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1677128,
+        "comm": "grok",
+        "argv": [
+          "grok",
+          "-m",
+          "grok-4.7-build-fast"
+        ],
+        "start_ticks": 4416847,
+        "ppid": 1677120
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1677128,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "proof": "exact",
+            "ref": "01a23e64-bb70-7491-950c-8728a0bee831"
+          },
+          "read": {
+            "todo_status": "ok",
+            "todos": [
+              {
+                "text": "probe alpha",
+                "state": "pending"
+              },
+              {
+                "text": "probe beta",
+                "state": "pending"
+              },
+              {
+                "text": "probe gamma",
+                "state": "pending"
+              }
+            ],
+            "invocations": []
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "plan-record-emptied",
+    "kind": "positive",
+    "note": "a later plan record with no entries: a valid empty list",
+    "files": [
+      {
+        "src": "active_sessions.one-session.json",
+        "dst": ".grok/active_sessions.json"
+      },
+      {
+        "src": "derived/updates-plan-cleared.jsonl",
+        "dst": ".grok/sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e64-bb70-7491-950c-8728a0bee831/updates.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1677128,
+        "comm": "grok",
+        "argv": [
+          "grok",
+          "-m",
+          "grok-4.7-build-fast"
+        ],
+        "start_ticks": 4416847,
+        "ppid": 1677120
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1677128,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "ref": "01a23e64-bb70-7491-950c-8728a0bee831"
+          },
+          "read": {
+            "todo_status": "ok_empty",
+            "todos": [],
+            "invocations": [
+              "/var/tmp/claudekk-todo-probes/grok-probeuser/plan-probe.md"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "plan-entry-field-renamed",
+    "kind": "drift",
+    "note": "plan entries carry title instead of content",
+    "files": [
+      {
+        "src": "active_sessions.one-session.json",
+        "dst": ".grok/active_sessions.json"
+      },
+      {
+        "src": "derived/updates-drift-entry-renamed.jsonl",
+        "dst": ".grok/sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e64-bb70-7491-950c-8728a0bee831/updates.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1677128,
+        "comm": "grok",
+        "argv": [
+          "grok",
+          "-m",
+          "grok-4.7-build-fast"
+        ],
+        "start_ticks": 4416847,
+        "ppid": 1677120
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1677128,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "ref": "01a23e64-bb70-7491-950c-8728a0bee831"
+          },
+          "read": {
+            "todo_status": "format_changed",
+            "todos": []
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "plan-status-word-unknown",
+    "kind": "drift",
+    "note": "the latest plan record uses a status word outside the vocabulary",
+    "files": [
+      {
+        "src": "active_sessions.one-session.json",
+        "dst": ".grok/active_sessions.json"
+      },
+      {
+        "src": "derived/updates-drift-status-word.jsonl",
+        "dst": ".grok/sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e64-bb70-7491-950c-8728a0bee831/updates.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1677128,
+        "comm": "grok",
+        "argv": [
+          "grok",
+          "-m",
+          "grok-4.7-build-fast"
+        ],
+        "start_ticks": 4416847,
+        "ppid": 1677120
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1677128,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "ref": "01a23e64-bb70-7491-950c-8728a0bee831"
+          },
+          "read": {
+            "todo_status": "format_changed",
+            "todos": []
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "cold-start-first-prompt",
+    "kind": "cold_start",
+    "note": "only the first user chunk is written: no list yet, no invocation",
+    "files": [
+      {
+        "src": "active_sessions.one-session.json",
+        "dst": ".grok/active_sessions.json"
+      },
+      {
+        "src": "derived/updates-cold-start.jsonl",
+        "dst": ".grok/sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e64-bb70-7491-950c-8728a0bee831/updates.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1677128,
+        "comm": "grok",
+        "argv": [
+          "grok",
+          "-m",
+          "grok-4.7-build-fast"
+        ],
+        "start_ticks": 4416847,
+        "ppid": 1677120
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1677128,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "proof": "exact",
+            "ref": "01a23e64-bb70-7491-950c-8728a0bee831"
+          },
+          "read": {
+            "todo_status": "none",
+            "todos": [],
+            "invocations": [],
+            "boundary_seen": false
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "cold-start-no-session-folder",
+    "kind": "cold_start",
+    "note": "registered at start, nothing written yet: exact, no list",
+    "files": [
+      {
+        "src": "active_sessions.one-session.json",
+        "dst": ".grok/active_sessions.json"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1677128,
+        "comm": "grok",
+        "argv": [
+          "grok",
+          "-m",
+          "grok-4.7-build-fast"
+        ],
+        "start_ticks": 4416847,
+        "ppid": 1677120
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1677128,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "proof": "exact",
+            "ref": "01a23e64-bb70-7491-950c-8728a0bee831",
+            "cwd": "/var/tmp/claudekk-todo-probes/grok-probeuser"
+          },
+          "read": {
+            "todo_status": "none",
+            "todos": [],
+            "invocations": []
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "after-clear-pager-names-new-session",
+    "kind": "after_clear",
+    "note": "two registry entries for the pid; the latest grok-pager line for the pid names the new sid: exact; the old session list is not read",
+    "files": [
+      {
+        "src": "active_sessions.after-clear.json",
+        "dst": ".grok/active_sessions.json"
+      },
+      {
+        "src": "sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e64-bb70-7491-950c-8728a0bee831/updates.jsonl",
+        "dst": ".grok/sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e64-bb70-7491-950c-8728a0bee831/updates.jsonl"
+      },
+      {
+        "src": "sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e66-552e-7062-95b1-f13e097fffeb/updates.jsonl",
+        "dst": ".grok/sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e66-552e-7062-95b1-f13e097fffeb/updates.jsonl"
+      },
+      {
+        "src": "sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e64-bb70-7491-950c-8728a0bee831/chat_history.jsonl",
+        "dst": ".grok/sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e64-bb70-7491-950c-8728a0bee831/chat_history.jsonl"
+      },
+      {
+        "src": "logs-unified.pid-excerpt.jsonl",
+        "dst": ".grok/logs/unified.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1677128,
+        "comm": "grok",
+        "argv": [
+          "grok",
+          "-m",
+          "grok-4.7-build-fast"
+        ],
+        "start_ticks": 4416847,
+        "ppid": 1677120
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1677128,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "proof": "exact",
+            "ref": "01a23e66-552e-7062-95b1-f13e097fffeb",
+            "cwd": "/var/tmp/claudekk-todo-probes/grok-probeuser"
+          },
+          "read": {
+            "todo_status": "none",
+            "todos": [],
+            "invocations": [],
+            "boundary_seen": false
+          }
+        },
+        "hint": "01a23e64-bb70-7491-950c-8728a0bee831"
+      }
+    ]
+  },
+  {
+    "name": "after-clear-other-pid-line-last",
+    "kind": "after_clear",
+    "note": "the newest pager line is another pid naming the old sid: only this pid's lines count",
+    "files": [
+      {
+        "src": "active_sessions.after-clear.json",
+        "dst": ".grok/active_sessions.json"
+      },
+      {
+        "src": "sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e64-bb70-7491-950c-8728a0bee831/updates.jsonl",
+        "dst": ".grok/sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e64-bb70-7491-950c-8728a0bee831/updates.jsonl"
+      },
+      {
+        "src": "sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e66-552e-7062-95b1-f13e097fffeb/updates.jsonl",
+        "dst": ".grok/sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e66-552e-7062-95b1-f13e097fffeb/updates.jsonl"
+      },
+      {
+        "src": "derived/unified.other-pid-last.jsonl",
+        "dst": ".grok/logs/unified.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1677128,
+        "comm": "grok",
+        "argv": [
+          "grok",
+          "-m",
+          "grok-4.7-build-fast"
+        ],
+        "start_ticks": 4416847,
+        "ppid": 1677120
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1677128,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "proof": "exact",
+            "ref": "01a23e66-552e-7062-95b1-f13e097fffeb"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "after-clear-no-pager-line-hint",
+    "kind": "after_clear",
+    "note": "no log: the host hint names one of the two registered sessions -> last_seen",
+    "files": [
+      {
+        "src": "active_sessions.after-clear.json",
+        "dst": ".grok/active_sessions.json"
+      },
+      {
+        "src": "sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e64-bb70-7491-950c-8728a0bee831/updates.jsonl",
+        "dst": ".grok/sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e64-bb70-7491-950c-8728a0bee831/updates.jsonl"
+      },
+      {
+        "src": "sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e66-552e-7062-95b1-f13e097fffeb/updates.jsonl",
+        "dst": ".grok/sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e66-552e-7062-95b1-f13e097fffeb/updates.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1677128,
+        "comm": "grok",
+        "argv": [
+          "grok",
+          "-m",
+          "grok-4.7-build-fast"
+        ],
+        "start_ticks": 4416847,
+        "ppid": 1677120
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1677128,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "proof": "last_seen",
+            "ref": "01a23e64-bb70-7491-950c-8728a0bee831",
+            "cwd": "/var/tmp/claudekk-todo-probes/grok-probeuser"
+          },
+          "read": {
+            "todo_status": "ok",
+            "todos": [
+              {
+                "text": "probe alpha",
+                "state": "done"
+              },
+              {
+                "text": "probe beta",
+                "state": "pending"
+              },
+              {
+                "text": "probe gamma",
+                "state": "pending"
+              }
+            ],
+            "invocations": [
+              "/var/tmp/claudekk-todo-probes/grok-probeuser/plan-probe.md"
+            ]
+          }
+        },
+        "hint": "01a23e64-bb70-7491-950c-8728a0bee831"
+      }
+    ]
+  },
+  {
+    "name": "after-clear-no-pager-line-no-hint",
+    "kind": "after_clear",
+    "note": "no log, no hint: ambiguous, never the newest entry",
+    "files": [
+      {
+        "src": "active_sessions.after-clear.json",
+        "dst": ".grok/active_sessions.json"
+      },
+      {
+        "src": "sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e64-bb70-7491-950c-8728a0bee831/updates.jsonl",
+        "dst": ".grok/sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e64-bb70-7491-950c-8728a0bee831/updates.jsonl"
+      },
+      {
+        "src": "sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e66-552e-7062-95b1-f13e097fffeb/updates.jsonl",
+        "dst": ".grok/sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e66-552e-7062-95b1-f13e097fffeb/updates.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1677128,
+        "comm": "grok",
+        "argv": [
+          "grok",
+          "-m",
+          "grok-4.7-build-fast"
+        ],
+        "start_ticks": 4416847,
+        "ppid": 1677120
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1677128,
+        "expect": {
+          "locate": {
+            "status": "ambiguous",
+            "proof": null,
+            "ref": null
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "after-clear-pager-sid-not-registered",
+    "kind": "after_clear",
+    "note": "this pid's only pager line names a sid outside its registry entries (an older process on the pid); the hint names an unregistered sid: ambiguous",
+    "files": [
+      {
+        "src": "active_sessions.after-clear.json",
+        "dst": ".grok/active_sessions.json"
+      },
+      {
+        "src": "sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e64-bb70-7491-950c-8728a0bee831/updates.jsonl",
+        "dst": ".grok/sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e64-bb70-7491-950c-8728a0bee831/updates.jsonl"
+      },
+      {
+        "src": "sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e66-552e-7062-95b1-f13e097fffeb/updates.jsonl",
+        "dst": ".grok/sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e66-552e-7062-95b1-f13e097fffeb/updates.jsonl"
+      },
+      {
+        "src": "derived/unified.foreign-sid.jsonl",
+        "dst": ".grok/logs/unified.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1677128,
+        "comm": "grok",
+        "argv": [
+          "grok",
+          "-m",
+          "grok-4.7-build-fast"
+        ],
+        "start_ticks": 4416847,
+        "ppid": 1677120
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1677128,
+        "expect": {
+          "locate": {
+            "status": "ambiguous",
+            "proof": null,
+            "ref": null
+          }
+        },
+        "hint": "01a23e50-0000-7000-8000-000000000001"
+      }
+    ]
+  },
+  {
+    "name": "after-clear-hint-session-gone",
+    "kind": "after_clear",
+    "note": "hint names a registered sid whose session folder is gone: not accepted",
+    "files": [
+      {
+        "src": "active_sessions.after-clear.json",
+        "dst": ".grok/active_sessions.json"
+      },
+      {
+        "src": "sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e66-552e-7062-95b1-f13e097fffeb/updates.jsonl",
+        "dst": ".grok/sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e66-552e-7062-95b1-f13e097fffeb/updates.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1677128,
+        "comm": "grok",
+        "argv": [
+          "grok",
+          "-m",
+          "grok-4.7-build-fast"
+        ],
+        "start_ticks": 4416847,
+        "ppid": 1677120
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1677128,
+        "expect": {
+          "locate": {
+            "status": "ambiguous",
+            "proof": null
+          }
+        },
+        "hint": "01a23e64-bb70-7491-950c-8728a0bee831"
+      }
+    ]
+  },
+  {
+    "name": "two-plans-latest-last",
+    "kind": "two_plans",
+    "note": "two displayAsSkill invocations oldest first; a plain typed /glitch-execute between them is not trusted",
+    "files": [
+      {
+        "src": "active_sessions.one-session.json",
+        "dst": ".grok/active_sessions.json"
+      },
+      {
+        "src": "derived/updates-two-plans.jsonl",
+        "dst": ".grok/sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e64-bb70-7491-950c-8728a0bee831/updates.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1677128,
+        "comm": "grok",
+        "argv": [
+          "grok",
+          "-m",
+          "grok-4.7-build-fast"
+        ],
+        "start_ticks": 4416847,
+        "ppid": 1677120
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1677128,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "ref": "01a23e64-bb70-7491-950c-8728a0bee831"
+          },
+          "read": {
+            "todo_status": "ok",
+            "todos": [
+              {
+                "text": "probe alpha",
+                "state": "done"
+              },
+              {
+                "text": "probe beta",
+                "state": "pending"
+              },
+              {
+                "text": "probe gamma",
+                "state": "pending"
+              }
+            ],
+            "invocations": [
+              "/var/tmp/claudekk-todo-probes/grok-probeuser/plan-probe.md",
+              "/var/tmp/claudekk-todo-probes/grok-probeuser/plan-probe-2.md"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "registry-entry-of-dead-pid",
+    "kind": "stale_pid_dead",
+    "note": "the registry entry names a pid that is gone; a new grok at another pid has no entry and no session fd",
+    "files": [
+      {
+        "src": "active_sessions.one-session.json",
+        "dst": ".grok/active_sessions.json"
+      },
+      {
+        "src": "sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e64-bb70-7491-950c-8728a0bee831/updates.jsonl",
+        "dst": ".grok/sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e64-bb70-7491-950c-8728a0bee831/updates.jsonl"
+      },
+      {
+        "src": "logs-unified.pid-excerpt.jsonl",
+        "dst": ".grok/logs/unified.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1688888,
+        "comm": "grok",
+        "argv": [
+          "grok",
+          "-m",
+          "grok-4.7-build-fast"
+        ],
+        "start_ticks": 4500000,
+        "ppid": 1677120
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1688888,
+        "expect": {
+          "locate": {
+            "status": "session_unknown",
+            "proof": null,
+            "ref": null
+          }
+        },
+        "hint": "01a23e64-bb70-7491-950c-8728a0bee831"
+      }
+    ]
+  },
+  {
+    "name": "registry-empty-after-exit",
+    "kind": "stale_pid_dead",
+    "note": "after exit the registry is empty; leftover session folders are never used",
+    "files": [
+      {
+        "src": "active_sessions.after-exit.json",
+        "dst": ".grok/active_sessions.json"
+      },
+      {
+        "src": "sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e64-bb70-7491-950c-8728a0bee831/updates.jsonl",
+        "dst": ".grok/sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e64-bb70-7491-950c-8728a0bee831/updates.jsonl"
+      },
+      {
+        "src": "sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e66-552e-7062-95b1-f13e097fffeb/updates.jsonl",
+        "dst": ".grok/sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e66-552e-7062-95b1-f13e097fffeb/updates.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1677128,
+        "comm": "grok",
+        "argv": [
+          "grok",
+          "-m",
+          "grok-4.7-build-fast"
+        ],
+        "start_ticks": 4416847,
+        "ppid": 1677120
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1677128,
+        "expect": {
+          "locate": {
+            "status": "session_unknown",
+            "proof": null,
+            "ref": null
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "pid-reused-other-start",
+    "kind": "stale_pid_reused",
+    "note": "same pid, other start ticks: the entries and this pid's pager lines belong to another process",
+    "files": [
+      {
+        "src": "active_sessions.after-clear.json",
+        "dst": ".grok/active_sessions.json"
+      },
+      {
+        "src": "sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e64-bb70-7491-950c-8728a0bee831/updates.jsonl",
+        "dst": ".grok/sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e64-bb70-7491-950c-8728a0bee831/updates.jsonl"
+      },
+      {
+        "src": "sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e66-552e-7062-95b1-f13e097fffeb/updates.jsonl",
+        "dst": ".grok/sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e66-552e-7062-95b1-f13e097fffeb/updates.jsonl"
+      },
+      {
+        "src": "logs-unified.pid-excerpt.jsonl",
+        "dst": ".grok/logs/unified.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1677128,
+        "comm": "grok",
+        "argv": [
+          "grok",
+          "-m",
+          "grok-4.7-build-fast"
+        ],
+        "start_ticks": 4416900,
+        "ppid": 1677120
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1677128,
+        "expect": {
+          "locate": {
+            "status": "session_unknown",
+            "proof": null,
+            "ref": null
+          }
+        },
+        "hint": "01a23e66-552e-7062-95b1-f13e097fffeb"
+      }
+    ]
+  },
+  {
+    "name": "two-panes-one-folder",
+    "kind": "two_panes_same_cwd",
+    "note": "two grok processes in the same cwd each have their own registry entry",
+    "files": [
+      {
+        "src": "derived/active_sessions.two-panes.json",
+        "dst": ".grok/active_sessions.json"
+      },
+      {
+        "src": "sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e64-bb70-7491-950c-8728a0bee831/updates.jsonl",
+        "dst": ".grok/sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e64-bb70-7491-950c-8728a0bee831/updates.jsonl"
+      },
+      {
+        "src": "sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e66-552e-7062-95b1-f13e097fffeb/updates.jsonl",
+        "dst": ".grok/sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes%2Fgrok-probeuser/01a23e66-552e-7062-95b1-f13e097fffeb/updates.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1677128,
+        "comm": "grok",
+        "argv": [
+          "grok",
+          "-m",
+          "grok-4.7-build-fast"
+        ],
+        "start_ticks": 4416847,
+        "ppid": 1677120
+      },
+      {
+        "pid": 1680001,
+        "comm": "grok",
+        "argv": [
+          "grok",
+          "-m",
+          "grok-4.7-build-fast"
+        ],
+        "start_ticks": 4420000,
+        "ppid": 1677120
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1677128,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "proof": "exact",
+            "ref": "01a23e64-bb70-7491-950c-8728a0bee831",
+            "cwd": "/var/tmp/claudekk-todo-probes/grok-probeuser"
+          },
+          "read": {
+            "todo_status": "ok",
+            "todos": [
+              {
+                "text": "probe alpha",
+                "state": "done"
+              },
+              {
+                "text": "probe beta",
+                "state": "pending"
+              },
+              {
+                "text": "probe gamma",
+                "state": "pending"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "pid": 1680001,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "proof": "exact",
+            "ref": "01a23e66-552e-7062-95b1-f13e097fffeb",
+            "cwd": "/var/tmp/claudekk-todo-probes/grok-probeuser"
+          },
+          "read": {
+            "todo_status": "none",
+            "todos": []
+          }
+        }
+      }
+    ]
+  }
+]

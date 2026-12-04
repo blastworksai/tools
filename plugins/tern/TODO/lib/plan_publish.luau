@@ -1,26 +1,31 @@
 --!strict
--- The last plan a TODO panel validated, as the text of ONE hidden node in the panel's own view (key `plan-sync`).
+-- The plan a TODO panel last detected, as the text of ONE hidden node in the panel's own view (key `plan-sync`).
 -- The window reads that node through the pane surface (lib/plan_read), so it works wherever the session runs: plugin
 -- KV is per machine, a pane surface is not. A failed read, a closed panel or a fresh start removes the plan, so a
 -- window never syncs a stale success.
--- The text is JSON {v, rev, wait, plan?, too_large?}. `rev` changes whenever the plan changes (the window's
--- "already synced" gate compares it); `wait` echoes the host's wait-for-publication flag, which the window sets by event.
+-- The text is JSON {v = 2, rev, open, plan?, too_large?}. `rev` changes whenever the plan changes (the window's
+-- "already synced" gate compares it). `open` counts the view's Open board clicks: the window opens the board when it
+-- sees the count rise (cx.board is window-only), and the count never moves `rev`, so a click never re-syncs.
+-- v 1 (TODO 0.10.x) also carried a `wait` flag for publication waits; that road is gone, and plan_read refuses v 1.
 -- A plan whose JSON passes LIMIT is never cut: the node carries `too_large` instead. Blastworks.ai; MIT.
 local publication = {}
 
 publication.KEY = "plan-sync"
 publication.ROLE = "todo.plan"
+publication.VERSION = 2
 publication.LIMIT = 60000 -- bytes of node text; the surface read is capped at 64000 characters
 
 export type Publisher = {
     publish: (plan: any?) -> (),
     clear: () -> (),
-    payload: (wait: boolean) -> string,
+    requestOpen: () -> (),
+    payload: () -> string,
 }
 
 function publication.new(encode: (value: any) -> string, now: () -> number): Publisher
     local encoded: string? = nil
     local rev = 0
+    local open = 0
     local self = {} :: Publisher
     local function bump() rev = math.max(rev + 1, math.floor(now())) end
     function self.publish(plan: any?)
@@ -34,8 +39,9 @@ function publication.new(encode: (value: any) -> string, now: () -> number): Pub
         encoded = nil
         bump()
     end
-    function self.payload(wait: boolean): string
-        local head = '{"v":1,"rev":' .. string.format("%.0f", rev) .. ',"wait":' .. (if wait then "true" else "false")
+    function self.requestOpen() open += 1 end
+    function self.payload(): string
+        local head = '{"v":2,"rev":' .. string.format("%.0f", rev) .. ',"open":' .. string.format("%.0f", open)
         if encoded == nil then return head .. "}" end
         local text = head .. ',"plan":' .. encoded .. "}"
         if #text > publication.LIMIT then return head .. ',"too_large":true}' end

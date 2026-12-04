@@ -1,0 +1,16 @@
+# Grok fixture provenance
+
+- CLI: Grok Build 1.0.97 [stable] (`grok --version`: `grok 1.0.97 (945b2101f8a1) [stable]`); v1.0.100 was offered but not installed.
+- Captured: 4 Dec 2026, VM dev-blastworks (Linux), by probe helper B.
+- Launch mode: interactive TUI in a Python pty (not a Tern pane): `python3 pty driver (claudekk) -> sudo (root) -> sudo -> grok (run account)`, `grok -m grok-4.7-build-fast`, cwd `/var/tmp/claudekk-todo-probes/grok-<name>`.
+- Run account: the human operator account (Grok runs there on the estate). Its name is replaced by `probeuser` in every path and directory name (`/home/<name>` -> `/home/probeuser`, `grok-<name>` -> `grok-probeuser`, including the url-encoded session folder). No other byte is changed.
+- Process identity: `/proc/<pid>/exe` = `/opt/agents/grok/.grok/downloads/grok-1.0.97-linux-x86_64` (versioned binary behind the `grok` symlink); `comm` = `grok`; `cmdline` = `grok -m grok-4.7-build-fast`.
+- `active_sessions.one-session.json`: `~/.grok/active_sessions.json` right after start (re-typed from the captured `cat` output, same layout). `pid_start` equals `/proc/<pid>/stat` field 22 exactly (`proc-1677128-stat-field22.txt`).
+- `active_sessions.after-clear.json`: after `/clear` there are TWO entries with the same pid and pid_start; the old session stays registered (Grok keeps it switchable via `/dashboard`). `opened_at` differs.
+- `active_sessions.after-exit.json`: after SIGTERM to the grok pid both entries are removed (`[]`).
+- `logs-unified.pid-excerpt.jsonl`: the `src:"grok-pager"` lines of `~/.grok/logs/unified.jsonl` for the probe pid (`session.create.done`, `prompt.acp_send.start`, `turn.complete`); each carries `pid` and the foreground `sid`. Other lines and other processes' lines dropped.
+- `sessions/…/01a23e64-…/updates.jsonl`: excerpt. Kept: `user_message_chunk`, `todo_write` `tool_call` / `tool_call_update`, the `Todo` rawOutput updates, `plan` updates, `turn_completed`. Dropped: hook executions, thought and message chunks.
+- `sessions/…/01a23e64-…/chat_history.jsonl`: only the two `<user_query>` user records (the todo request and the `/glitch-execute` skill expansion). Dropped: system prompt, user rules, skill list reminder, MCP reminder, assistant/reasoning/tool records.
+- `sessions/…/01a23e66-…/updates.jsonl`: first three records of the session created by `/clear`.
+- Not captured: `system_prompt.txt`, `tool_definitions.json`, `prompt_context.json`, `signals.json`, `usage.json`, `summary.json`, `events.jsonl`.
+- The redaction grep is clean for this folder.

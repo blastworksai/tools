@@ -1,0 +1,345 @@
+"""Muse Code adapter for TODO watch (SKILLS-360). Blastworks.ai; MIT.
+
+Binding contract: bin/adapters/CONTRACT.md. Evidence (CP1, Muse Code 1.4.25, Linux; TUI and `muse acp`):
+- The running process is `/opt/agents/muse/muse-bin-<version>` (comm `muse-bin-1.4.25`, the
+  first 15 bytes); `/usr/bin/muse` is a bash launcher that execs it. `muse acp` is the same
+  binary with `acp` in argv.
+- The live session is the one whose `~/.local/share/muse/sessions/YYYY/MM/DD/<sid>/.session.lock`
+  the process holds with a FLOCK WRITE now: matched by dev:inode in /proc/locks for this pid,
+  or by an fd of this pid whose fdinfo carries a lock. /clear releases the old lock and takes
+  the new session's. The registry `~/.local/share/muse/runtime/muse/sessions/<sid>.json` and
+  the lock file's text carry a pid only (no start time) and stay behind after a kill, so they
+  are never evidence on their own; this adapter does not read them.
+- Records: `<session dir>/session.jsonl`, mostly one JSON event per line; a
+  `retained_frame` line nests events as escaped JSON in `children[].record_json`.
+- Todos: the latest `runtime.session` event `todo_snapshot_updated` (highest `revision`) holds
+  the FULL list `items[{text, status}]`; the `write_todos` call arguments are never read.
+- Trusted plan invocation: the user's own prompt text in the run `started` event
+  (`event.prompt`) of this session's stream, when it starts with `/glitch-execute`. The model's
+  `read_skill` call and the `skill_read_observed` event are never trusted.
+- Boundary: a `session.end` event, or the new session's start (`runtime.command_intake.received`
+  with command kind `session_start` carrying `previous_session_stream`, or any record with
+  `activation_source: "clear"`). /clear writes a new session folder, so the boundary seen in
+  the located file is that session's own start.
+Unproven: the file tool names used for plan_touch (no read/edit call was captured).
+Stdlib and common only."""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import re
+
+import common
+
+NAME = 'muse'
+
+_SESSION_ID = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
+_DATE_PARTS = (re.compile(r'[0-9]{4}'), re.compile(r'[0-9]{2}'), re.compile(r'[0-9]{2}'))
+_MAX_SCAN_ENTRIES = 8192
+_HEAD_BYTES = 256 * 1024
+_MAX_NESTED = 1024 * 1024
+_MAX_ARGS = 64 * 1024
+_COMMAND = re.compile(r'/glitch-execute(?:\s|$)')
+_TOUCH_TOOLS = re.compile(r'(?:read|read_file|view|view_file|edit|edit_file|write|write_file|create_file|'
+                          r'str_replace|replace|apply_patch|multi_edit)')
+_PATH_KEYS = ('path', 'file_path', 'filePath', 'target_file')
+
+
+def _unknown(status: str = 'session_unknown', ref: str | None = None) -> dict:
+    return {'status': status, 'ref': ref, 'proof': None, 'cwd': None, 'files': {}}
+
+
+def identify(proc: dict) -> bool:
+    """The muse binary by comm (`muse-bin-<ver>` or `muse`) or by argv[0] basename."""
+    comm = proc.get('comm') or ''
+    argv = proc.get('argv') or []
+    first = os.path.basename(argv[0]) if argv and isinstance(argv[0], str) else ''
+    return any(name == 'muse' or name.startswith('muse-bin-') for name in (comm, first))
+
+
+# --------------------------------------------------------------------------- locate
+
+def _lock_parts(path: str, sessions: Path) -> str | None:
+    """The session id when path is sessions/YYYY/MM/DD/<sid>/.session.lock, else None."""
+    prefix = str(sessions) + '/'
+    if not path.startswith(prefix):
+        return None
+    parts = path[len(prefix):].split('/')
+    if len(parts) != 5 or parts[4] != '.session.lock' or not _SESSION_ID.fullmatch(parts[3]):
+        return None
+    if not all(pattern.fullmatch(part) for pattern, part in zip(_DATE_PARTS, parts[:3])):
+        return None
+    return parts[3]
+
+
+def _scan_lock_files(sessions: Path):
+    """Every sessions/YYYY/MM/DD/<sid>/.session.lock, newest day first, bounded."""
+    seen = 0
+
+    def listing(folder: Path, pattern) -> list[str]:
+        nonlocal seen
+        try:
+            with common.scan_folder(folder, [sessions]) as entries:
+                names = sorted((entry.name for entry in entries if pattern.fullmatch(entry.name)), reverse=True)
+        except (OSError, ValueError):
+            return []
+        seen += len(names)
+        return names
+
+    for year in listing(sessions, _DATE_PARTS[0]):
+        for month in listing(sessions / year, _DATE_PARTS[1]):
+            for day in listing(sessions / year / month, _DATE_PARTS[2]):
+                for sid in listing(sessions / year / month / day, _SESSION_ID):
+                    if seen > _MAX_SCAN_ENTRIES:
+                        return
+                    yield sessions / year / month / day / sid / '.session.lock'
+
+
+def _head_cwd(path: Path, root: Path, pid: int) -> str | None:
+    """cwd from the session's own route_facts (for this pid) or its session_start workspace_root."""
+    try:
+        fd = common.open_regular(path, [root])
+    except (OSError, ValueError):
+        return None
+    try:
+        data = os.pread(fd, _HEAD_BYTES, 0)
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+    if len(data) == _HEAD_BYTES:
+        data = data[:data.rfind(b'\n') + 1]
+    workspace = None
+    lines = []
+    for line in data.split(b'\n'):
+        try:
+            value = json.loads(line.decode('utf-8')) if line.strip() else None
+        except (UnicodeDecodeError, ValueError, RecursionError):
+            continue
+        if isinstance(value, dict):
+            lines.append(value)
+    for record in _expand(lines):
+        payload = record.get('payload')
+        if not isinstance(payload, dict):
+            continue
+        facts = payload.get('record') if payload.get('kind') == 'route_facts' else None
+        if isinstance(facts, dict) and facts.get('pid') == pid and isinstance(facts.get('cwd'), str):
+            return facts['cwd']
+        command = _start_command(record)
+        if workspace is None and command is not None:
+            meta = command.get('session_metadata')
+            root_dir = meta.get('workspace_root') if isinstance(meta, dict) else None
+            if isinstance(root_dir, str) and os.path.isabs(root_dir):
+                workspace = root_dir
+    return workspace
+
+
+def locate(proc: dict, view, hint: str | None) -> dict:
+    """The session whose .session.lock this exact live pid holds now (never the registry)."""
+    pid = int(proc['pid'])
+    try:
+        home = view.home(proc['owner'])
+    except (KeyError, ValueError):
+        return _unknown()
+    root = home / '.local' / 'share' / 'muse'
+    sessions = root / 'sessions'
+    held = {(lock['dev'], lock['inode']) for lock in view.locks()
+            if lock.get('pid') == pid and lock.get('kind') == 'FLOCK' and lock.get('mode') == 'WRITE'}
+    fd_locked = {entry.get('target') for entry in view.fdinfo_locks(pid)}
+    candidates = sorted({t for t in view.fd_targets(pid) if isinstance(t, str) and _lock_parts(t, sessions)})
+    if not candidates and held:
+        candidates = [str(path) for path in _scan_lock_files(sessions)]
+    proven: dict[str, str] = {}
+    for path in candidates:
+        sid = _lock_parts(path, sessions)
+        if sid is None:
+            continue
+        try:
+            fd = common.open_regular(path, [sessions])
+        except (OSError, ValueError):
+            continue
+        try:
+            key = common.dev_inode(os.fstat(fd))
+        finally:
+            os.close(fd)
+        if key in held or path in fd_locked:
+            proven[sid] = path
+    if not proven:
+        return _unknown()
+    if len(proven) > 1:
+        return _unknown('ambiguous')
+    sid, lock_path = next(iter(proven.items()))
+    session_file = Path(lock_path).parent / 'session.jsonl'
+    files = {'root': str(root), 'session': str(session_file)}
+    if not session_file.is_file() or session_file.is_symlink():
+        return {'status': 'no_session_yet', 'ref': sid, 'proof': None, 'cwd': None, 'files': {}}
+    return {'status': 'ok', 'ref': sid, 'proof': 'exact', 'cwd': _head_cwd(session_file, root, pid),
+            'files': files}
+
+
+# --------------------------------------------------------------------------- read
+
+def _expand(records: list[dict]) -> list[dict]:
+    """Unwrap retained frames: each children[].record_json is one nested event, in order."""
+    out = []
+    for record in records:
+        children = record.get('children') if 'retained_frame' in record else None
+        if not isinstance(children, list):
+            out.append(record)
+            continue
+        for child in children:
+            text = child.get('record_json') if isinstance(child, dict) else None
+            if not isinstance(text, str) or len(text) > _MAX_NESTED:
+                continue
+            try:
+                nested = json.loads(text)
+            except (ValueError, RecursionError):
+                continue
+            if isinstance(nested, dict):
+                out.append(nested)
+    return out
+
+
+def _event(record: dict) -> dict | None:
+    payload = record.get('payload')
+    if record.get('payload_type') != 'runtime.session' or not isinstance(payload, dict):
+        return None
+    event = payload.get('event')
+    return event if isinstance(event, dict) else None
+
+
+def _start_command(record: dict) -> dict | None:
+    if record.get('payload_type') != 'runtime.command_intake.received':
+        return None
+    payload = record.get('payload')
+    intake = payload.get('record') if isinstance(payload, dict) else None
+    command = intake.get('command') if isinstance(intake, dict) else None
+    if isinstance(command, dict) and command.get('kind') == 'session_start':
+        return command
+    return None
+
+
+def _has_clear(value: object, depth: int = 0) -> bool:
+    if depth > 4 or not isinstance(value, dict):
+        return False
+    if value.get('activation_source') == 'clear':
+        return True
+    return any(_has_clear(v, depth + 1) for v in value.values() if isinstance(v, dict))
+
+
+def _is_boundary(record: dict) -> bool:
+    if record.get('payload_type') == 'session.end':
+        return True
+    command = _start_command(record)
+    if command is not None and isinstance(command.get('previous_session_stream'), dict):
+        return True
+    return _has_clear(record.get('payload'))
+
+
+def _snapshot(record: dict) -> dict | None:
+    event = _event(record)
+    return event if event is not None and event.get('kind') == 'todo_snapshot_updated' else None
+
+
+def _prompt_arg(record: dict) -> str | None:
+    event = _event(record)
+    if event is None or event.get('kind') != 'started' or record.get('payload', {}).get('kind') != 'run':
+        return None
+    prompt = event.get('prompt')
+    if not isinstance(prompt, str) or not _COMMAND.match(prompt.lstrip()):
+        return None
+    return common.extract_plan_arg(prompt.lstrip())
+
+
+def _todos(snapshot: dict, limits: common.Limits) -> tuple[str, list[dict]]:
+    items = snapshot.get('items')
+    if not isinstance(items, list):
+        raise common.FormatChanged('todo snapshot without items')
+    out = []
+    for item in items:
+        if not isinstance(item, dict) or not isinstance(item.get('text'), str) or 'status' not in item:
+            raise common.FormatChanged('todo item shape')
+        state = common.normalise_state(item['status'])
+        text = ' '.join(item['text'].split())[:limits.max_text]
+        if text and len(out) < limits.max_todos:
+            out.append({'text': text, 'state': state})
+    return ('ok' if out else 'ok_empty'), out
+
+
+def _touches(event: dict, seq: int) -> list[dict]:
+    found = []
+    calls = event.get('tool_calls')
+    for call in calls if isinstance(calls, list) else []:
+        if not isinstance(call, dict) or not isinstance(call.get('name'), str) \
+                or not _TOUCH_TOOLS.fullmatch(call['name']):
+            continue
+        args = call.get('args')
+        if isinstance(args, str) and len(args) <= _MAX_ARGS:
+            try:
+                args = json.loads(args)
+            except (ValueError, RecursionError):
+                continue
+        if not isinstance(args, dict):
+            continue
+        for key in _PATH_KEYS:
+            path = args.get(key)
+            if isinstance(path, str) and os.path.isabs(path) and len(path) <= 4096:
+                found.append({'path': path, 'seq': seq})
+                break
+    return found
+
+
+def _ours(record: dict, ref: str) -> bool:
+    stream = record.get('stream')
+    return isinstance(stream, dict) and stream.get('kind') == 'session' and stream.get('id') == ref
+
+
+def read(session: dict, view, limits: common.Limits) -> dict:
+    files = session.get('files') or {}
+    ref = session.get('ref')
+    out = {'todo_status': 'ok_empty', 'todos': [], 'invocations': [], 'boundary_seen': False, 'plan_touch': []}
+
+    def enough(records: list[dict]) -> bool:
+        expanded = _expand(records)
+        if any(_is_boundary(r) for r in expanded):
+            return True
+        return any(_snapshot(r) for r in expanded) and any(_prompt_arg(r) for r in expanded)
+
+    raw = common.tail_jsonl(files['session'], [files['root']], limits, enough)
+    records = [r for r in _expand(raw) if _ours(r, ref)]
+    if raw and not records:
+        out['todo_status'] = 'format_changed'  # records without this session's stream: the shape moved
+        return out
+    boundary = -1
+    for seq, record in enumerate(records):
+        if _is_boundary(record):
+            boundary = seq
+    out['boundary_seen'] = boundary >= 0
+    latest, drifted = None, False
+    for seq, record in enumerate(records):
+        if seq <= boundary:
+            continue
+        snapshot = _snapshot(record)
+        if snapshot is not None:
+            revision = snapshot.get('revision')
+            if isinstance(revision, bool) or not isinstance(revision, int):
+                drifted = True
+            elif latest is None or revision >= latest[0]:
+                latest = (revision, snapshot)
+            continue
+        arg = _prompt_arg(record)
+        if arg is not None:
+            out['invocations'].append({'arg': arg, 'source': 'user_command', 'seq': seq})
+            continue
+        event = _event(record)
+        if event is not None and event.get('kind') == 'assistant_tool_calls_committed':
+            out['plan_touch'] += _touches(event, seq)
+    if drifted:
+        out['todo_status'] = 'format_changed'
+    elif latest is not None:
+        try:
+            out['todo_status'], out['todos'] = _todos(latest[1], limits)
+        except common.FormatChanged:
+            out['todo_status'], out['todos'] = 'format_changed', []
+    return out

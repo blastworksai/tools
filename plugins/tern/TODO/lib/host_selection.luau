@@ -3,6 +3,7 @@
 -- Blastworks.ai; MIT. Native CLI transport is shared with the estate's SPAWN design.
 local Native=require("./native_cli")
 local binding=require("./selected_binding")
+local sections=require("./sections")
 local selection={}
 
 export type ProcessResult = {
@@ -103,39 +104,6 @@ function selection.interpreter(api: InterpreterApi, operatingSystem: string?, mi
             end
         end,
     }
-end
-
-export type DiscoverySource = {
-    path: string,
-    plan_id: string,
-    publication: { [string]: any },
-    ssh: string?,
-    label: string?,
-}
-export type DiscoveryOutcome =
-    { action: "none" }
-    | { action: "active", source: DiscoverySource }
-    | { action: "retry", error: string }
-    | { action: "terminal", error: string }
-
-function selection.discoveryOutcome(status: number, decoded: boolean, envelope: any): DiscoveryOutcome
-    if status == 0 and decoded and type(envelope) == "table" and envelope.ok == true then
-        if envelope.state == "none" then return { action = "none" } end
-        local source = envelope.source
-        if envelope.state == "active" and type(source) == "table" and type(source.path) == "string" and source.path ~= ""
-            and (source.ssh == nil or (type(source.ssh) == "string" and source.ssh ~= ""))
-            and (source.label == nil or (type(source.label) == "string" and #source.label <= 400))
-            and type(source.plan_id) == "string" and type(source.publication) == "table"
-        then
-            return { action = "active", source = source }
-        end
-    end
-    local message = if decoded and type(envelope) == "table" and type(envelope.error) == "string"
-        then envelope.error else "Could not resolve this session's plan publication."
-    if decoded and type(envelope) == "table" and envelope.terminal == true then
-        return { action = "terminal", error = message }
-    end
-    return { action = "retry", error = message }
 end
 
 export type NativeResult = { status: number, stdout: string }
@@ -248,98 +216,8 @@ function selection.new(api: SelectionApi): Resolver
     end
     return resolver
 end
--- What the host does with one discovery answer. "none" (no plan published yet) closes the view with a
--- notice, unless `patient`: then the view stays and asks again on the next wait tick, so a plan published
--- later is found without the owner selecting the session again. Every other outcome is unchanged.
-selection.WAIT_MS = 5000
-selection.WAITING = "No plan is published for this session yet. This view keeps looking and opens the plan when it appears."
--- A wait the window does not renew ends by itself: the window renews every tick (2 s), and a lease older than
--- PATIENCE_MS (15 s, about 7 missed renewals) no longer counts, so a closed or crashed window never leaves a host
--- polling forever. Each requesting window holds its OWN lease (state.leases: requester id -> last renewal), so one
--- window's revoke ends only its own lease; the view is patient while ANY lease is fresh. At most MAX_LEASES leases
--- are kept; the oldest is dropped first.
-selection.PATIENCE_MS = 15000
+-- The most window leases (visible-view requesters) a view keeps; the oldest is dropped first.
 selection.MAX_LEASES = 16
--- A dormant view keeps one SLOW discovery poll (DORMANT_POLL_MS) instead of no timer: it still picks up a plan
--- published later, notices a closed pane (its host entry is dropped) and an ended process (the view ends).
-selection.DORMANT_POLL_MS = 30000
-selection.DORMANT = "Waiting for a plan is paused because no window asked recently. It resumes when a window asks again."
-local LEGACY = "legacy"
--- Renew (on) or revoke (off) one requester's lease. Returns whether the view's patience changed.
-function selection.applyLease(state: any, lease: { on: boolean, rid: string }, now: number): boolean
-    local before = selection.patience(state, now)
-    local leases = state.leases or {}
-    state.leases = leases
-    if lease.on then
-        leases[lease.rid] = now; state.hadWait = true
-        local count = 0
-        for _ in leases do count += 1 end
-        while count > selection.MAX_LEASES do
-            local oldest, oldestAt = nil, math.huge
-            for rid, at in leases do
-                if rid ~= lease.rid and at < oldestAt then oldest, oldestAt = rid, at end
-            end
-            if oldest == nil then break end
-            leases[oldest] = nil; count -= 1
-        end
-    else
-        leases[lease.rid] = nil
-    end
-    return selection.patience(state, now) ~= before
-end
--- Patient while any lease is fresh; stale leases are dropped here.
-function selection.patience(state: any, now: number): boolean
-    local any = false
-    local leases = state.leases
-    if type(leases) == "table" then
-        for rid, at in leases do
-            if type(at) == "number" and now - at <= selection.PATIENCE_MS then any = true else leases[rid] = nil end
-        end
-    end
-    state.patient = any
-    return any
-end
--- What the host does with one discovery answer. "none" (no plan published yet) closes the view with a
--- notice, unless `patient`: then the view stays and asks again on the next wait tick, so a plan published
--- later is found without the owner selecting the session again. A view that has waited (`hadWait`) but whose
--- leases all lapsed or were revoked goes DORMANT: it stays open and stops polling until a window renews.
--- Every other outcome is unchanged.
-selection.WAIT_MS = 5000
-selection.WAITING = "No plan is published for this session yet. This view keeps looking and opens the plan when it appears."
-function selection.discoveryStep(status: number, decoded: boolean, envelope: any, patient: boolean, hadWait: boolean?): any
-    local outcome = selection.discoveryOutcome(status, decoded, envelope)
-    if outcome.action == "none" then
-        if patient then return { action = "wait", message = selection.WAITING } end
-        if hadWait then return { action = "dormant", message = selection.DORMANT } end
-    end
-    return outcome
-end
--- Apply a waiting or dormant discovery outcome to the view and return the delay of its next discovery poll
--- (nil for any other outcome). A fresh lease turns a dormant view back to the fast WAIT_MS poll.
-function selection.settle(state: any, outcome: any): number?
-    if outcome.action == "wait" then
-        state.plan = nil; state.error = outcome.message; state.failures = 0; state.dormant = false
-        return selection.WAIT_MS
-    end
-    if outcome.action == "dormant" then
-        state.plan = nil; state.error = outcome.message; state.failures = 0; state.dormant = true
-        return selection.DORMANT_POLL_MS
-    end
-    return nil
-end
--- Delay before retrying after a nonterminal discovery or startup failure. A dormant view with no fresh lease keeps
--- its slow DORMANT_POLL_MS poll (a failure must not turn it into a fast poller); any other view keeps `normal`.
-function selection.retryDelay(state: any, normal: number, now: number): number
-    if state.dormant and not selection.patience(state, now) then return selection.DORMANT_POLL_MS end
-    return normal
-end
--- One live discovery timer per view: scheduling bumps a generation, so an older pending timer (a slow dormant tick
--- after a wake or renewal) fires into nothing and the poll chain never doubles.
-function selection.schedule(state: any, timer: (number, () -> ()) -> any, ms: number, fn: () -> ())
-    state.gen = (state.gen or 0) + 1
-    local mine = state.gen
-    timer(ms, function() if state.gen == mine then fn() end end)
-end
 -- Is this view still the live one of its pane? A dropped or closed one is removed from `instances`, and the
 -- plan it published is withdrawn.
 function selection.live(state: any, instances: { [number]: any }, panes: { any }, kind: string, publish: (any, any) -> ()): boolean
@@ -355,86 +233,371 @@ end
 function selection.wakeEvent(event: any): boolean
     return type(event) == "table" and event.ev == "action" and event.id == "main" and event.act == "sync-wake"
 end
--- A wake resumes a dormant view; true when the view has a session to discover and should refresh at once.
-function selection.wake(state: any): boolean
-    if state.discover_pid == nil then return false end
-    state.dormant = false
-    return true
-end
-function selection.validCwd(value: any): string?
-    if type(value) == "string" and #value > 0 and #value <= 4096 and not value:find("%c") then return value end
-    return nil
-end
-
--- A waiting view keeps its native process proof and the originating folder for the picker.
-function selection.saveState(state: any): any
-    if state.source and state.plan_id then return { schema = 2, source = state.source, plan_id = state.plan_id } end
-    -- The PID alone is not an identity: it may name another process after a restart. Save the process birth the
-    -- helper reported with it; without one nothing is saved, because nothing could be re-validated.
-    if type(state.discover_pid) == "number" and type(state.discover_birth) == "string" then
-        local rids = {}
-        for rid in (state.leases or {}) do
-            if #rids < selection.MAX_LEASES then table.insert(rids, rid) end
-        end
-        table.sort(rids)
-        return {
-            schema = 2, discover_pid = state.discover_pid, birth = state.discover_birth,
-            label = state.discovery_label, cwd = state.discovery_cwd, leases = rids,
-        }
-    end
-    return { schema = 2 }
-end
--- The restored part of a view's state; empty when the save holds nothing usable. `sourceValid` is the host's check.
-function selection.restoreState(saved: any, sourceValid: (any) -> boolean, now: number?): any
-    if type(saved) ~= "table" or saved.schema ~= 2 then return {} end
-    if sourceValid(saved.source) and type(saved.plan_id) == "string" then
-        return { source = saved.source, plan_id = saved.plan_id, bindingSaved = true }
-    end
-    if type(saved.discover_pid) == "number" and saved.discover_pid > 0 and saved.discover_pid % 1 == 0
-        and type(saved.birth) == "string" and #saved.birth >= 1 and #saved.birth <= 160
-        and (saved.label == nil or (type(saved.label) == "string" and #saved.label <= 400)) then
-        -- Only a view that waits for a plan is saved with a session, so it was patient: every saved lease restarts fresh
-        -- (a window that is gone never renews it, and it lapses to dormant); a save without any restarts one anonymous lease.
-        local leases = {}
-        if type(saved.leases) == "table" then
-            for _, rid in saved.leases do
-                if #leases < selection.MAX_LEASES and selection.validRequester(rid) then table.insert(leases, rid) end
-            end
-        end
-        if #leases == 0 then table.insert(leases, LEGACY) end
-        local stamped = {}
-        for _, rid in leases do stamped[rid] = now or 0 end
-        return {
-            discover_pid = saved.discover_pid, discover_birth = saved.birth, discovery_label = saved.label,
-            discovery_cwd = selection.validCwd(saved.cwd), leases = stamped, hadWait = true,
-        }
-    end
-    return {}
-end
 -- A requester id: a window's own random token.
 function selection.validRequester(rid: any): boolean
     return type(rid) == "string" and #rid >= 1 and #rid <= 40 and rid:match("^[%w%-]+$") ~= nil
 end
--- The window's wait-for-a-plan request to a plan view: `on` or `off`, then ":<requester id>" ("on:ab12cd"); a bare
--- value is the anonymous legacy requester. nil for any other event or a malformed id.
-function selection.waitLease(event: any): { on: boolean, rid: string }?
-    if type(event) ~= "table" or event.ev ~= "action" or event.id ~= "main" or event.act ~= "sync-wait" or type(event.value) ~= "string" then return nil end
-    local verb, rid = event.value:match("^(%a+):?(.*)$")
-    if rid == nil then return nil end
-    if rid == "" then rid = LEGACY elseif not selection.validRequester(rid) then return nil end
-    if verb == "on" then return { on = true, rid = rid } end
-    if verb == "off" then return { on = false, rid = rid } end
+-- ---------------------------------------------------------------- watching the pane (TODO 0.11.0, SKILLS-360)
+-- The host runs bin/watch.py for the attached pane's child process every POLL_MS while a window reports the TODO
+-- view visible. Pure apart from the api it is given, so the suites drive it with fake timers and a fake runner.
+--   * One read in flight per attachment. Each read carries a token: the attachment generation, the pane pid and
+--     the cross-account setting it ran with. A result whose token no longer matches is dropped.
+--   * A reattach, a settings change (Glitch or cross-account) and a change of agent session clear the view and the
+--     hidden sync node before anything new is shown.
+--   * The hint (CONTRACT.md) is the session ref last proven exactly, bound to the agent process that proved it:
+--     watch.py's `agent` (pid + birth) and adapter. It goes back with --hint-pid/--hint-birth, and watch.py forwards
+--     it only to that same process. A result naming another agent (a restart in the same pane) drops it.
+--   * With Glitch on and no plan detected, the plan section offers "Browse plans" (lib/plan_picker, todo.py plans and
+--     todo.py source, the road the host used before 0.11.0). A chosen plan is shown "Chosen by you" until a plan is
+--     detected or the attachment changes: detection always wins.
+--   * Polling runs only while a visibility lease is fresh. Each window renews its own lease every tick (requester
+--     id, as the old wait leases), so two windows showing the view still make one poller.
+selection.POLL_MS = 2000
+selection.VISIBLE_MS = 6000
+selection.WATCH_TIMEOUT_MS = 5800
+selection.LEASE_ACT = "todo-lease"
+selection.LEGACY_NOTICE = "This TODO view was saved by an older TODO, which waited for a published plan. TODO now follows the pane by itself: close this view and open TODO again from the status bar."
+selection.NOT_ATTACHED = "No pane is attached. Close this view and open TODO from the status bar."
+selection.PANE_ENDED = "The attached pane's process ended. Close this view and open TODO again."
+selection.PANE_UNVERIFIED = "TODO cannot verify this pane's process, so it reads nothing. Close this view and attach again."
+selection.UNVERIFIED_NOTICE = "TODO cannot verify which process this saved view followed, so it reads nothing. Close this view and open TODO again."
+
+-- A pane birth the host can compare for good: `linux:<boot id>:<start ticks>`. Anything else is not proof.
+function selection.fullBirth(birth: any): boolean
+    return type(birth) == "string" and #birth <= 160 and string.match(birth, "^linux:[0-9a-f%-]+:[0-9]+$") ~= nil
+end
+selection.DEFAULT_PREFS = { glitch = false, board = true, cross = false }
+
+local READER_STATUSES = {
+    ok = true, ok_empty = true, no_agent = true, ambiguous = true, session_unknown = true, format_changed = true,
+    sudo_refused = true, sudo_not_enabled = true, reader_missing = true, not_supported_os = true, error = true,
+}
+local READABLE = { ok = true, ok_empty = true, format_changed = true }
+
+export type Prefs = { glitch: boolean, board: boolean, cross: boolean }
+export type Hint = { key: string, ref: string, pid: number, birth: string }
+-- A plan the owner chose by hand (the manual fallback), for the attachment generation it was chosen in.
+export type Chosen = { path: string, plan: any, gen: number }
+export type WatchApi = {
+    -- Runs `python -I <arguments>`; done gets the process result or a problem sentence.
+    run: (arguments: { string }, done: (result: ProcessResult?, problem: string?) -> ()) -> (),
+    timer: (ms: number, fn: () -> ()) -> (),
+    now: () -> number,
+    decode: (text: string) -> any,
+    -- Is this view still the live one of its pane?
+    live: () -> boolean,
+    -- Re-render the view.
+    changed: () -> (),
+    -- The hidden plan-sync node: the detected checkpoint plan, or nil.
+    publish: (plan: any?) -> (),
+    -- The pane process birth now ("" when unknown); nil api: births are not checked.
+    birth: ((pid: number) -> string?)?,
+    script: string,
+}
+export type Watcher = {
+    kick: () -> (),
+    choose: (path: string, plan: any) -> (),
+    lease: (rid: string, prefs: Prefs, board: any?) -> (),
+    attach: (pid: number, birth: string?) -> (),
+    reattach: () -> (),
+}
+
+-- A synthetic closed result for a failure the host saw itself (the reader never ran or said nothing usable).
+function selection.failure(code: string): any
+    return { status = "error", adapter = nil, session_ref = nil, proof = nil, error_code = code,
+        todos = { status = "none", items = {} }, plan = { status = "none" } }
+end
+
+-- The watcher's process result as a reader result: a table with a known status, else a fixed error code.
+function selection.outcome(result: ProcessResult?, problem: string?, decode: (string) -> any): any
+    if result == nil then return selection.failure("reader_failed") end
+    if result.timed_out then return selection.failure("reader_timeout") end
+    local ok, value = pcall(decode, result.stdout or "")
+    if not ok or type(value) ~= "table" or type(value.status) ~= "string" or not READER_STATUSES[value.status] then
+        return selection.failure("bad_output")
+    end
+    if value.adapter ~= nil and type(value.adapter) ~= "string" then return selection.failure("bad_output") end
+    if value.session_ref ~= nil and (type(value.session_ref) ~= "string" or #value.session_ref > 200) then
+        return selection.failure("bad_output")
+    end
+    local agent = value.agent
+    if agent ~= nil and (type(agent) ~= "table" or type(agent.pid) ~= "number" or type(agent.birth) ~= "string"
+        or (agent.owner ~= nil and type(agent.owner) ~= "string")) then
+        return selection.failure("bad_output")
+    end
+    local board = value.board
+    if board ~= nil and (type(board) ~= "table" or type(board.path) ~= "string" or type(board.lanes) ~= "table" or #board.lanes > 50) then
+        return selection.failure("bad_output")
+    end
+    return value
+end
+
+-- The checkpoint plan the hidden sync node carries for this result: only a detected plan whose view is a
+-- validated TERN-SESSION block, and only with Glitch on. `validate` is plan_view.validate.
+function selection.syncPlan(watch: any, glitch: boolean, validate: (any) -> string?): any?
+    if not glitch or type(watch) ~= "table" or not READABLE[watch.status] then return nil end
+    local plan = watch.plan
+    if type(plan) ~= "table" or plan.status ~= "ok" or type(plan.view) ~= "table" or plan.view.kind ~= "checkpoints" then return nil end
+    local body = plan.view.plan
+    if type(body) ~= "table" or validate(body) ~= nil then return nil end
+    return body
+end
+
+-- The hint key: the agent process a result names (watch.py `agent`: pid + birth) and its adapter.
+function selection.hintKey(agent: any, adapter: string?): string?
+    if type(agent) ~= "table" or type(agent.pid) ~= "number" or type(agent.birth) ~= "string" or agent.birth == ""
+        or type(adapter) ~= "string" then return nil end
+    return string.format("%.0f", agent.pid) .. "|" .. agent.birth .. "|" .. adapter
+end
+-- The hint after one result. Only an exact proof sets it; a last_seen answer from the SAME agent process keeps it;
+-- anything else (another pid or birth, another adapter, an unreadable result) drops it.
+function selection.nextHint(hint: Hint?, result: any): Hint?
+    if type(result) ~= "table" or not READABLE[result.status] then return nil end
+    local key = selection.hintKey(result.agent, result.adapter)
+    if key == nil then return nil end
+    if result.proof == "exact" and type(result.session_ref) == "string" then
+        return { key = key, ref = result.session_ref, pid = result.agent.pid, birth = result.agent.birth }
+    end
+    if result.proof == "last_seen" and hint ~= nil and hint.key == key and result.session_ref == hint.ref then return hint end
     return nil
 end
-function selection.waitRequest(event: any): boolean?
-    local lease = selection.waitLease(event)
-    if lease == nil then return nil end
-    return lease.on
+
+-- The watch.py argument list (after the interpreter) for one read. The hint carries the agent process it was
+-- proven for; watch.py hands it to the reader only when that process is still the one it chose.
+function selection.watchArgs(script: string, pid: number, hint: Hint?, cross: boolean, board: boolean?, birth: string?): { string }
+    local arguments = { "-I", script, "--pane-pid", string.format("%.0f", pid) }
+    -- The pane process's birth: watch.py refuses a pid that is no longer that process (a reused pid).
+    if type(birth) == "string" and birth ~= "" then
+        table.insert(arguments, "--pane-birth"); table.insert(arguments, birth)
+    end
+    if hint ~= nil then
+        table.insert(arguments, "--hint"); table.insert(arguments, hint.ref)
+        table.insert(arguments, "--hint-pid"); table.insert(arguments, string.format("%.0f", hint.pid))
+        table.insert(arguments, "--hint-birth"); table.insert(arguments, hint.birth)
+    end
+    if cross then table.insert(arguments, "--cross-account"); table.insert(arguments, "on") end
+    if board then table.insert(arguments, "--board"); table.insert(arguments, "on") end
+    return arguments
 end
--- Has this view anything to read? (A view with neither a source nor a session to discover just shows its notice.)
-function selection.hasWork(state: any): boolean
-    return state.source ~= nil or state.discover_pid ~= nil
+
+-- The chosen plan still in force: same attachment generation, Glitch on, and nothing detected since.
+function selection.chosenPlan(state: any, glitch: boolean): Chosen?
+    local chosen = state.chosen
+    if not glitch or type(chosen) ~= "table" or chosen.gen ~= state.attach_gen or sections.detected(state.watch) then return nil end
+    return chosen
 end
+-- What the hidden sync node carries: the detected checkpoint plan, else a plan the owner chose by hand.
+function selection.syncFor(state: any, glitch: boolean, validate: (any) -> string?): any?
+    local detected = selection.syncPlan(state.watch, glitch, validate)
+    if detected then return detected end
+    local chosen = selection.chosenPlan(state, glitch)
+    return if chosen then chosen.plan else nil
+end
+-- The sections.build input for this view: the agent's account for the sudo sentences, the window's live board
+-- summary for a local pane (it wins when present), else watch.py's summary of the pane host's TODO.md (remote: no
+-- Open board), and the chosen plan.
+function selection.viewInput(state: any): any
+    local prefs = state.prefs or selection.DEFAULT_PREFS
+    local watch = state.watch
+    local agent = if type(watch) == "table" and type(watch.agent) == "table" then watch.agent else nil
+    local board = nil
+    if prefs.board then
+        board = state.board
+        if board == nil and type(watch) == "table" and type(watch.board) == "table" then
+            board = { path = watch.board.path, lanes = watch.board.lanes, partial = watch.board.partial == true, remote = true }
+        end
+    end
+    local chosen = selection.chosenPlan(state, prefs.glitch)
+    return {
+        watch = watch, glitch = prefs.glitch, board = board,
+        owner = if agent and type(agent.owner) == "string" then agent.owner else nil,
+        chosen = if chosen then { path = chosen.path, plan = chosen.plan } else nil,
+    }
+end
+-- May the view offer "Browse plans"? Glitch on, the pane read at least once, and no plan detected.
+function selection.canBrowse(state: any): boolean
+    local prefs = state.prefs or selection.DEFAULT_PREFS
+    return prefs.glitch == true and type(state.watch) == "table" and not sections.detected(state.watch)
+end
+
+-- A visibility lease: `{ev = "action", id = "main", act = "todo-lease", value = <json>}` where the JSON is
+-- {r = requester, g = glitch, b = board setting, x = cross-account, bd = board summary or absent}.
+function selection.leaseEvent(event: any, decode: (string) -> any): any?
+    if type(event) ~= "table" or event.ev ~= "action" or event.id ~= "main" or event.act ~= selection.LEASE_ACT
+        or type(event.value) ~= "string" or #event.value > 16000 then return nil end
+    local ok, value = pcall(decode, event.value)
+    if not ok or type(value) ~= "table" or not selection.validRequester(value.r) then return nil end
+    if type(value.g) ~= "boolean" or type(value.b) ~= "boolean" or type(value.x) ~= "boolean" then return nil end
+    local board = if type(value.bd) == "table" and type(value.bd.lanes) == "table" and #value.bd.lanes <= 50 then value.bd else nil
+    return { rid = value.r, prefs = { glitch = value.g, board = value.b, cross = value.x }, board = board }
+end
+
+-- Visible while any window's lease is fresh; stale leases are dropped. At most MAX_LEASES are kept.
+function selection.renewVisible(state: any, rid: string, now: number)
+    local leases = state.visible or {}
+    state.visible = leases
+    leases[rid] = now
+    local count = 0
+    for _ in leases do count += 1 end
+    while count > selection.MAX_LEASES do
+        local oldest, oldestAt = nil, math.huge
+        for other, at in leases do if other ~= rid and at < oldestAt then oldest, oldestAt = other, at end end
+        if oldest == nil then break end
+        leases[oldest] = nil; count -= 1
+    end
+end
+function selection.isVisible(state: any, now: number): boolean
+    local any = false
+    if type(state.visible) == "table" then
+        for rid, at in state.visible do
+            if type(at) == "number" and now - at <= selection.VISIBLE_MS then any = true else state.visible[rid] = nil end
+        end
+    end
+    return any
+end
+
+-- The view's persisted binding: the pane process it follows. A 0.10.x save (schema 2: a publication binding or a
+-- discovery wait) is dropped and answered with a one-time notice; the next save is schema 3, so it never repeats.
+function selection.saveWatch(state: any): any
+    if type(state.pane_pid) == "number" then
+        return { schema = 3, pane_pid = state.pane_pid, pane_birth = state.pane_birth, label = state.label }
+    end
+    return { schema = 3 }
+end
+function selection.restoreWatch(saved: any, linux: boolean?): any
+    if type(saved) ~= "table" then return {} end
+    if saved.schema ~= 3 then return { notice = selection.LEGACY_NOTICE } end
+    local pid = saved.pane_pid
+    if type(pid) ~= "number" or pid <= 0 or pid % 1 ~= 0 then return {} end
+    -- A save that cannot prove it still names the same process is dropped, with a notice: on Linux the birth must
+    -- be present and whole (empty, partial and absent all fail); only a host that has no births may go without.
+    if saved.pane_birth ~= nil or linux ~= false then
+        if not selection.fullBirth(saved.pane_birth) then return { notice = selection.UNVERIFIED_NOTICE } end
+    end
+    local birth = saved.pane_birth
+    local label = if type(saved.label) == "string" and #saved.label <= 400 then saved.label else nil
+    return { pane_pid = pid, pane_birth = birth, label = label }
+end
+
+-- Clear what the view shows and the sync node, and open a new attachment generation.
+local function clearView(state: any, api: WatchApi)
+    state.attach_gen = (state.attach_gen or 0) + 1
+    state.watch = nil
+    state.session = nil
+    state.checkpoint = nil
+    state.reading = nil
+    state.chosen = nil
+    api.publish(nil)
+end
+
+function selection.watcher(state: any, api: WatchApi, validate: (any) -> string?): Watcher
+    local self = {} :: Watcher
+    state.attach_gen = state.attach_gen or 0
+    state.prefs = state.prefs or table.clone(selection.DEFAULT_PREFS)
+    local function prefs(): Prefs return state.prefs end
+    local function read()
+        if state.reading ~= nil or type(state.pane_pid) ~= "number" or state.ended then return end
+        local pid: number = state.pane_pid
+        local function ended()
+            state.ended = true; state.error = selection.PANE_ENDED
+            clearView(state, api); api.changed()
+        end
+        if state.pane_birth == "" then
+            -- A birth that proves nothing is never adopted later: the view stays closed to reads.
+            state.ended = true; state.error = selection.PANE_UNVERIFIED
+            clearView(state, api); api.changed(); return
+        end
+        if api.birth and state.pane_birth ~= nil and api.birth(pid) ~= state.pane_birth then ended(); return end
+        local token = { gen = state.attach_gen, pid = pid, cross = prefs().cross, birth = state.pane_birth }
+        state.reading = token
+        api.run(selection.watchArgs(api.script, pid, state.hint, token.cross, prefs().board, token.birth), function(result, problem)
+            if state.reading == token then state.reading = nil end
+            if not api.live() then return end
+            -- Stale: another attachment, another pane process or another cross-account setting since it started.
+            if token.gen ~= state.attach_gen or token.pid ~= state.pane_pid or token.cross ~= prefs().cross then return end
+            -- The pane process must still be the one this view attached to: a result read from a reused pid is dropped.
+            if api.birth and state.pane_birth ~= nil and api.birth(pid) ~= state.pane_birth then
+                ended(); return
+            end
+            local out = selection.outcome(result, problem, api.decode)
+            local session = (out.adapter or "") .. "|" .. (out.session_ref or "")
+            if state.session ~= nil and READABLE[out.status] and state.session ~= session then
+                -- Another agent session: nothing of the old one may stay on screen or in the sync node.
+                clearView(state, api)
+            end
+            if READABLE[out.status] then state.session = session end
+            state.hint = selection.nextHint(state.hint, out)
+            state.watch = out
+            state.error = nil
+            -- Detection always wins over a plan chosen by hand: the choice is forgotten, not just hidden.
+            if sections.detected(out) then state.chosen = nil end
+            api.publish(selection.syncFor(state, prefs().glitch, validate))
+            api.changed()
+        end)
+    end
+    local function tick(chain: number)
+        if state.chain ~= chain then return end
+        if not api.live() or not selection.isVisible(state, api.now()) or state.ended then state.polling = false; return end
+        read()
+        api.timer(selection.POLL_MS, function() tick(chain) end)
+    end
+    -- Start the poll chain when a window shows the view and nothing polls yet. Never doubles a chain.
+    function self.kick()
+        if state.polling or type(state.pane_pid) ~= "number" or state.ended then return end
+        if not api.live() or not selection.isVisible(state, api.now()) then return end
+        state.polling = true
+        state.chain = (state.chain or 0) + 1
+        tick(state.chain)
+    end
+    -- The owner chose a plan by hand (validated checkpoint plan): shown until a plan is detected.
+    function self.choose(path: string, plan: any)
+        state.chosen = { path = path, plan = plan, gen = state.attach_gen }
+        api.publish(selection.syncFor(state, prefs().glitch, validate))
+        api.changed()
+    end
+    function self.lease(rid: string, incoming: Prefs, board: any?)
+        local before = prefs()
+        selection.renewVisible(state, rid, api.now())
+        state.board = board
+        if before.glitch ~= incoming.glitch or before.cross ~= incoming.cross then
+            state.prefs = table.clone(incoming)
+            clearView(state, api)
+            state.hint = nil
+            -- The next read runs now, with the new setting; the old chain is retired.
+            state.polling = false
+            self.kick()
+        else
+            state.prefs = table.clone(incoming)
+            self.kick()
+        end
+        api.changed()
+    end
+    -- A new pane process (the attach flow resolved it): a new generation, nothing old kept.
+    function self.attach(pid: number, birth: string?)
+        state.pane_pid = pid; state.pane_birth = birth; state.ended = nil; state.error = nil; state.notice = nil
+        state.hint = nil
+        clearView(state, api)
+        state.polling = false
+        if birth ~= nil and not selection.fullBirth(birth) then
+            -- The birth could not be read (or is not whole): this view can never tell the pane from a reused pid.
+            state.ended = true; state.error = selection.PANE_UNVERIFIED
+            api.changed()
+            return
+        end
+        self.kick()
+        api.changed()
+    end
+    -- The window selected the same session again: clear and look again now.
+    function self.reattach()
+        if type(state.pane_pid) ~= "number" then return end
+        clearView(state, api)
+        state.polling = false
+        self.kick()
+        api.changed()
+    end
+    return self
+end
+
 function selection.resolve(panel: number, window: string, alive: () -> boolean, callback: (pid: number?, problem: string?) -> ())
     return selection.new({
         native = Native,
