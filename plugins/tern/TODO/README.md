@@ -50,6 +50,8 @@ It also needs a one-time step by an administrator: the reader install (`bin/inst
 TODO then uses `sudo -n`, which never asks for a password; if sudo refuses, you see a plain message.
 
 TODO 0.11.0 drops views saved by 0.10.x, with a one-time notice.
+If the view says "Waiting for the first read of this pane" and stays that way, the window you view from is older than 0.11.0.
+Update TODO to 0.11.0 or later on that computer.
 The agent-side steps of 0.10.x are gone: nothing needs to run in the agent any more.
 
 ### Screenshot

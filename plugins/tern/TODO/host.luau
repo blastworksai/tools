@@ -201,8 +201,9 @@ tern.block.define("list", {
         local checkpoint = state.checkpoint
         local selectedCheckpoint = if plan and checkpoint and checkpoint.plan_id == plan.plan_id then checkpoint.checkpoint_id else nil
         local cols = if cx then cx.cols else nil
-        local model = sections.build(selection.viewInput(state))
-        local drawn = sections.draw(tern.ui, model, { selectedCheckpoint = selectedCheckpoint, wide = type(cols) == "number" and cols >= 112 })
+        local input = selection.viewInput(state)
+        local model = sections.build(input)
+        local drawn = sections.draw(tern.ui, model, { selectedCheckpoint = selectedCheckpoint, wide = type(cols) == "number" and cols >= 112, waiting = input.waiting })
         local message = state.notice or state.error
         local children = {}
         if message then table.insert(children, tern.ui.text({ tern.ui.span(message, "muted") })) end

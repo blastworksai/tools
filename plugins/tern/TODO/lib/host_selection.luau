@@ -408,7 +408,9 @@ function selection.viewInput(state: any): any
         end
     end
     local chosen = selection.chosenPlan(state, prefs.glitch)
+    local waiting = type(state.pane_pid) == "number" and watch == nil and not state.ended and state.error == nil
     return {
+        waiting = waiting,
         watch = watch, glitch = prefs.glitch, board = board,
         owner = if agent and type(agent.owner) == "string" then agent.owner else nil,
         chosen = if chosen then { path = chosen.path, plan = chosen.plan } else nil,

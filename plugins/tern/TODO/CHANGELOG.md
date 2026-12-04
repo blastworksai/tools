@@ -12,6 +12,7 @@ TODO now watches the pane. Nothing has to run in the agent any more.
 - **Linux only.** Agent tracking is qualified on Linux only. On macOS and Windows the agent and plan sections say "Agent tracking is Linux-only in this version", and the board section still works.
 - **Removed.** The agent-side publish road is gone: `todo.py publish`, `clear`, `adopt`, `ancestry`, `discover` and `published`, the publication store (`bin/publication.py`), the entry hook and its installers (`integrations/glitch-plan-session-view/`), the agent instructions (`agents/INSTRUCTIONS.md`), `lib/wait_requests.luau` and the tests of those parts. The old companion is removed separately after release; see the runbook.
 - Saved views from 0.10.x are dropped, with a one-time notice.
+- A pane that has never been read now says "Waiting for the first read of this pane" and names the fix (update TODO to 0.11.0 on the computer you view from), instead of "Nothing to show for this pane yet."
 
 ## 0.10.0
 

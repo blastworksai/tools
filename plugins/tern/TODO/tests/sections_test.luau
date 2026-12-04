@@ -68,6 +68,15 @@ return {
         assert(kinds(failed) == "plan,todos,board" and failed[1].browse == true and failed[1].view == nil)
         assert(kinds(sections.build({ watch = watch({ status = "no_agent" }), glitch = false, board = BOARD })) == "todos,board")
     end},
+    {"waiting: an unread attached pane says why, never Nothing to show", function()
+        local text = shown({}, { waiting = true })
+        assert(text:find(sections.WAITING, 1, true) and not text:find(sections.NOTHING, 1, true), text)
+        assert(sections.WAITING:find("0.11.0", 1, true))
+        local plain = shown({}, { waiting = false })
+        assert(plain:find(sections.NOTHING, 1, true) and not plain:find(sections.WAITING, 1, true), plain)
+        local withBoard = shown({ board = BOARD }, { waiting = true })
+        assert(withBoard:find("TODO.md board", 1, true) and not withBoard:find(sections.WAITING, 1, true), withBoard)
+    end},
     {"every reader status has one plain sentence", function()
         local expect = {
             no_agent = "No agent recognised in this pane.",

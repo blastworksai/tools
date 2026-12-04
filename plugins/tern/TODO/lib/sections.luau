@@ -64,6 +64,7 @@ sections.OUTLINE_MARK = "From the plan's text"
 sections.PARTIAL = "partial"
 sections.NO_LANES = "The board has no lanes."
 sections.NOTHING = "Nothing to show for this pane yet."
+sections.WAITING = "Waiting for the first read of this pane. If this stays, update TODO to 0.11.0 or later on the computer you are viewing from."
 sections.OPEN_BOARD = "todo-open-board"
 
 -- Text for display: control characters removed, trimmed, capped. Nil when nothing is left.
@@ -354,7 +355,8 @@ local function drawBoard(ui, section: any): { any }
     return body
 end
 
--- model: sections.build(...). opts (optional): { sync = hidden plan-sync node text, selectedCheckpoint, wide }.
+-- model: sections.build(...). opts (optional): { sync = hidden plan-sync node text, selectedCheckpoint, wide,
+-- waiting = the pane is attached but not read yet (an empty model then says so, not "Nothing to show") }.
 -- Returns { main = node }, like plan_view.draw, so the host can set it as the pane's view.
 function sections.draw(ui, model: { any }, opts: any?): any
     local o = opts or {}
@@ -366,7 +368,7 @@ function sections.draw(ui, model: { any }, opts: any?): any
         else body = drawBoard(ui, section) end
         table.insert(children, ui.card(head(ui, section), body, { key = "section-" .. section.kind }))
     end
-    if #children == 0 then table.insert(children, muted(ui, sections.NOTHING)) end
+    if #children == 0 then table.insert(children, muted(ui, if o.waiting == true then sections.WAITING else sections.NOTHING)) end
     if o.sync then table.insert(children, view.syncNode(ui, o.sync)) end
     return { main = ui.col(children) }
 end

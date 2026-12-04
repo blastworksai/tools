@@ -351,6 +351,18 @@ return {
         assert(selection.viewInput(f.state).owner == nil)
         assert(sections.build(selection.viewInput(f.state))[2].status:find("runs as another account", 1, true))
     end},
+    {"waiting: attached and never read is waiting; a read, an ended pane or no pane is not", function()
+        local f = fixture(4242, "linux:111")
+        f.lease()
+        assert(selection.viewInput(f.state).waiting == true, "attached and unread")
+        f.finish(1, out({}))
+        assert(selection.viewInput(f.state).waiting == false, "after a read result")
+        local g = fixture(4242, "linux:111")
+        g.lease()
+        g.state.ended = true
+        assert(selection.viewInput(g.state).waiting == false, "ended")
+        assert(selection.viewInput({ prefs = selection.DEFAULT_PREFS }).waiting == false, "no pane pid")
+    end},
     {"board: a remote pane gets watch.py's TODO.md summary (no Open board); a local pane's live summary wins", function()
         local f = fixture(4242, "linux:111")
         f.lease("w1", { glitch = false, board = true, cross = false }) -- a remote pane: the window sends no summary
