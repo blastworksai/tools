@@ -66,6 +66,8 @@ sections.NO_LANES = "The board has no lanes."
 sections.NOTHING = "Nothing to show for this pane yet."
 sections.WAITING = "Waiting for the first read of this pane. If this stays, update TODO to 0.11.0 or later on the computer you are viewing from."
 sections.OPEN_BOARD = "todo-open-board"
+sections.SETTINGS = "todo-settings"
+sections.TURN_ON = "todo-turn-on"
 
 -- Text for display: control characters removed, trimmed, capped. Nil when nothing is left.
 local function clean(value: any, limit: number?): string?
@@ -183,6 +185,8 @@ local function agentSection(watch: any, owner: any): any
     local out = { kind = "todos", title = sections.agentName(watch.adapter), source = "todo list" }
     if watch.proof == "last_seen" then out.suffix = sections.LAST_SEEN end
     local top = sections.statusSentence(watch, owner)
+    -- The one message whose fix is a setting carries its own button; sudo_refused is not fixed by turning anything on.
+    out.turnOn = watch.status == "sudo_not_enabled"
     if watch.status == "ambiguous" then
         local names = {}
         for _, c in (if type(watch.candidates) == "table" then watch.candidates else {}) do
@@ -331,6 +335,9 @@ local function drawTodos(ui, section: any): { any }
     local body = {}
     if section.status then table.insert(body, muted(ui, section.status)) end
     for _, name in section.candidates or {} do table.insert(body, muted(ui, "· " .. name)) end
+    if section.turnOn then
+        table.insert(body, ui.el("button", { key = "turn-on-cross-account", text = "Turn on", actions = { click = sections.TURN_ON } }))
+    end
     if section.items and #section.items > 0 then
         local rows = {}
         for index, item in section.items do table.insert(rows, todoRow(index, item)) end
@@ -353,6 +360,13 @@ local function drawBoard(ui, section: any): { any }
         table.insert(body, ui.el("button", { key = "open-board", text = "Open board", actions = { click = sections.OPEN_BOARD } }))
     end
     return body
+end
+
+-- The row at the top right of every TODO view: one Settings button, on its own row so it covers nothing.
+function sections.toolbar(ui): any
+    return ui.node("row", { key = "todo-toolbar", justify = "end" }, {
+        ui.el("button", { key = "todo-settings", text = "Settings", actions = { click = sections.SETTINGS } }),
+    })
 end
 
 -- model: sections.build(...). opts (optional): { sync = hidden plan-sync node text, selectedCheckpoint, wide,

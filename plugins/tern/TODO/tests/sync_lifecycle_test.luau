@@ -175,7 +175,7 @@ return {
     {"the missing-view blocker tells the owner what to do", function()
         local s = { glitch = true, sync = true, board = true, attach = 1 }
         local msg = settings.syncBlocker(s, cand(1, false), "none", false)
-        assert(msg:find("Pick the session again under Attach to", 1, true), msg)
+        assert(msg:find("Pick the session again in TODO Settings", 1, true), msg)
     end},
     {"an async pass whose status text repeats still repaints the restored board (repaint ran before it finished)", function()
         local kv = sharedKv()

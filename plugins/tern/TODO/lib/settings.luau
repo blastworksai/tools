@@ -18,8 +18,9 @@ function settings.crossAccountNote(_pluginDir: string?): string
         .. "Under sudo the reader ignores session hints, so an idle Kimi session may show session not identifiable. "
         .. "Most installs never need this."
 end
--- A fresh installation: Glitch off, native board on, no sync, no cross-account reads, nothing attached.
-settings.DEFAULTS = { schema = 1, glitch = false, board = true, sync = false, crossAccount = false }
+-- A fresh installation: Glitch off, native board on, no sync, cross-account reads on (sudo -n fails fast, never
+-- prompts, when the account has no sudo right), nothing attached. A saved Off stays Off.
+settings.DEFAULTS = { schema = 1, glitch = false, board = true, sync = false, crossAccount = true }
 local BOOLEANS = { "glitch", "board", "sync", "crossAccount" }
 
 -- Closed validation with safe defaults: unknown keys are dropped, a wrong type falls back.
@@ -101,9 +102,9 @@ end
 settings.REMOTE_ONLY = "Board sync for this session works only when the session runs on this window's machine."
 settings.TOO_LARGE = "This plan is too large to sync to the board."
 settings.REMOTE_TOO_LARGE = "This plan is too large to read from another machine. " .. settings.REMOTE_ONLY
-settings.NO_VIEW = "No plan view is open for this session. Pick the session again under Attach to to open it."
-local NO_ATTACH = "Sync is on. Pick a session under Attach to; its plan goes to the board."
-local ATTACH_CLOSED = "The attached session is no longer open. Pick another under Attach to."
+settings.NO_VIEW = "No plan view is open for this session. Pick the session again in TODO Settings to open it."
+local NO_ATTACH = "Sync is on. Pick a session in TODO Settings; its plan goes to the board."
+local ATTACH_CLOSED = "The attached session is no longer open. Pick another in TODO Settings."
 local WRONG_VIEW = "This tab's plan view serves another session. Select the session again in TODO Settings."
 local WAITING = "No plan has been detected in this session yet. TODO shows it as soon as the session works on one."
 -- Why sync is not producing a board right now, in plain words; nil when nothing blocks it.
@@ -199,19 +200,20 @@ local function statusLabel(status: string): string
     return "Could not sync the board."
 end
 
--- The settings pane. `candidates` are already filtered by settings.eligible.
--- extra (optional): hidden = sessions the settings leave out; board = { title, path } of the synced board;
--- pluginDir = the installed plugin folder, shown in the cross-account install command.
-function settings.draw(ui: any, s: any, eligible: { any }, status: string?, extra: any?): any
-    local hidden = if extra and type(extra.hidden) == "number" then extra.hidden else 0
+settings.SYNC_LIST_HEADING = "Sync this session's plan to the board:"
+-- The board-sync session list: agent sessions only. A candidate with no `agent` field is kept (nothing says it is not one).
+local function syncList(ui: any, s: any, eligible: { any }, hidden: number): { any }
     local nodes = {}
-    table.insert(nodes, ui.text({ ui.span("Attach to", "strong") }))
-    if #eligible == 0 then
-        local empty = "No session is open."
-        if hidden > 0 then empty = "No eligible session is open. " .. string.format("%.0f", hidden) .. " session(s) are left out." end
+    table.insert(nodes, ui.text({ ui.span(settings.SYNC_LIST_HEADING, "strong") }))
+    local agents = {}
+    -- The current sync target always stays listed, agent or not, so it can be seen and changed.
+    for _, c in eligible do if c.agent ~= false or c.pane == s.attach then table.insert(agents, c) end end
+    if #agents == 0 then
+        local empty = "No agent session is open."
+        if hidden > 0 then empty = "No eligible agent session is open. " .. string.format("%.0f", hidden) .. " session(s) are left out." end
         table.insert(nodes, ui.text({ ui.span(empty, "muted") }))
     else
-        for _, c in eligible do
+        for _, c in agents do
             local picked = s.attach == c.pane
             local pane = string.format("%.0f", c.pane)
             local label = (if c.remote then "Remote session " else "Local session ") .. pane
@@ -229,11 +231,20 @@ function settings.draw(ui: any, s: any, eligible: { any }, status: string?, extr
             }))
         end
     end
-    table.insert(nodes, ui.rule({}))
+    return nodes
+end
+
+-- The settings pane. `candidates` are already filtered by settings.eligible; the session list shows only while board
+-- sync is on. extra (optional): hidden = sessions the settings leave out; board = { title, path } of the synced board;
+-- pluginDir = the installed plugin folder, shown in the cross-account install command.
+function settings.draw(ui: any, s: any, eligible: { any }, status: string?, extra: any?): any
+    local hidden = if extra and type(extra.hidden) == "number" then extra.hidden else 0
+    local nodes = {}
     table.insert(nodes, choice(ui, "Do you use Glitch?", s.glitch, "glitch", "Glitch integration"))
     table.insert(nodes, ui.text({ ui.span(settings.GLITCH_NOTE_TEXT, "muted") }))
     if s.glitch then
         table.insert(nodes, choice(ui, "Sync Glitch Plan to Tern Board?", s.sync, "sync", "Glitch Plan Sync"))
+        if s.sync then for _, node in syncList(ui, s, eligible, hidden) do table.insert(nodes, node) end end
     end
     table.insert(nodes, choice(ui, "Show the session's folder as a Tern Board?", s.board, "board", "Session Tern Board"))
     table.insert(nodes, ui.text({ ui.span("Adds the session's TODO.md board below the agent's todo list.", "muted") }))

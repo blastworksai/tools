@@ -56,6 +56,20 @@ return {
         local p, t, b = text:find("Executing", 1, true), text:find("Claude", 1, true), text:find("TODO.md board", 1, true)
         assert(p and t and b and p < t and t < b, text)
     end},
+    {"a message that needs a setting carries its own one-click button; a refusal does not", function()
+        local off = shown({ watch = { status = "sudo_not_enabled", adapter = "claude" }, owner = "claudekk", glitch = false })
+        assert(off:find("This agent runs as claudekk.", 1, true) and off:find("Turn on\nACT:" .. sections.TURN_ON, 1, true), off)
+        local refused = shown({ watch = { status = "sudo_refused", adapter = "claude" }, owner = "claudekk", glitch = false })
+        assert(refused:find("sudo refused the read", 1, true) and not refused:find("Turn on", 1, true) and not refused:find(sections.TURN_ON, 1, true), refused)
+        assert(not shown({ watch = watch(), glitch = false }):find("Turn on", 1, true), "an ordinary read has no Turn on")
+    end},
+    {"every TODO view has a Settings button on its own row, top right, before every section", function()
+        local drawn = sections.toolbar(ui)
+        local text = table.concat(flatten(drawn), "\n")
+        assert(text == "Settings\nACT:" .. sections.SETTINGS, text)
+        assert(drawn.props.key == "todo-toolbar" and drawn.props.justify == "end", "its own keyed row, pushed to the end")
+        assert(drawn.children[1].props.key == "todo-settings")
+    end},
     {"absent sources are left out", function()
         assert(kinds(sections.build({ watch = watch(), glitch = false, board = BOARD })) == "todos,board", "Glitch off: no plan")
         assert(kinds(sections.build({ watch = watch(), glitch = true })) == "plan,todos", "no TODO.md: no board")

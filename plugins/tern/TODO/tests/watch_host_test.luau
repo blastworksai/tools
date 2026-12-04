@@ -59,6 +59,10 @@ local function has(argv, word, value)
 end
 
 return {
+    {"a view no window has configured yet follows the defaults: cross-account reading On, so the first read asks sudo -n", function()
+        assert(selection.DEFAULT_PREFS.cross == true)
+        assert(has(selection.watchArgs("/plugin/bin/watch.py", 4242, nil, selection.DEFAULT_PREFS.cross, true, nil), "--cross-account", "on"))
+    end},
     {"watch: nothing is read until a window says the view is visible; then one read per tick", function()
         local f = fixture(4242, "linux:111")
         f.watcher.kick()

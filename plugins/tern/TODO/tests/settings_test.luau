@@ -18,15 +18,16 @@ end
 local function joined(node) return table.concat(flatten(node), "\n") end
 
 return {
-    {"fresh install defaults: Glitch off, board on, sync off, nothing attached", function()
+    {"fresh install defaults: Glitch off, board on, sync off, cross-account reading on, nothing attached", function()
         local s = settings.normalize(nil)
-        assert(s.glitch == false and s.board == true and s.sync == false and s.crossAccount == false and s.attach == nil)
+        assert(s.glitch == false and s.board == true and s.sync == false and s.crossAccount == true and s.attach == nil)
         assert(settings.mode(s) == "native-board")
     end},
     {"closed validation drops unknown keys and falls back on wrong types", function()
         local s = settings.normalize({ glitch = "yes", board = false, sync = 1, crossAccount = "on", attach = -4, extra = true })
-        assert(s.glitch == false and s.board == false and s.sync == false and s.crossAccount == false and s.attach == nil and s.extra == nil)
+        assert(s.glitch == false and s.board == false and s.sync == false and s.crossAccount == true and s.attach == nil and s.extra == nil, "a wrong type falls back to the default, which is On")
         assert(settings.normalize({ crossAccount = true }).crossAccount == true)
+        assert(settings.normalize({ crossAccount = false }).crossAccount == false, "an explicit Off stays Off")
         assert(settings.normalize({ attach = 2.5 }).attach == nil and settings.normalize({ attach = 7 }).attach == 7)
         assert(settings.normalize("junk").board == true)
     end},
@@ -81,7 +82,7 @@ return {
     end},
     {"the pane shows the agreed fields and texts for each mode", function()
         local off = joined(settings.draw(ui, settings.normalize({ board = false }), {}, nil))
-        assert(off:find("Attach to", 1, true) and off:find("Do you use Glitch?", 1, true) and off:find("No session is open.", 1, true))
+        assert(off:find("Do you use Glitch?", 1, true) and not off:find("Attach to", 1, true) and not off:find("No session is open.", 1, true))
         assert(off:find("Tern Board?", 1, true) and off:find(settings.CROSS_ACCOUNT_LABEL, 1, true), "every setting shows whatever Glitch says")
         local native = joined(settings.draw(ui, settings.normalize(nil), settings.eligible(settings.normalize(nil), cands), nil))
         assert(native:find("Board", 1, true) and not native:find("Sync Glitch Plan", 1, true))
@@ -89,12 +90,29 @@ return {
         assert(not glitch:find("publish", 1, true), "no publish wording is left")
         assert(glitch:find("Sync Glitch Plan to Tern Board?", 1, true) and glitch:find("ACT:sync=on", 1, true) and glitch:find("Board synced", 1, true))
         assert(glitch:find("Show the session's folder as a Tern Board?", 1, true) and glitch:find("ACT:board=off", 1, true), "board is additive under Glitch")
-        assert(glitch:find("ACT:attach=1", 1, true))
+        assert(not glitch:find("ACT:attach=", 1, true), "the session list shows only while board sync is on")
+        local syncing = joined(settings.draw(ui, settings.normalize({ glitch = true, sync = true }), cands, nil))
+        assert(syncing:find("Sync this session's plan to the board:", 1, true) and syncing:find("ACT:attach=1", 1, true))
+        assert(not syncing:find("Attach to", 1, true))
+        assert(syncing:find("Sync Glitch Plan to Tern Board?", 1, true) < syncing:find("Sync this session's plan to the board:", 1, true), "the list sits under its switch")
+    end},
+    {"the board-sync list holds agent sessions only, and says so when there is none", function()
+        local agent, shell = cand(21, false), cand(22, false)
+        agent.agent, shell.agent = true, false
+        local s = settings.normalize({ glitch = true, sync = true })
+        local text = joined(settings.draw(ui, s, { agent, shell }, nil))
+        assert(text:find("ACT:attach=21", 1, true) and not text:find("ACT:attach=22", 1, true), text)
+        local none = joined(settings.draw(ui, s, { shell }, nil))
+        assert(none:find("Sync this session's plan to the board:", 1, true) and none:find("No agent session is open.", 1, true) and not none:find("ACT:attach=", 1, true), none)
+        assert(#settings.eligible(s, { agent, shell }) == 2, "attach and the board still see every live pane")
+        local attached = settings.normalize({ glitch = true, sync = true, attach = 22 })
+        local kept = joined(settings.draw(ui, attached, { agent, shell }, nil))
+        assert(kept:find("ACT:attach=22", 1, true) and kept:find("ACT:attach=21", 1, true), "a non-agent sync target stays listed, so it can be seen and changed")
     end},
     {"attachment buttons show safe pane titles and keep the exact pane actions", function()
         local localPane, otherPane, remotePane = cand(11, false), cand(12, false), cand(13, true)
         localPane.title, otherPane.title, remotePane.title = "Garden planning", "House planning", "user@example.test:/private/path"
-        local text = joined(settings.draw(ui, settings.normalize({ glitch = true }), { localPane, otherPane, remotePane }))
+        local text = joined(settings.draw(ui, settings.normalize({ glitch = true, sync = true }), { localPane, otherPane, remotePane }))
         assert(text:find("Garden planning · Local session 11\nACT:attach=11", 1, true))
         assert(text:find("House planning · Local session 12\nACT:attach=12", 1, true))
         assert(text:find("Remote session 13\nACT:attach=13", 1, true) and not text:find(remotePane.title, 1, true))
@@ -123,17 +141,17 @@ return {
         assert(after.attach == nil and after.sync == true and after.glitch == true)
     end},
     {"a remote-only computer still offers its session, and both board settings name the Tern Board", function()
-        local s = settings.normalize(nil)
+        local s = settings.normalize({ glitch = true, sync = true })
         local remoteOnly = { cand(2, true) }
         local text = joined(settings.draw(ui, s, settings.eligible(s, remoteOnly), nil, { hidden = settings.hiddenCount(s, remoteOnly) }))
         assert(text:find("Remote session 2\nACT:attach=2", 1, true), text)
         assert(text:find("Tern Board?", 1, true), "Glitch Off label names the Tern Board")
         local on = joined(settings.draw(ui, settings.normalize({ glitch = true, sync = true }), cands, nil))
-        assert(on:find("Sync Glitch Plan to Tern Board?", 1, true) and not on:find("No session is open", 1, true))
+        assert(on:find("Sync Glitch Plan to Tern Board?", 1, true) and not on:find("No agent session is open", 1, true))
     end},
-    {"cross-account reading is Off by default and explains when it is needed and how to install the reader", function()
+    {"cross-account reading is On by default and explains when it is needed and how to install the reader", function()
         local text = joined(settings.draw(ui, settings.normalize(nil), {}, nil, { pluginDir = "/srv/tern/plugins/todo" }))
-        assert(text:find(settings.CROSS_ACCOUNT_LABEL .. "\n Current setting: Off", 1, true), text)
+        assert(text:find(settings.CROSS_ACCOUNT_LABEL .. "\n Current setting: On", 1, true), text)
         assert(text:find("ACT:crossAccount=on", 1, true) and text:find("ACT:crossAccount=off", 1, true))
         assert(text:find("sudo -iu <seat>", 1, true) and text:find("Most installs never need this.", 1, true))
         assert(text:find("sudo git clone --branch <tag> --depth 1 https://github.com/blastworksai/tools /usr/local/src/tern-tools", 1, true))
@@ -153,11 +171,13 @@ return {
             ["settings.board"] = true }
         local kv = { get = function(k) return store[k] end, set = function(k, v) store[k] = v end }
         local s = settings.load(kv)
-        assert(s.glitch and s.board and s.sync and s.attach == 3 and s.crossAccount == false and s.waits == nil and s.mode == nil)
-        assert(settings.save(kv, settings.apply(s, "crossAccount", "on", { cand(3, false) }), s))
-        assert(store["settings.crossAccount"] == true and settings.load(kv).crossAccount == true and settings.load(kv).attach == 3)
+        assert(s.glitch and s.board and s.sync and s.attach == 3 and s.crossAccount == true and s.waits == nil and s.mode == nil)
+        assert(settings.save(kv, settings.apply(s, "crossAccount", "off", { cand(3, false) }), s))
+        assert(store["settings.crossAccount"] == false and settings.load(kv).crossAccount == false and settings.load(kv).attach == 3, "a user's Off is saved and kept")
         store["settings.crossAccount"] = "junk"
-        assert(settings.load(kv).crossAccount == false, "a corrupt stored value falls back to Off")
+        assert(settings.load(kv).crossAccount == true, "a corrupt stored value falls back to the default, On")
+        store["settings.crossAccount"] = false
+        assert(settings.load(kv).crossAccount == false, "a saved Off stays Off")
     end},
     {"the publication road is gone from settings", function()
         assert(settings.waitsForPublication == nil and settings.GLITCH_NOTE == nil and settings.EMPTY == nil)
@@ -171,7 +191,7 @@ return {
     end},
     {"sync never stays silent: each blocker names what is missing", function()
         local s = { glitch = true, sync = true, attach = nil }
-        assert(settings.syncBlocker(s, nil, "none", false):find("Attach to", 1, true))
+        assert(settings.syncBlocker(s, nil, "none", false):find("in TODO Settings", 1, true))
         s.attach = 1
         assert(settings.syncBlocker(s, nil, "none", false):find("no longer open", 1, true))
         local local1, remote2 = cand(1, false), cand(2, true)

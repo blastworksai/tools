@@ -28,10 +28,12 @@ local function fakeCx(panes)
     end
     return f
 end
-local function payload(plan, clicks)
+local function payload(plan, clicks, settingsClicks, turnOnClicks)
     local p = publication.new(tern.json.encode, function() return 7 end)
     if plan then p.publish(plan) end
     for _ = 1, clicks or 0 do p.requestOpen() end
+    for _ = 1, settingsClicks or 0 do p.requestSettings() end
+    for _ = 1, turnOnClicks or 0 do p.requestTurnOn() end
     return p.payload()
 end
 local decode = function(text: string): any return tern.json.decode(text) end
@@ -54,7 +56,29 @@ return {
         assert(read.parse(tern.json.encode({ v = 2, rev = 7, open = 0, wait = true, plan = plan }), decode).kind == "unreadable", "a v2 node with a wait flag is not one TODO writes")
         assert(read.parse(tern.json.encode({ v = 2, rev = 7, plan = plan }), decode).kind == "unreadable", "the open count is required")
         assert(read.parse(tern.json.encode({ v = 2, rev = 7, open = -1, plan = plan }), decode).kind == "unreadable")
-        assert(read.parse(tern.json.encode({ v = 2, rev = 7, open = 0, plan = plan }), decode).kind == "entry")
+        assert(read.parse(tern.json.encode({ v = 2, rev = 7, open = 0, set = 0, on = 0, plan = plan }), decode).kind == "entry")
+        -- A host on an earlier 0.11.0 build sends `open` only: still readable, with no Settings or Turn on clicks.
+        local earlier = read.parse(tern.json.encode({ v = 2, rev = 7, open = 2, plan = plan }), decode)
+        assert(earlier.kind == "entry" and earlier.open == 2 and earlier.set == 0 and earlier.on == 0, "an earlier 0.11.0 host stays readable")
+        for _, bad in { { set = -1, on = 0 }, { set = 0, on = 1.5 }, { set = "1", on = 0 }, { set = 0, on = -2 }, { set = -3 } } do
+            local node = { v = 2, rev = 7, open = 0, plan = plan }
+            for key, value in bad do node[key] = value end
+            assert(read.parse(tern.json.encode(node), decode).kind == "unreadable", "a Settings or Turn on count that is present is a non-negative whole number")
+        end
+    end},
+    {"the window learns which of Open board, Settings and Turn on rose since its last look", function()
+        local r = read.plan(fakeCx({ [5] = { block = BLOCK, tree = tree(payload(nil, 1, 2, 3)) } }), 5, BLOCK, decode)
+        assert(r.open == 1 and r.set == 2 and r.on == 3)
+        local none = read.rises(nil, r)
+        assert(not none.open and not none.set and not none.on, "a first look never acts on a count it did not see rise")
+        local seen = { open = 1, set = 1, on = 3 }
+        local rose = read.rises(seen, r)
+        assert(rose.set == true and not rose.open and not rose.on)
+        assert(seen.open == 1 and seen.set == 1, "rises never writes the caller's table")
+        local next = read.counts(r)
+        local again = read.rises(next, r)
+        assert(not again.open and not again.set and not again.on, "one click acts once")
+        assert(read.counts({ kind = "unreadable" }) == nil and not read.rises(next, { kind = "unreadable" }).set)
     end},
     {"a plan over the cap reads as too_large, not as a cut document", function()
         local huge = planOf("plan-0123456789ab"); huge.title = string.rep("x", publication.LIMIT)

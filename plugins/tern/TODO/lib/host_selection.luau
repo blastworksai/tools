@@ -266,7 +266,7 @@ selection.UNVERIFIED_NOTICE = "TODO cannot verify which process this saved view 
 function selection.fullBirth(birth: any): boolean
     return type(birth) == "string" and #birth <= 160 and string.match(birth, "^linux:[0-9a-f%-]+:[0-9]+$") ~= nil
 end
-selection.DEFAULT_PREFS = { glitch = false, board = true, cross = false }
+selection.DEFAULT_PREFS = { glitch = false, board = true, cross = true }
 
 local READER_STATUSES = {
     ok = true, ok_empty = true, no_agent = true, ambiguous = true, session_unknown = true, format_changed = true,

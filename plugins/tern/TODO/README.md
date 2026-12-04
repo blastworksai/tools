@@ -45,7 +45,7 @@ On macOS and Windows the agent and plan sections say "Agent tracking is Linux-on
 Mac and Windows are not qualified.
 
 If your agent runs as another account than Tern, turn on **Read agents that run as another account** in TODO Settings.
-It is off by default, and most installs never need it.
+It is on by default. With no sudo right for the account, `sudo -n` fails at once and the view says so; it never asks for a password. Most installs never need the reader.
 It also needs a one-time step by an administrator: the reader install (`bin/install_reader.py`, see [Runtime and rollout](#runtime-and-rollout)). Under another account, an agent whose session records no working folder (Antigravity, `agy`) shows a relative requested plan path as typed ("Requested in the prompt"), not the plan itself; a folder-held version is planned as a follow-up.
 TODO then uses `sudo -n`, which never asks for a password; if sudo refuses, you see a plain message.
 
@@ -72,7 +72,7 @@ Nothing in an agent, a skill or a hook has to cooperate with it.
 
 ### How TODO watches a pane
 
-Each pane is attached through **Attach to** in TODO Settings, or directly when the current tab has one eligible pane.
+Each pane is attached through the session list in TODO Settings (shown while board sync is On), or directly when the current tab has one eligible pane.
 Every 2 seconds while a window shows the TODO pane, the host runs `bin/watch.py` for the attached pane.
 
 1. **Pane to agent.** The host gets the pane's child process with `tern process <session>/<pane> --json`, then walks down to its descendants (Linux `/proc`). The agent is the one recognised process whose own process group is the foreground group of its terminal. A recognised process started by another recognised process is never chosen. No match shows "no agent recognised". Two or more matches show "ambiguous" and list them. Nothing is picked by order.
@@ -90,11 +90,12 @@ The **TODO** status segment runs **TODO: Open** (`plugin.todo.open`). Only the c
 
 The sources are additive. The agent's own todo list always shows. The settings pane has these fields:
 
-1. **Attach to**: the live agent or terminal sessions. Closed, parked or ineligible sessions never appear, and the choice is checked again right before TODO attaches, opens a board or syncs.
-2. **Do you use Glitch?** Off by default. It controls whether a detected plan is shown and synced.
-3. **Sync Glitch Plan to Tern Board?** Only with Glitch On. One-way sync, Off by default. Settings show the board name and an **Open board** control after sync, or the condition preventing sync.
-4. **Show the session's folder as a Tern Board?** On by default. It adds the `TODO.md` board section to the pane. A local pane uses the window's live board; the counts are marked "partial" when the board is larger than what was read. A remote pane gets a bounded summary read on its own host. **Open board** needs a local session.
-5. **Read agents that run as another account?** Off by default. See [cross-account reading](#cross-account-reading).
+1. **Do you use Glitch?** Off by default. It controls whether a detected plan is shown and synced.
+2. **Sync Glitch Plan to Tern Board?** Only with Glitch On. One-way sync, Off by default. Settings show the board name and an **Open board** control after sync, or the condition preventing sync. While it is On, the list **Sync this session's plan to the board:** appears under it and offers the live agent sessions (not plain terminals). Closed, parked or ineligible sessions never appear, and the choice is checked again right before TODO attaches, opens a board or syncs.
+3. **Show the session's folder as a Tern Board?** On by default. It adds the `TODO.md` board section to the pane. A local pane uses the window's live board; the counts are marked "partial" when the board is larger than what was read. A remote pane gets a bounded summary read on its own host. **Open board** needs a local session.
+4. **Read agents that run as another account?** On by default. See [cross-account reading](#cross-account-reading).
+
+Every TODO view has a small **Settings** button at its top right that opens TODO Settings, so the fix for a message never hides in the status bar or the Command Palette. A message that needs a setting has its own button: when the agent runs as another account and reading it is off, **Turn on** under the message switches **Read agents that run as another account?** on in one click. A sudo refusal shows text only, because turning the setting on does not fix it.
 
 When no plan is detected, **Browse plans** lists readable checkpoint plans on the pane's host. Such a manual choice is labelled "Chosen by you"; a detected plan wins over it.
 

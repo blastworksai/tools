@@ -1,6 +1,7 @@
 -- English-first native connection detection, status entry, settings pane and optional board sync.
 -- TODO 0.11.0: the window tells each visible TODO view, by event, that it is shown (a lease that keeps the host's
--- poll running), with this window's settings and the pane's TODO.md summary; and opens the board on the view's click.
+-- poll running), with this window's settings and the pane's TODO.md summary; and acts on the view's clicks: Open board,
+-- Settings (opens TODO Settings) and Turn on (switches cross-account reading on).
 -- Blastworks.ai; MIT.
 local status_prompt = require("./status/status_prompt")
 local settings = require("./lib/settings")
@@ -22,8 +23,8 @@ local SYNC_MS, RETRY_MS = 2000, 10000
 local requester = string.format("%x-%x", math.floor(tern.now()) % 0x7fffffff, math.random(1, 0x7fffffff))
 -- The TODO.md summary this window last read for each view panel (lib/sections boardFromSnapshot), sent with the lease.
 local boardSummaries: { [number]: any } = {}
--- The Open board click count each view panel showed when this window last looked (lib/plan_publish `open`).
-local openSeen: { [number]: number } = {}
+-- The Open board, Settings and Turn on click counts each view panel showed when this window last looked (lib/plan_publish).
+local clicksSeen: { [number]: { open: number, set: number, on: number } } = {}
 -- One lease: "this window shows the view", plus the settings the host must follow (its own plugin store may be on
 -- another machine) and the board summary. The host polls while any window's lease is fresh (lib/host_selection).
 local function sendLease(cx: any, panel: number, s: any)
@@ -72,6 +73,7 @@ local function candidates(cx: any): { any }
             table.insert(out, {
                 pane = pane.pane, tab = pane.tab, host = host.id, cwd = pane.cwd, live = true, remote = host.kind == "remote",
                 title = pane.title,
+                agent = pane.kind == "agent",
                 label = (if pane.title ~= "" and pane.title ~= nil then pane.title else pane.program or "Terminal") .. " · " .. string.format("%.0f", pane.pane),
                 detail = (host.address or host.name) .. " · " .. (pane.program or "Terminal"),
             })
@@ -246,8 +248,17 @@ local function refreshBoard(cx: any, panel: number, s: any, target: any)
     end)
 end
 
+-- The view's Turn on: cross-account reading On, exactly as the settings pane's own control does.
+local function turnOnCrossAccount(cx: any)
+    local before = settings.load(tern.kv)
+    local after = settings.apply(before, "crossAccount", "on", candidates(cx))
+    settings.save(tern.kv, after, before)
+    local pane = settingsPane(cx)
+    if pane then paint(cx, pane) end
+end
+
 -- Every tick: lease each visible TODO view (lib/attach visibleViews), send it this window's settings and its
--- board summary, and open the board when its Open board count rose since the last look.
+-- board summary, and act on the clicks its counts show since the last look: Open board, Settings, Turn on.
 local function leaseTick(cx: any)
     local s = settings.load(tern.kv)
     local cands = candidates(cx)
@@ -261,17 +272,23 @@ local function leaseTick(cx: any)
         local target = nil
         for _, c in cands do if c.pane == targetId then target = c end end
         local read = plan_read.plan(cx, panel, KIND, function(text: string): any return tern.json.decode(text) end)
-        if type(read.open) == "number" then
-            local seen = openSeen[panel]
-            openSeen[panel] = read.open
+        local counts = plan_read.counts(read)
+        if counts then
+            local rose = plan_read.rises(clicksSeen[panel], read)
+            clicksSeen[panel] = counts
             -- Open board is local-only: a remote pane's view never offers it.
-            if seen ~= nil and read.open > seen and target and not target.remote then openBoard(cx, target) end
+            if rose.open and target and not target.remote then openBoard(cx, target) end
+            if rose.set then openSettings(cx) end
+            if rose.on then
+                turnOnCrossAccount(cx)
+                s = settings.load(tern.kv)
+            end
         end
         refreshBoard(cx, panel, s, target)
         sendLease(cx, panel, s)
     end
     for panel in boardSummaries do if not keep[panel] then boardSummaries[panel] = nil end end
-    for panel in openSeen do if not keep[panel] then openSeen[panel] = nil end end
+    for panel in clicksSeen do if not keep[panel] then clicksSeen[panel] = nil end end
 end
 
 tern.on("canvas_action", function(ev: any, cx: any): boolean?

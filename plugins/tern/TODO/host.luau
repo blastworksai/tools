@@ -196,7 +196,11 @@ tern.block.define("list", {
     end,
     view = function(state: State, cx: BlockCx): BlockView
         local sync = state.publisher.payload()
-        if state.picker then return picker.draw(tern.ui, state.picker, view.syncNode(tern.ui, sync)) end
+        local toolbar = sections.toolbar(tern.ui)
+        if state.picker then
+            local listed = picker.draw(tern.ui, state.picker, view.syncNode(tern.ui, sync))
+            return { main = tern.ui.col({ toolbar, listed.main :: Node }), dock = listed.dock }
+        end
         local plan = shownPlan(state)
         local checkpoint = state.checkpoint
         local selectedCheckpoint = if plan and checkpoint and checkpoint.plan_id == plan.plan_id then checkpoint.checkpoint_id else nil
@@ -205,7 +209,7 @@ tern.block.define("list", {
         local model = sections.build(input)
         local drawn = sections.draw(tern.ui, model, { selectedCheckpoint = selectedCheckpoint, wide = type(cols) == "number" and cols >= 112, waiting = input.waiting })
         local message = state.notice or state.error
-        local children = {}
+        local children = { toolbar }
         if message then table.insert(children, tern.ui.text({ tern.ui.span(message, "muted") })) end
         if message == nil or #model > 0 then table.insert(children, drawn.main) end
         table.insert(children, view.syncNode(tern.ui, sync))
@@ -258,6 +262,14 @@ tern.block.define("list", {
                 readChosen(state, cx, chosen.path, catalog.root)
                 return
             end
+        end
+        if event.ev == "action" and (event.act == sections.SETTINGS or event.act == sections.TURN_ON) then
+            -- TODO Settings and the settings store are window-only: the click is counted in the hidden sync node.
+            if live(state) then
+                if event.act == sections.SETTINGS then state.publisher.requestSettings() else state.publisher.requestTurnOn() end
+                redraw(state, cx)
+            end
+            return
         end
         if event.ev == "action" and event.act == sections.OPEN_BOARD then
             -- cx.board is window-only: the click is counted in the hidden sync node, and the window opens the board.
