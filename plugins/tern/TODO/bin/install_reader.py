@@ -5,8 +5,9 @@
 
 Self-contained on purpose: stdlib only, imports no module of the plugin, and never imports
 or runs the files it copies. It copies their bytes to a root-owned folder and prints the
-sha256 of each, plus the one narrow sudoers line for an administrator to add. It never edits
-sudoers.
+sha256 of each, plus the one sudoers line for an administrator to add. It never edits
+sudoers. The line names the installed reader.py alone, with no arguments, so it is valid on
+classic sudo and on sudo-rs (which refuses a wildcard in command arguments).
 
 Run it from a root-owned clone of the release (see docs/RUNBOOK.md), never from a folder the
 viewer can write. It refuses to run unless it is root, and unless its own file, the --source
@@ -35,8 +36,10 @@ Add this one line with visudo (for example: visudo -f /etc/sudoers.d/tern-todo-r
 
 <viewer>          the account that runs Tern (the one watching the panes).
 <agent-accounts>  a comma-separated list of the accounts the agents run as, never root.
-The line allows only this interpreter, with -I -S, on this one root-owned reader file.
-The reader ignores a hint or a Glitch root handed to it by a sudo caller, and refuses root.
+The line allows only this one root-owned reader file and no other command. The file is mode 0755 and
+starts with a "#!" line that names the fixed interpreter with -IS, so it runs isolated. This works on classic
+sudo and on sudo-rs. The reader parses its own arguments, takes only a pid, a birth and an adapter name, and
+ignores a hint or a Glitch root handed to it by a sudo caller, and refuses root.
 Check the sha256 values above against the plugin files you reviewed.
 Run this installer again after every TODO update: Tern shows "reader_missing" while the
 installed files differ from the plugin's own copies.
@@ -88,14 +91,23 @@ def location_is_safe(path: str) -> bool:
     return chain_is_trusted(path, False)
 
 
-def sudoers_line(prefix: str, python: str) -> str:
-    """Exact interpreter, `-I -S`, the exact reader path, then the reader's data-only flags.
+def sudoers_line(prefix: str, python: str | None = None) -> str:
+    """The exact reader path, with no argument after it.
 
-    sudoers cannot fix the values of pid, birth and adapter, so those three are patterns; every
-    argument the reader takes is data it validates, and a sudo caller's hint or Glitch root is
-    ignored by the reader itself."""
-    return (f'<viewer> ALL=(<agent-accounts>) NOPASSWD: {python} -I -S {prefix}/reader.py '
-            '--pid [0-9]* --birth linux\\:* --adapter [a-z]*')
+    sudo-rs refuses a wildcard in command arguments, and on classic sudo a `*` spans spaces, so an
+    argument pattern was never narrower than "any arguments". The reader's own parser is the boundary:
+    it takes only a pid, a birth and an adapter name, ignores a sudo caller's hint or Glitch root, and
+    refuses root. The interpreter and its `-I -S` live in the installed file's shebang. `python` is
+    accepted for callers that pass the recorded interpreter and does not change the line."""
+    return f'<viewer> ALL=(<agent-accounts>) NOPASSWD: {prefix}/reader.py'
+
+
+def with_shebang(data: bytes, python: str) -> bytes:
+    """reader.py's bytes with the first line replaced by `#!<python> -IS`. The host applies the same
+    transform to its own copy before comparing hashes (watch.installed_reader_matches)."""
+    if not data.startswith(b'#!') or b'\n' not in data:
+        raise Refused('reader.py must start with a #! line')
+    return f'#!{python} -IS\n'.encode('ascii') + data.split(b'\n', 1)[1]
 
 
 def check_arguments(prefix: str, python: str) -> None:
@@ -142,16 +154,16 @@ def _root_dir(path: str) -> None:
         raise Refused(f'{path} must be owned by root and not group or other writable')
 
 
-def _write_atomic(target: str, data: bytes) -> None:
+def _write_atomic(target: str, data: bytes, mode: int = 0o644) -> None:
     temporary = os.path.join(os.path.dirname(target), f'.{os.path.basename(target)}.{os.getpid()}.tmp')
-    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o644)
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), mode)
     try:
         with os.fdopen(fd, 'wb') as stream:
             stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
         os.chown(temporary, 0, 0)
-        os.chmod(temporary, 0o644)
+        os.chmod(temporary, mode)
         os.replace(temporary, target)
     except BaseException:
         try:
@@ -179,8 +191,9 @@ def install(source: str, prefix: str, python: str) -> dict:
     for directory in (*(p for p in reversed(parents) if not os.path.lexists(p)), prefix, prefix + '/adapters'):
         _root_dir(directory)
     hashes = {}
+    files['reader.py'] = with_shebang(files['reader.py'], python)
     for relative, data in files.items():
-        _write_atomic(os.path.join(prefix, relative), data)
+        _write_atomic(os.path.join(prefix, relative), data, 0o755 if relative == 'reader.py' else 0o644)
         hashes[relative] = hashlib.sha256(data).hexdigest()
     for folder in (prefix, prefix + '/adapters'):  # a removed adapter must not linger
         for name in os.listdir(folder):
@@ -195,7 +208,7 @@ def install(source: str, prefix: str, python: str) -> dict:
         removed.append('trusted_roots.json')
     manifest = json.dumps({'files': hashes}, indent=2, sort_keys=True) + '\n'
     _write_atomic(os.path.join(prefix, 'hashes.json'), manifest.encode('utf-8'))
-    return {'ok': True, 'prefix': prefix, 'files': hashes, 'removed': removed, 'sudoers_line': sudoers_line(prefix, python)}
+    return {'ok': True, 'prefix': prefix, 'files': hashes, 'removed': removed, 'sudoers_line': sudoers_line(prefix)}
 
 
 def main(argv: list[str] | None = None) -> int:

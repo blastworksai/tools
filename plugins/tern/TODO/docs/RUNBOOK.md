@@ -28,6 +28,8 @@ An administrator does this once per machine and repeats step 1 after every TODO 
    Use `git archive` of the tag into a root-owned folder instead if you prefer. To update, remove `/usr/local/src/tern-tools` as root and clone the new tag.
 2. Run the installer from that clone as root. It refuses a source folder, file or parent folder that is not owned by root or that group or others can write.
    It byte-copies a fixed list of reader files to `/usr/local/lib/tern-todo/reader/`, never imports them, prints the sha256 of each and prints the sudoers line. It never edits sudoers.
+   `reader.py` is installed mode 0755 with its first line rewritten to `#!/usr/bin/python3 -IS` (the interpreter given with `--python`); the other files are 0644.
+   The host expects exactly that first line when it compares hashes, so an install with another `--python` shows `reader_missing`.
 
    ```sh
    sudo python3 -I -S /usr/local/src/tern-tools/plugins/tern/TODO/bin/install_reader.py --source /usr/local/src/tern-tools/plugins/tern/TODO/bin
@@ -38,11 +40,13 @@ An administrator does this once per machine and repeats step 1 after every TODO 
    The installer also removes a leftover `trusted_roots.json` in the install folder (written by a preview build) and lists it under `removed`.
 
    Repeat steps 1 and 2 after every TODO update.
-3. Add the sudoers line the installer printed, with `visudo -f /etc/sudoers.d/tern-todo-reader`. Paste exactly that line and no other: do not widen its arguments by hand. Replace `<viewer>` with the account that runs Tern and `<agent-accounts>` with the agent accounts, never root, if the printed line shows those placeholders.
+3. Add the sudoers line the installer printed, with `visudo -f /etc/sudoers.d/tern-todo-reader`. Paste exactly that line and no other.
+   It names the reader file and no arguments, so it works on classic sudo and on sudo-rs, which refuses a wildcard in command arguments.
+   The reader parses its own arguments. It accepts `--pid`, `--birth` and `--adapter`, plus `--hint` and `--glitch-root`, which it ignores when run as another account. Any other flag, a repeated flag, a missing required flag or a flag without a value is refused. Replace `<viewer>` with the account that runs Tern and `<agent-accounts>` with the agent accounts, never root, if the printed line shows those placeholders.
 4. Turn on **Read agents that run as another account?** in TODO Settings.
 5. Verify with a pane whose agent runs as another account. The sections must show that agent's todos. A refusal must show the sudo message and never prompt.
 
-   Under sudo the reader ignores session hints and the Glitch root argument. An idle Kimi session under another account shows "session not identifiable", and plans resolve from the agent's own folder.
+   Under sudo the argv carries no session hint and no Glitch root argument, only pid, birth and adapter. An idle Kimi session under another account shows "session not identifiable", and plans resolve from the agent's own folder.
 
 To undo: turn the setting Off, delete the sudoers file, and remove `/usr/local/lib/tern-todo/` and `/usr/local/src/tern-tools` as root.
 

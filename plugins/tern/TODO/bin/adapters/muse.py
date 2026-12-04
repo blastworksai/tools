@@ -24,6 +24,15 @@ Binding contract: bin/adapters/CONTRACT.md. Evidence (CP1, Muse Code 1.4.25, Lin
 - plan_touch (CP6, captured 4 Dec 2026): `assistant_tool_calls_committed` `tool_calls[]` with name
   `read_file` / `edit_file` / `write_file` and JSON-string `args.path`, usually RELATIVE to the
   session's workspace (`plans/x.md`); it is joined onto the session cwd (never with `..`).
+  A call counts only with a successful result: a `tool_result_batch_committed` event whose `results[]` names the call by
+  `tool_call_id` and carries no failure. The touch is dated by that result. REAL result shape (Muse Code 1.4.25, einh's
+  `/glitch-execute` run, tests/adapters/muse/session-cp6-real.jsonl): each `results[]` entry, as kept in
+  the trimmed fixture, is `{text, tool_call_id, tool_call_index}` with NO `is_error`, `outcome` or `status`
+  (trimming removed other fields, e.g. `estimated_prompt_tokens`; this is not the whole wire shape). A successful `read_file` text starts
+  `Read text file `<path>`.`; a failed call (seen on a `bash` call) has the text `tool failed: <reason>`. So a result fails
+  when its text starts `tool failed` (case-insensitive); `is_error` true, an `error`, or a non-success `outcome`/`status`
+  also fail it (those keys are fail-closed guesses, never seen). The `tool failed` wording is real for `bash`; that a failed
+  `read_file` writes the same wording is inferred, not captured. A call with no result, or a failed one, is no touch.
 - Mid-sentence `Please run /glitch-execute <arg> now` (CP6): Muse's skill load is the MODEL's
   `read_skill {name}` tool call, which carries no argument; the CLI then writes a `skill_read_observed`
   event (`evidence_kind: read_skill_tool`, `skill_id`) in the same run. The user's token in the run's
@@ -55,6 +64,9 @@ _SKILL = 'glitch-execute'
 _TOUCH_TOOLS = re.compile(r'(?:read|read_file|view|view_file|edit|edit_file|write|write_file|create_file|'
                           r'str_replace|replace|apply_patch|multi_edit)')
 _PATH_KEYS = ('path', 'file_path', 'filePath', 'target_file')
+_RESULT_KINDS = ('tool_result_batch_committed', 'tool_results_committed', 'tool_result_committed', 'tool_result')
+_SUCCESS = ('ok', 'success', 'succeeded', 'completed')
+_FAILED_TEXT = 'tool failed'  # real 1.4.25 failure text: `tool failed: <reason>`
 _MAX_RUN_ID = 128
 
 
@@ -306,12 +318,16 @@ def _todos(snapshot: dict, limits: common.Limits) -> tuple[str, list[dict]]:
     return ('ok' if out else 'ok_empty'), out
 
 
-def _touches(event: dict, seq: int, cwd: str | None) -> list[dict]:
+def _touches(event: dict, cwd: str | None) -> list[tuple[str, str]]:
+    """(call id, path) of every file-tool call in one committed message; a call alone proves nothing."""
     found = []
     calls = event.get('tool_calls')
     for call in calls if isinstance(calls, list) else []:
         if not isinstance(call, dict) or not isinstance(call.get('name'), str) \
                 or not _TOUCH_TOOLS.fullmatch(call['name']):
+            continue
+        call_id = call.get('call_id')
+        if not isinstance(call_id, str) or not call_id or len(call_id) > _MAX_RUN_ID:
             continue
         args = call.get('args')
         if isinstance(args, str) and len(args) <= _MAX_ARGS:
@@ -331,9 +347,54 @@ def _touches(event: dict, seq: int, cwd: str | None) -> list[dict]:
             else:  # Muse names the file relative to the session's workspace
                 path = common.safe_join(cwd, path) if isinstance(cwd, str) else None
             if path is not None and len(path) <= 4096:
-                found.append({'path': path, 'seq': seq})
+                found.append((call_id, path))
                 break
     return found
+
+
+def _results(event: dict) -> list[tuple[str, bool]]:
+    """(call id, succeeded) of each result in a tool-result record (event kinds in _RESULT_KINDS).
+
+    Real 1.4.25 entries, as kept in the trimmed fixture, carry `text`, `tool_call_id` and `tool_call_index` (no flag;
+    trimming removed other fields such as `estimated_prompt_tokens`, so this is not the whole wire shape); a failure is the text `tool failed: ...`.
+    The other keys (`is_error`, `error`, `outcome`, `status`) were never seen and only fail safe: a result fails when
+    `is_error` is true, an `error` is set, or an `outcome`/`status` word is present and not a success word."""
+    if event.get('kind') not in _RESULT_KINDS:
+        return []
+    entries = event.get('results')
+    if not isinstance(entries, list):
+        entries = [event]
+    out = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        call_id = entry.get('tool_call_id', entry.get('call_id'))
+        if not isinstance(call_id, str) or not call_id:
+            continue
+        words = [entry[k] for k in ('outcome', 'status') if k in entry]
+        text = entry.get('text')
+        failed_text = isinstance(text, str) and text.lstrip().lower().startswith(_FAILED_TEXT)
+        ok = entry.get('is_error') is not True and not entry.get('error') and not failed_text \
+            and all(isinstance(w, str) and w.lower() in _SUCCESS for w in words)
+        out.append((call_id, bool(ok)))
+    return out
+
+
+def _loads_skill(event: dict) -> bool:
+    """True when this commit holds the model's `read_skill {name: glitch-execute}` call."""
+    calls = event.get('tool_calls')
+    for call in calls if isinstance(calls, list) else []:
+        if not isinstance(call, dict) or call.get('name') != 'read_skill':
+            continue
+        args = call.get('args')
+        if isinstance(args, str) and len(args) <= _MAX_ARGS:
+            try:
+                args = json.loads(args)
+            except (ValueError, RecursionError):
+                continue
+        if isinstance(args, dict) and args.get('name') == _SKILL:
+            return True
+    return False
 
 
 def _ours(record: dict, ref: str) -> bool:
@@ -378,6 +439,9 @@ def read(session: dict, view, limits: common.Limits) -> dict:
     out['boundary_seen'] = boundary >= 0
     latest, drifted = None, False
     pending: tuple[str, str] | None = None  # (run id, argument) of the latest prompt with a mid-sentence token
+    calls: dict[str, dict] = {}  # call id -> {'path', 'run', 'with_skill'} of a file-tool call awaiting its result
+    verdict: dict[str, tuple[int, bool]] = {}  # call id -> (seq of its first result, no result failed)
+    observed: dict[str, int] = {}  # run id -> seq of the skill read observation
     for seq, record in enumerate(records):
         if seq <= boundary:
             continue
@@ -398,13 +462,36 @@ def read(session: dict, view, limits: common.Limits) -> dict:
             text, run = _text_arg(record), _run_id(record)
             pending = (run, text) if text is not None and run is not None else None
             continue
+        if _skill_read(record):
+            run = _run_id(record)
+            if run is not None:
+                observed.setdefault(run, seq)
         if pending is not None and _skill_read(record) and _run_id(record) == pending[0]:
             out['invocations'].append({'arg': pending[1], 'source': 'skill_read', 'seq': seq})
             pending = None
             continue
         event = _event(record)
-        if event is not None and event.get('kind') == 'assistant_tool_calls_committed':
-            out['plan_touch'] += _touches(event, seq, session.get('cwd'))
+        if event is None:
+            continue
+        if event.get('kind') == 'assistant_tool_calls_committed':
+            with_skill = _loads_skill(event)
+            for call_id, path in _touches(event, session.get('cwd')):
+                calls.setdefault(call_id, {'path': path, 'run': _run_id(record), 'with_skill': with_skill})
+        for call_id, ok in _results(event):
+            first, good = verdict.get(call_id, (seq, True))
+            verdict[call_id] = (first, good and ok)
+    # A touch is a file-tool call whose result succeeded, dated by that result.  The CLI observes the skill read after
+    # the commit that asked for it, so a plan read committed in that same message is dated no earlier than just after
+    # the observation: it is never earlier than the invocation.
+    for call_id, (first, good) in verdict.items():
+        call = calls.get(call_id)
+        if call is None or not good:
+            continue
+        at = first
+        if call['with_skill'] and call['run'] in observed:
+            at = max(at, observed[call['run']] + 1)
+        out['plan_touch'].append({'path': call['path'], 'seq': at})
+    out['plan_touch'].sort(key=lambda touch: touch['seq'])
     if drifted:
         out['todo_status'] = 'format_changed'
     elif latest is not None:

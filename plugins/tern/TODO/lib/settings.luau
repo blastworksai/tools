@@ -14,7 +14,7 @@ function settings.crossAccountNote(_pluginDir: string?): string
         .. "TODO then reads that account's session with sudo -n through a fixed reader, which an administrator installs once from a root-owned clone of the release, never from this folder: "
         .. "sudo git clone --branch <tag> --depth 1 https://github.com/blastworksai/tools /usr/local/src/tern-tools, then "
         .. "sudo python3 -I -S /usr/local/src/tern-tools/plugins/tern/TODO/bin/install_reader.py --source /usr/local/src/tern-tools/plugins/tern/TODO/bin; "
-        .. "it prints the one sudoers line to add, and you paste exactly that line. "
+        .. "it prints the one sudoers line to add (the reader's path alone, which works on classic sudo and on sudo-rs), and you paste exactly that line. "
         .. "Under sudo the reader ignores session hints, so an idle Kimi session may show session not identifiable. "
         .. "Most installs never need this."
 end

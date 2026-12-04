@@ -21,3 +21,11 @@
 - Typed: `Please run /glitch-execute plans/cp6-harmless-probe.md now`.
 - Finding: Grok writes a plain `user_message_chunk` (no `_meta.displayAsSkill`) and no skill-load record. The model then reads `/opt/glitch/.agents/skills/glitch-execute/SKILL.md` with read_file; Grok records it as `tool_call_update` `kind:"read"` `locations[].path`. The same kind of record shows the plan read (plan_touch).
 - `sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes-f-grok/01a240f6-0000-7000-8000-000000000b01/updates.jsonl`: 7 records kept (user chunk, skill read call + update, plan read call + update, `plan`, `turn_completed`). Session, prompt and tool-call ids replaced by synthetic values; outer per-record `_meta` dropped except on the user record. Dropped: hooks, thoughts, messages, other tool calls.
+
+## CP6 r14 rework (F11), 4 Dec 2026: a REAL run with its result records
+
+- CLI: Grok Build, the pane showed 1.0.100; no file of the capture records a version (`summary.json` and `events.jsonl` carry model `grok-4.7-build-fast`, agent `grok-build-plan`). Account einh, Tern pane, cwd /opt/glitch, typed `/glitch-execute plans/cp6-harmless-probe.md` (a skill command: `displayAsSkill: true`), plan plans/cp6-harmless-probe.md (probe alpha, beta, gamma only).
+- `sessions/%2Fopt%2Fglitch/01a242c2-b804-7c13-8713-ba42f47f86c4/updates.jsonl`: 9 of the 46 original `updates.jsonl` lines, in this order: the user chunk (3), a read of the session-start note (call, info update, completed result: lines 6, 8, 25), the plan read (call, info update, completed result: 18, 20, 27), the `plan` update (43), `turn_completed` (46).
+- Trimmed: per-record `_meta` blocks and `timestamp_us` dropped; the result texts cut to 420 characters; `usage` removed from `turn_completed`. Dropped: hook executions, thoughts, messages, the other read calls, the terminal call, `todo_write`, and every other file of the session folder (system prompt, tool definitions, chat history, signals, usage, summary).
+- Real result shape: the plan read's result is a bare `tool_call_update` with `status: "completed"`, `content` and `rawOutput.FileContent`; it arrives after the info update and after other calls' results. No failed read was captured, so the failure twin in `tests/grok_midtext_test.py` (`status: failed`) is a guess.
+- Scrub: only probe content; `tests/redact_gate.py` 0 hits.

@@ -8,9 +8,10 @@ Binding contract: bin/adapters/CONTRACT.md. Linux only. Walks the pane's process
 and every descendant, picks the agent by the contract's agent-choice rule, then
 runs the reader as the agent's own account: directly when it is this account,
 else through `sudo -n -u <owner>` against the root-owned installed reader whose
-files must hash-match this plugin's copies. The sudo argv carries only pid,
-birth, adapter name and hint. The hint is forwarded only when --hint-pid and
---hint-birth name the agent chosen now (the host binds it to that process).
+files must hash-match this plugin's copies. The sudo argv is the reader path
+plus pid, birth and adapter name (no interpreter, no hint: the cross-account reader ignores it, so the argv
+carries data only). On the same-account road the hint is forwarded only when --hint-pid and --hint-birth name
+the agent chosen now (the host binds it to that process).
 The output adds `agent` (pid, birth, owner account name of the chosen agent) and,
 with --board on, `board`: a bounded lane summary of TODO.md in the pane process's
 own working folder (read as this account; unreadable -> null). Prints exactly one
@@ -269,15 +270,28 @@ def sha256(path: Path) -> str | None:
         return None
 
 
+def expected_sha256(relative: str) -> str | None:
+    """The hash this plugin's copy must have once installed: reader.py with the installer's shebang line."""
+    if relative != 'reader.py':
+        return sha256(BIN / relative)
+    try:
+        data = (BIN / relative).read_bytes()
+    except OSError:
+        return None
+    if not data.startswith(b'#!') or b'\n' not in data:
+        return None
+    return hashlib.sha256(f'#!{READER_PYTHON} -IS\n'.encode('ascii') + data.split(b'\n', 1)[1]).hexdigest()
+
+
 def installed_reader_matches(reader_dir: Path, adapter: str) -> bool:
     for relative in (*READER_FILES, f'adapters/{adapter}.py'):
-        mine, theirs = sha256(BIN / relative), sha256(reader_dir / relative)
+        mine, theirs = expected_sha256(relative), sha256(reader_dir / relative)
         if mine is None or theirs is None or mine != theirs:
             return False
     return True
 
 
-def reader_argv(proc: dict, adapter: str, hint: str | None) -> list[str]:
+def reader_argv(proc: dict, adapter: str, hint: str | None = None) -> list[str]:
     argv = ['--pid', str(int(proc['pid'])), '--birth', proc['birth'], '--adapter', adapter]
     if hint:
         argv += ['--hint', hint]
@@ -418,8 +432,8 @@ def _read(proc: dict, adapter: str, hint: str | None, cross_account: bool, reade
         name = pwd.getpwuid(int(owner)).pw_name
     except (KeyError, ValueError, OverflowError, AttributeError):
         return error('home_lookup', adapter)
-    command = [SUDO, '-n', '-u', name, READER_PYTHON, '-I', '-S', str(reader_dir / 'reader.py'),
-               *reader_argv(proc, adapter, hint)]
+    # the reader is its own executable (shebang `#!<python> -IS`): no interpreter or flags in the sudo argv
+    command = [SUDO, '-n', '-u', name, str(reader_dir / 'reader.py'), *reader_argv(proc, adapter)]  # no hint: a sudo reader ignores it
     return run_reader(command, adapter, sudo=True)
 
 

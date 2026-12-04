@@ -41,3 +41,13 @@ The redaction grep hits nothing in this folder.
 - Trimmed: thinking blocks, usage, response and credential ids, context snapshots and the plan text beyond its first lines are dropped.
   Session, record and tool-call ids are synthetic values built from parts.
   Everything else is byte-faithful.
+
+## v19/ parallel-read capture (CP6 F8)
+
+- CLI: omp 19.4.2 as ompkk (`/usr/local/bin/omp`), 4 Dec 2026, CP6 check 4; the session records themselves carry `runtime.version: "18.22.0"` (the capture came from ompkk's `~/.local/bin/omp`).
+  Source: `/var/tmp/claudekk-cp6-f8/omp-v18-parallel-read.jsonl` (25 records), typed `/glitch-execute plans/cp6-harmless-probe.md`.
+- Finding: the model read `skill://glitch-execute` and `plans/cp6-harmless-probe.md` in ONE assistant message (two `toolCall` blocks); both `toolResult` records follow.
+- `v19/session-parallel-read.jsonl`: original records 2 (session), 6 (user), 8, 12, 13, 16, 18, 20, 21 (assistant, results, todo calls and results, final stop).
+  Dropped: `title`, `model_change`, `thinking_level_change`, `custom` (date-cwd-reminder, system-prompt-digest, tool_execution_start), `credential_pin`, `model_usage`, `title_change`, the developer reminder and the last assistant message.
+  Trimmed: thinking blocks, usage, response and credential ids, `requestControls`, `contextSnapshot`, `runtime`, tool-call `intent` and `i` arguments; skill text cut to its header line and plan text to its first lines; record and tool-call ids made synthetic.
+- `v19/session-parallel-read-plan-failed.jsonl`: the same, with the plan read's `toolResult` set to `isError: true` (negative twin).

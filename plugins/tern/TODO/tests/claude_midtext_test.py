@@ -33,7 +33,7 @@ class MidText(unittest.TestCase):
     def test_matching_skill_call_is_trusted(self):
         got = invocations([prompt('Nightwatch is on. /glitch-execute plans/x.md', 0), skill('t1', 'plans/x.md', 1),
                            result('t1', 2)])
-        self.assertEqual(got, [{'arg': 'plans/x.md', 'source': 'user_text', 'seq': 2}])
+        self.assertEqual(got, [{'arg': 'plans/x.md', 'source': 'user_text', 'seq': 1}])
 
     def test_no_skill_call(self):
         self.assertEqual(invocations([prompt('go /glitch-execute plans/x.md', 0)]), [])
@@ -58,7 +58,7 @@ class MidText(unittest.TestCase):
         got = invocations([prompt('a /glitch-execute plans/one.md', 0), skill('t1', 'plans/one.md', 1), result('t1', 2),
                            prompt('b /glitch-execute plans/two.md', 3), skill('t2', 'plans/two.md', 4), result('t2', 5)])
         self.assertEqual([g['arg'] for g in got], ['plans/one.md', 'plans/two.md'])
-        self.assertEqual(got[-1]['seq'], 5)
+        self.assertEqual(got[-1]['seq'], 4)
 
     def test_skill_call_from_earlier_prompt_does_not_count_for_later(self):
         got = invocations([prompt('a /glitch-execute plans/one.md', 0), skill('t1', 'plans/one.md', 1),
@@ -78,12 +78,12 @@ class MidText(unittest.TestCase):
         image = {'type': 'user', 'uuid': 'u0', 'message': {'role': 'user', 'content': [
             {'type': 'image', 'source': {}}, {'type': 'text', 'text': 'resume /glitch-execute plans/x.md'}]}}
         got = invocations([image, skill('t1', 'plans/x.md', 1), result('t1', 2)])
-        self.assertEqual(got, [{'arg': 'plans/x.md', 'source': 'user_text', 'seq': 2}])
+        self.assertEqual(got, [{'arg': 'plans/x.md', 'source': 'user_text', 'seq': 1}])
 
     def test_trailing_sentence_punctuation(self):
         got = invocations([prompt('Please run /glitch-execute plans/x.md.', 0), skill('t1', 'plans/x.md', 1),
                            result('t1', 2)])
-        self.assertEqual(got, [{'arg': 'plans/x.md', 'source': 'user_text', 'seq': 2}])
+        self.assertEqual(got, [{'arg': 'plans/x.md', 'source': 'user_text', 'seq': 1}])
         got = invocations([prompt('run /glitch-execute plans/x.md), ok?', 0), skill('t1', 'plans/x.md', 1),
                            result('t1', 2)])
         self.assertEqual([g['arg'] for g in got], ['plans/x.md'])
@@ -92,6 +92,64 @@ class MidText(unittest.TestCase):
         # Review r6: the model passed a different path (trailing period); never shown as the user's plan.
         self.assertEqual(invocations([prompt('run /glitch-execute plans/x.md', 0), skill('t1', 'plans/x.md.', 1),
                                       result('t1', 2)]), [])
+
+
+def read_call(tool_id, path, n, extra=()):
+    blocks = [{'type': 'tool_use', 'id': tool_id, 'name': 'Read', 'input': {'file_path': path}}]
+    return {'type': 'assistant', 'uuid': f'a{n}', 'message': {'role': 'assistant', 'content': list(extra) + blocks}}
+
+
+def batch(n, skill_id, args, read_id, path):
+    """One assistant message holding the Skill call and the plan Read, as the model sends parallel calls."""
+    return read_call(read_id, path, n, extra=[{'type': 'tool_use', 'id': skill_id, 'name': 'Skill',
+                                               'input': {'skill': 'glitch-execute', 'args': args}}])
+
+
+def read_result(tool_id, n, is_error=None):
+    block = {'type': 'tool_result', 'tool_use_id': tool_id, 'content': 'text'}
+    if is_error is not None:
+        block['is_error'] = is_error
+    return {'type': 'user', 'uuid': f'rr{n}', 'toolUseResult': {'file': {}}, 'message': {'role': 'user', 'content': [block]}}
+
+
+class ParallelRead(unittest.TestCase):
+    """CP6 F9: the Skill call dates the invocation, the Read result dates the touch."""
+    PLAN = '/w/plans/x.md'
+
+    def _after(self, records):
+        inv, _, touches = claude._scan(records)
+        self.assertEqual(len(inv), 1)
+        return [t for t in touches if t['seq'] > inv[0]['seq']]
+
+    def test_results_in_call_order(self):
+        recs = [prompt('go /glitch-execute plans/x.md', 0), batch(1, 's1', 'plans/x.md', 'r1', self.PLAN),
+                result('s1', 2), read_result('r1', 3)]
+        self.assertEqual(self._after(recs), [{'path': self.PLAN, 'seq': 3}])
+
+    def test_plan_result_lands_before_the_skill_result(self):
+        recs = [prompt('go /glitch-execute plans/x.md', 0), batch(1, 's1', 'plans/x.md', 'r1', self.PLAN),
+                read_result('r1', 2), result('s1', 3)]
+        self.assertEqual(self._after(recs), [{'path': self.PLAN, 'seq': 2}])
+
+    def test_failed_read_is_no_touch(self):
+        recs = [prompt('go /glitch-execute plans/x.md', 0), batch(1, 's1', 'plans/x.md', 'r1', self.PLAN),
+                result('s1', 2), read_result('r1', 3, is_error=True)]
+        self.assertEqual(self._after(recs), [])
+
+    def test_read_without_a_result_is_no_touch(self):
+        recs = [prompt('go /glitch-execute plans/x.md', 0), batch(1, 's1', 'plans/x.md', 'r1', self.PLAN), result('s1', 2)]
+        self.assertEqual(self._after(recs), [])
+
+    def test_read_before_the_skill_call_stays_before(self):
+        recs = [prompt('go /glitch-execute plans/x.md', 0), read_call('r1', self.PLAN, 1), read_result('r1', 2),
+                skill('s1', 'plans/x.md', 3), result('s1', 4)]
+        self.assertEqual(self._after(recs), [])
+
+    def test_failed_skill_result_is_no_invocation(self):
+        bad = result('s1', 2)
+        bad['message']['content'][0]['is_error'] = True
+        recs = [prompt('go /glitch-execute plans/x.md', 0), batch(1, 's1', 'plans/x.md', 'r1', self.PLAN), bad]
+        self.assertEqual(claude._scan(recs)[0], [])
 
 
 class TailStop(unittest.TestCase):

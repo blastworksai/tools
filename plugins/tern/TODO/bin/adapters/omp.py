@@ -31,6 +31,10 @@ Binding contract: bin/adapters/CONTRACT.md. Evidence (CP1, omp 19.4.1, Linux TUI
   writes the skill-prompt record in both versions.
 - Executing: the model's own `read`/`edit`/`write` call with `arguments.path`; omp 18 gives the path relative to the
   session cwd, so a relative path is joined to the session's cwd (never `..`, never a URL such as skill://).
+  The touch is dated by the call's successful `toolResult` (same toolCallId, `isError` not true), the same clock as
+  the skill read: the model may send `read skill://glitch-execute` and the plan read in ONE assistant message
+  (omp 19.4.2 capture, 4 Dec 2026), and dating the touch by that message would put it before the invocation.
+  A call with no result yet, or a failed one, is not a touch.
 - Boundary: each session is its own file that opens with a `type: "session"` header; seeing
   that header means the scan reached this session's start. /new writes no link record.
 Unproven: branch switches inside one file (omp's parentId tree) are NOT verified with a complete capture; the
@@ -259,8 +263,9 @@ def _text_arg(text: str) -> str | None:
     return arg or None
 
 
-def _skill_loaded(record: dict, pending: dict) -> str | None:
-    """The user's argument when this record is the successful result of a pending glitch-execute skill read."""
+def _skill_loaded(record: dict, pending: dict) -> tuple[str, int] | None:
+    """(the user's argument, the read call's seq) when this record is the successful result of a pending
+    glitch-execute skill read."""
     message = _message(record)
     if message is None or message.get('role') != 'toolResult' or message.get('toolName') != 'read' \
             or message.get('isError') is True or message.get('toolCallId') not in pending:
@@ -276,7 +281,7 @@ def _skill_loaded(record: dict, pending: dict) -> str | None:
 def _scan_invocations(records: list[dict], boundary: int) -> list[dict]:
     out = []
     typed: str | None = None
-    pending: dict[str, str] = {}  # tool call id of a glitch-execute skill read -> the user's argument
+    pending: dict[str, tuple[str, int]] = {}  # tool call id of a glitch-execute skill read -> (the user's argument, the call's seq)
     for seq, record in enumerate(records):
         if seq <= boundary:
             continue
@@ -299,13 +304,15 @@ def _scan_invocations(records: list[dict], boundary: int) -> list[dict]:
                 if typed is not None and isinstance(block, dict) and block.get('type') == 'toolCall' \
                         and block.get('name') == 'read' and isinstance(arguments, dict) \
                         and arguments.get('path') == _SKILL_URL and isinstance(block.get('id'), str):
-                    pending[block['id']] = typed
+                    pending[block['id']] = (typed, seq)
             if message.get('stopReason') == 'stop':
                 typed, pending = None, {}  # the turn ended: nothing pending survives it
         elif message.get('role') == 'toolResult' and pending:
-            arg = _skill_loaded(record, pending)
-            if arg is not None:
-                out.append({'arg': arg, 'source': 'skill_read', 'seq': seq})
+            loaded = _skill_loaded(record, pending)
+            if loaded is not None:
+                # Dated by the read CALL, so a plan read sent in the same message counts as after it whatever
+                # order the results land in; the successful result is still required (CP6 F9).
+                out.append({'arg': loaded[0], 'source': 'skill_read', 'seq': loaded[1]})
                 typed, pending = None, {}  # consumed once
     return out
 
@@ -366,6 +373,7 @@ def read(session: dict, view, limits: common.Limits) -> dict:
     out['invocations'] = _scan_invocations(records, boundary)
     cwd = session.get('cwd')
     latest = declared = None
+    asked: dict[str, str] = {}  # tool call id of a read/edit/write call -> its path
     for seq, record in enumerate(records):
         if seq <= boundary:
             continue
@@ -374,18 +382,29 @@ def read(session: dict, view, limits: common.Limits) -> dict:
             latest = result
             continue
         message = _message(record)
-        if message is None or message.get('role') != 'assistant':
+        if message is None:
+            continue
+        if message.get('role') == 'toolResult':
+            # A touch is dated by its successful result, the same clock the skill read uses, so a plan read
+            # sent in the same assistant message as the skill read still lands after the invocation.
+            call_id = message.get('toolCallId')
+            path = asked.pop(call_id, None) if isinstance(call_id, str) else None
+            if path is not None and message.get('isError') is not True:
+                out['plan_touch'].append({'path': path, 'seq': seq})
+            continue
+        if message.get('role') != 'assistant':
             continue
         declared = _declared(message) if _declared(message) is not None else declared
         content = message.get('content')
         for block in content if isinstance(content, list) else []:
-            if not isinstance(block, dict) or block.get('type') != 'toolCall' or block.get('name') not in _TOUCH_TOOLS:
+            if not isinstance(block, dict) or block.get('type') != 'toolCall' or block.get('name') not in _TOUCH_TOOLS \
+                    or not isinstance(block.get('id'), str):
                 continue
             arguments = block.get('arguments')
             for key in _PATH_KEYS:
                 path = _touch_path(arguments.get(key) if isinstance(arguments, dict) else None, cwd)
                 if path is not None:
-                    out['plan_touch'].append({'path': path, 'seq': seq})
+                    asked[block['id']] = path
                     break
     if latest is not None:
         try:

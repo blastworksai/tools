@@ -32,8 +32,13 @@ Binding contract: bin/adapters/CONTRACT.md. Evidence (CP1, Grok 1.0.97 TUI and
   `completed`, before `turn_completed` or the next prompt, takes the request back. No failure capture exists
   yet; until one does, the failure shape (a `status` word on a tool_call_update) is assumed, not observed.
 - Session boundary: /clear starts a new session folder, so a file never holds one.
-- plan_touch: ACP tool_call records of kind read/edit with locations[].path (ACP shape;
-  no such record in the CP1 capture, so unproven on a real read/edit).
+- plan_touch: a read/edit call (kind read/edit, locations[].path on the call or its info update) counts only when a
+  tool_call_update with the same toolCallId reports status `completed`; the touch is dated by that update.
+  A failed or missing result is no touch.
+  REAL shape (Grok Build, shown as 1.0.100 by the pane; no file of the capture records the version, tests/adapters/grok/PROVENANCE.md; einh's `/glitch-execute` run, tests/adapters/grok/sessions/%2Fopt%2Fglitch/...): the
+  plan read is a `tool_call` (rawInput.target_file), an info `tool_call_update` (kind read, locations; no status), and
+  later a bare `tool_call_update` with `status: "completed"`, `content` and `rawOutput.FileContent`; it can arrive after
+  other calls' results. The FAILURE form is still a guess (any ended status other than `completed`); no failed read was captured.
 Stdlib and common only."""
 from __future__ import annotations
 
@@ -301,8 +306,10 @@ def _flush(turn: dict | None, out: list[dict]) -> None:
     anywhere in the turn (a failure before or after the read update both void that call alone)."""
     if turn is None or turn['arg'] is None:
         return
-    seqs = [seq for call, seq in turn['reads'].items() if call in turn['calls'] and call not in turn['failed']]
+    seqs = [turn['calls'][call] for call in turn['reads'] if call in turn['calls'] and call not in turn['failed']]
     if seqs:
+        # Dated by the call that asked for the skill, not by its update: the model may send the skill read and the
+        # plan read together, and the plan's update can arrive first (CP6 F8).
         out.append({'arg': turn['arg'], 'source': 'skill_read', 'seq': min(seqs)})
 
 
@@ -313,7 +320,7 @@ def _invocations(records: list[dict]) -> list[dict]:
     turn_completed. Every skill-file read call of the turn is tracked by toolCallId, so one failed call
     cannot hide another that completed, whatever their order."""
     out = []
-    turn = None  # {'arg', 'calls', 'reads': id -> seq of its completed read update, 'failed'}
+    turn = None  # {'arg', 'calls': id -> seq of the skill read call, 'reads': id -> seq of its completed update, 'failed'}
     for seq, record in enumerate(records):
         update = _update(record)
         if update is None:
@@ -325,13 +332,13 @@ def _invocations(records: list[dict]) -> list[dict]:
         is_prompt, typed = _typed_arg_prompt(update)
         if is_prompt:
             _flush(turn, out)
-            turn = {'arg': typed, 'calls': set(), 'reads': {}, 'failed': set()} if typed is not None else None
+            turn = {'arg': typed, 'calls': {}, 'reads': {}, 'failed': set()} if typed is not None else None
         elif turn is not None:
             call = _call_id(update)
             if call is not None and 'status' in update and update['status'] != 'completed':
                 turn['failed'].add(call)
             if _is_skill_call(update):
-                turn['calls'].add(call)
+                turn['calls'].setdefault(call, seq)
             elif _is_skill_result(update) and call is not None:
                 turn['reads'].setdefault(call, seq)
         arg = _invocation_arg(update)
@@ -356,16 +363,40 @@ def _plan_items(update: dict, limits: common.Limits) -> list[dict]:
     return items
 
 
-def _touches(update: dict, seq: int) -> list[dict]:
-    if update.get('sessionUpdate') not in ('tool_call', 'tool_call_update') or update.get('kind') not in _TOUCH_KINDS:
-        return []
-    locations = update.get('locations')
-    out = []
-    for location in locations if isinstance(locations, list) else []:
-        path = location.get('path') if isinstance(location, dict) else None
-        if isinstance(path, str) and os.path.isabs(path) and len(path) <= 4096:
-            out.append({'path': path, 'seq': seq})
-    return out
+_STREAMING = ('pending', 'in_progress')  # a status that says the call has not ended yet
+
+
+def _touches(records: list[dict]) -> list[dict]:
+    """A plan touch is a read/edit call whose result reports success (CONTRACT.md).
+
+    Grok writes the call (tool_call), an info update that carries kind and locations, and, when the call ends, a bare
+    tool_call_update with `status`. Paths come from the call and its info update, correlated by toolCallId. The touch
+    is dated by the completed update. A call with no completed update, or any ended status other than completed for
+    its id (before or after), gives no touch."""
+    paths: dict[str, list[str]] = {}
+    done: dict[str, int] = {}
+    failed: set[str] = set()
+    for seq, record in enumerate(records):
+        update = _update(record)
+        if update is None or update['sessionUpdate'] not in ('tool_call', 'tool_call_update'):
+            continue
+        call = _call_id(update)
+        if call is None:
+            continue
+        status = update.get('status')
+        if status == 'completed':
+            done.setdefault(call, seq)
+        elif 'status' in update and status not in _STREAMING:
+            failed.add(call)
+        locations = update.get('locations')
+        if update.get('kind') in _TOUCH_KINDS and isinstance(locations, list):
+            for location in locations:
+                path = location.get('path') if isinstance(location, dict) else None
+                if isinstance(path, str) and os.path.isabs(path) and len(path) <= 4096 and path not in paths.get(call, []):
+                    paths.setdefault(call, []).append(path)
+    out = [{'path': path, 'seq': done[call]} for call, found in paths.items() if call in done and call not in failed
+           for path in found]
+    return sorted(out, key=lambda touch: touch['seq'])
 
 
 def read(session: dict, view, limits: common.Limits) -> dict:
@@ -381,13 +412,11 @@ def read(session: dict, view, limits: common.Limits) -> dict:
         return out  # the session has written nothing yet
     latest_plan = None
     out['invocations'] = _invocations(records)
-    for seq, record in enumerate(records):
+    for record in records:
         update = _update(record)
-        if update is None:
-            continue
-        if update['sessionUpdate'] == 'plan':
+        if update is not None and update['sessionUpdate'] == 'plan':
             latest_plan = update
-        out['plan_touch'] += _touches(update, seq)
+    out['plan_touch'] = _touches(records)
     if latest_plan is not None:
         try:
             out['todos'] = _plan_items(latest_plan, limits)

@@ -4,8 +4,9 @@
     reader.py --pid N --birth B --adapter NAME [--hint REF] [--glitch-root PATH]
 
 Binding contract: bin/adapters/CONTRACT.md. Linux only; stdlib only. Runs as the
-agent's owner (directly, or through `sudo -n -u <owner>` against the root-owned
-installed copy). It prints exactly one closed JSON object and nothing else: fixed
+agent's owner (directly as `python3 -I -S reader.py`, or through `sudo -n -u <owner>` running the
+root-owned installed copy as its own executable: the installer rewrites line 1 to
+`#!<python> -IS`). It prints exactly one closed JSON object and nothing else: fixed
 vocabulary, todo text, the plan path and the plan view. Never argv, file text,
 stderr or exception text. Exit 0 whenever it printed valid JSON.
 

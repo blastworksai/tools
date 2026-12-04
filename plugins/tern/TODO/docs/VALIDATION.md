@@ -32,7 +32,7 @@ This runs every Python suite:
 | `tests/plan_source_test.py` | Plan reading, validation and execute-path resolution. |
 | `tests/process_tree_test.py` | The downward process walk, birth checks and the foreground-group rule. |
 | `tests/watch_test.py` | The adapter contract for every CLI under `tests/adapters/`: identify, locate, read, closed output, a drift fixture that must give `format_changed`, cold-start and stale-pid cases. A folder with zero cases fails the run. |
-| `tests/reader_test.py` | The reader installer (`bin/install_reader.py`: byte copy, no import, printed sudoers line) and the reader and the cross-account road through a stub `sudo` that records its argv: `-n`, the target account, the fixed reader path, data-only arguments, refusal of root. |
+| `tests/reader_test.py` | The reader installer (`bin/install_reader.py`: byte copy, no import, printed sudoers line, reader.py mode 0755 and shebang) and the reader and the cross-account road through a stub `sudo` that records its argv: `-n`, the target account, the reader path as the command (no interpreter), data-only arguments, refusal of root. |
 
 ## Level 3: integration
 
@@ -64,7 +64,8 @@ Also check:
 - A `/clear` in an agent: the old plan and todos are gone.
 - An account without sudo rights: the "sudo refused" message shows and nothing prompts.
 - One macOS or Windows pane: the "Linux-only" line shows, with its board and never a wrong agent.
-- The live cross-account road through the installed reader and its sudoers line. The earlier live proof ran under an unrestricted sudo rule, so the narrow line is still unproven.
+- The live cross-account road through the installed reader and its sudoers line. The earlier live proof ran under an unrestricted sudo rule, so the argument-free line is still unproven end to end.
+  Only the sudo-rs prototype of the same shape (a root-owned 0755 script with an `-IS` shebang and a one-path sudoers line) has run on this VM, on 4 Dec 2026.
 
 The VM alone cannot prove the Odin view.
 
@@ -83,7 +84,7 @@ uv run --directory /opt/glitch/.claude/scripts python update.py check
 | --- | --- |
 | Live view per CLI | Level 4 screenshots with real data. |
 | `tern acp` chat | Open. ACP bridges in a pane are not shown in 0.11.0; how a `tern acp` chat can be shown is a design question, not a test. |
-| Narrow sudoers line | A live run under a rule that allows only the reader. |
+| Sudoers line (reader path alone) | A live run under that line on classic sudo and on sudo-rs. |
 | Unproven plan-touch fields | The "Executing" label may stay "Last requested plan" for Grok, `agy`, Muse and omp until a live session shows their file-tool records. |
 | Codex plan tool | The Codex todo shape was built from upstream source and has not been seen live. |
 | macOS and Windows | Agent tracking is not qualified there. Only the board section is claimed. |

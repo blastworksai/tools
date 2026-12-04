@@ -142,6 +142,7 @@ return {
         assert(text:find("paste exactly that line", 1, true))
         assert(text:find("ignores session hints", 1, true))
         assert(text:find("sudoers line", 1, true))
+        assert(text:find("works on classic sudo and on sudo-rs", 1, true) and not text:find("--pid [0-9]*", 1, true), "the line has no argument pattern")
         local placeholder = joined(settings.draw(ui, settings.normalize({ crossAccount = true }), {}, nil))
         assert(placeholder:find("Current setting: On", 1, true) and placeholder:find("/usr/local/src/tern-tools/plugins/tern/TODO/bin/install_reader.py", 1, true))
         assert(not settings.crossAccountNote("/x\n/y"):find("\n", 1, true), "a control character never reaches the note")

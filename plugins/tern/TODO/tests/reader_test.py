@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import hashlib
 import io
 import json
 import os
@@ -159,6 +160,9 @@ class ReaderEndToEnd(TerminalAgentTest):
             read['message']['content'] = [{'type': 'tool_use', 'id': 'toolu_01ReadProbe', 'name': 'Read',
                                            'input': {'file_path': touch}, 'caller': {'type': 'direct'}}]
             recs.append(read)
+            recs.append({'type': 'user', 'uuid': 'u-read-result', 'toolUseResult': {'file': {}}, 'message': {
+                'role': 'user', 'content': [{'type': 'tool_result', 'tool_use_id': 'toolu_01ReadProbe',
+                                             'content': 'ok'}]}})  # a touch is dated by its successful result
         return recs
 
     def run_reader(self, *extra: str, pid=None, birth=None, adapter='claude') -> subprocess.CompletedProcess:
@@ -256,6 +260,30 @@ class ReaderEndToEnd(TerminalAgentTest):
                 self.assertEqual((out['status'], out['error_code']), ('error', 'reader_failed'))
         out = self.output(self.run_reader(adapter='nosuch'))
         self.assertEqual((out['status'], out['adapter']), ('reader_missing', None))
+
+    def test_reader_refuses_root_in_process(self):
+        sys.path.insert(0, str(BIN))
+        import importlib
+        reader = importlib.import_module('reader')
+        argv = ['--pid', str(self.agent.pid), '--birth', self.birth, '--adapter', 'claude']
+        with mock.patch.object(reader.os, 'geteuid', return_value=0):
+            out = reader.run(argv)
+        self.assertEqual((out['status'], out['error_code']), ('error', 'reader_failed'))
+
+    def test_installed_shebang_copy_runs_as_its_own_executable_and_refuses_extras(self):
+        installed = self.tmp / 'exe'
+        (installed / 'adapters').mkdir(parents=True)
+        for relative in ('reader.py', 'plan_source.py', 'plan_outline.py', 'adapters/common.py', 'adapters/claude.py'):
+            shutil.copyfile(BIN / relative, installed / relative)
+        script = installed / 'reader.py'
+        script.write_bytes(f'#!{sys.executable} -IS\n'.encode() + (BIN / 'reader.py').read_bytes().split(b'\n', 1)[1])
+        script.chmod(0o755)
+        base = ['--pid', str(self.agent.pid), '--birth', self.birth, '--adapter', 'claude']
+        for argv in (base + ['--extra', '1'], ['--pid', 'x'], base + ['-c', 'print(1)']):
+            with self.subTest(argv=argv):
+                result = subprocess.run([str(script), *argv], capture_output=True, text=True, timeout=20)
+                out = self.output(result)
+                self.assertEqual((out['status'], out['error_code']), ('error', 'reader_failed'))
 
     def test_installed_copy_must_be_root_owned(self):
         installed = self.tmp / 'installed'
@@ -453,6 +481,9 @@ class WatchTest(TerminalAgentTest):
         (self.reader_dir / 'adapters').mkdir(parents=True)
         for relative in ('reader.py', 'plan_source.py', 'plan_outline.py', 'adapters/common.py', 'adapters/claude.py'):
             shutil.copyfile(BIN / relative, self.reader_dir / relative)
+        installed = (self.reader_dir / 'reader.py')
+        installed.write_bytes(b'#!/usr/bin/python3 -IS\n' + (BIN / 'reader.py').read_bytes().split(b'\n', 1)[1])
+        installed.chmod(0o755)
         self.log = self.tmp / 'sudo-argv.log'
         self.other = os.getuid() + 1  # never this account
         self.tree = [fake_proc(100, 1, os.getuid(), 'bash', ['bash']),
@@ -501,10 +532,28 @@ class WatchTest(TerminalAgentTest):
         self.assertEqual((out['status'], out['adapter'], out['todos']['items']),
                          ('ok', 'claude', [{'text': 'probe alpha', 'state': 'done'}]))
         (call,) = self.calls()
-        self.assertEqual(call[1:], ['-n', '-u', 'seat', '/usr/bin/python3', '-I', '-S',
-                                    str(self.reader_dir / 'reader.py'), '--pid', '103', '--birth', self.tree[3]['birth'],
-                                    '--adapter', 'claude', '--hint', 'sess-0'])
+        self.assertEqual(call[1:], ['-n', '-u', 'seat', str(self.reader_dir / 'reader.py'),
+                                    '--pid', '103', '--birth', self.tree[3]['birth'], '--adapter', 'claude'])
+
+    def test_sudo_argv_without_a_hint_is_exactly_the_reader_and_three_flags(self):
+        self.run_watch()
+        (call,) = self.calls()
+        self.assertEqual(call[1:], ['-n', '-u', 'seat', str(self.reader_dir / 'reader.py'),
+                                    '--pid', '103', '--birth', self.tree[3]['birth'], '--adapter', 'claude'])
+        self.assertNotIn('/usr/bin/python3', call)
+        self.assertNotIn('-I', call)
+        self.assertNotIn('-S', call)
         self.assertFalse(any(CANARY in word for word in call))
+
+    def test_a_reader_copy_without_the_installer_shebang_is_reader_missing(self):
+        # the byte copy of the source (old installer, or a tampered shebang) must not be run through sudo
+        shutil.copyfile(BIN / 'reader.py', self.reader_dir / 'reader.py')
+        out = self.run_watch()
+        self.assertEqual(out['status'], 'reader_missing')
+        self.assertEqual(self.calls(), [])
+        installed = self.reader_dir / 'reader.py'
+        installed.write_bytes(b'#!/usr/bin/python3 -S\n' + (BIN / 'reader.py').read_bytes().split(b'\n', 1)[1])
+        self.assertEqual(self.run_watch()['status'], 'reader_missing')
 
     def test_agent_identity_names_the_chosen_process_and_its_account(self):
         out = self.run_watch()
@@ -523,13 +572,18 @@ class WatchTest(TerminalAgentTest):
         self.assertIsNone(self.run_watch(both_fg)['agent'])
         self.assertIsNone(self.run_watch(self.tree[:3])['agent'])
 
-    def test_hint_reaches_the_reader_only_for_the_agent_it_was_proven_for(self):
+    def test_the_sudo_argv_never_carries_a_hint(self):
+        # CP6 F9: the cross-account reader ignores the hint, so the argv is data only, even for the proven agent.
         birth = self.tree[3]['birth']
-        for hint_agent in (None, (104, birth), (103, 'linux:00000000:999')):
+        for hint_agent in (None, (104, birth), (103, 'linux:00000000:999'), (103, birth)):
             self.run_watch(hint='sess-0', hint_agent=hint_agent)
             self.assertNotIn('--hint', self.calls()[-1], hint_agent)
-        self.run_watch(hint='sess-0', hint_agent=(103, birth))
-        self.assertEqual(self.calls()[-1][-2:], ['--hint', 'sess-0'])
+            self.assertNotIn('sess-0', self.calls()[-1], hint_agent)
+
+    def test_the_same_account_road_keeps_the_hint(self):
+        proc = self.tree[3]
+        self.assertEqual(self.watch.reader_argv(proc, 'claude', 'sess-0')[-2:], ['--hint', 'sess-0'])
+        self.assertNotIn('--hint', self.watch.reader_argv(proc, 'claude', None))
 
     def test_board_on_reads_the_pane_folder_board(self):
         folder = self.tmp / 'pane'
@@ -714,20 +768,57 @@ class InstallReaderTest(unittest.TestCase):
         for name in ('plan_source', 'todo', 'common', 'reader', 'watch'):
             self.assertNotIn(name, imported)
 
-    def test_sudoers_line_has_the_exact_narrow_shape(self):
-        line = self.load().sudoers_line('/usr/local/lib/tern-todo/reader', '/usr/bin/python3')
-        self.assertEqual(line, '<viewer> ALL=(<agent-accounts>) NOPASSWD: /usr/bin/python3 -I -S '
-                               '/usr/local/lib/tern-todo/reader/reader.py --pid [0-9]* --birth linux\\:* --adapter [a-z]*')
-        command = line.split('NOPASSWD: ', 1)[1]
-        words = command.split()
-        self.assertEqual(words[:3], ['/usr/bin/python3', '-I', '-S'])
-        self.assertEqual(words[3], '/usr/local/lib/tern-todo/reader/reader.py')
-        self.assertNotIn('-', words)  # never stdin
-        self.assertNotIn('-c', words)
-        self.assertNotIn('--hint', line)
-        self.assertNotIn('--glitch-root', line)
-        self.assertFalse(command.rstrip().endswith('reader.py *'), 'no open trailing wildcard after the reader path')
-        self.assertEqual(words[4], '--pid')
+    def test_sudoers_line_is_the_reader_path_alone_and_valid_on_sudo_rs(self):
+        line = self.load().sudoers_line('/usr/local/lib/tern-todo/reader')
+        self.assertEqual(line, '<viewer> ALL=(<agent-accounts>) NOPASSWD: /usr/local/lib/tern-todo/reader/reader.py')
+        # visudo-style shape: user host=(runas) NOPASSWD: one absolute command, nothing after it
+        user_part, command = line.split(' NOPASSWD: ', 1)
+        self.assertRegex(user_part, r'^<viewer> ALL=\(<agent-accounts>\)$')
+        self.assertEqual(command.split(), [command], 'no argument after the reader path')
+        self.assertTrue(command.startswith('/') and command.endswith('/reader.py'))
+        for forbidden in ('*', '?', '[', '-I', '-S', '--pid', '--hint', '--glitch-root', 'python', ',', '\\'):
+            self.assertNotIn(forbidden, command)
+        self.assertNotIn('*', line, 'sudo-rs refuses a wildcard in command arguments')
+        self.assertEqual(self.load().sudoers_line('/usr/local/lib/tern-todo/reader', '/usr/bin/python3'), line)
+
+    def test_installed_reader_is_mode_0755_with_the_fixed_interpreter_shebang(self):
+        installer = self.load()
+        with tempfile.TemporaryDirectory() as folder:
+            prefix = str(Path(folder) / 'reader')
+            with self.fake_tree(installer), mock.patch.object(installer.os, 'geteuid', lambda: 0), \
+                    mock.patch.object(installer, 'location_is_safe', lambda path: True), \
+                    mock.patch.object(installer.os, 'chown', lambda *a, **k: None), \
+                    mock.patch.object(installer, '_read_source', lambda folder, rel: (Path(folder) / rel).read_bytes()), \
+                    mock.patch.object(installer, '_root_dir', lambda path: os.makedirs(path, exist_ok=True)):
+                result = installer.install(str(BIN), prefix, '/usr/bin/python3')
+            for relative in result['files']:
+                mode = stat.S_IMODE(os.stat(os.path.join(prefix, relative)).st_mode)
+                self.assertEqual(mode, 0o755 if relative == 'reader.py' else 0o644, relative)
+            installed = (Path(prefix) / 'reader.py').read_bytes()
+            self.assertTrue(installed.startswith(b'#!/usr/bin/python3 -IS\n'))
+            self.assertEqual(installed.split(b'\n', 1)[1], (BIN / 'reader.py').read_bytes().split(b'\n', 1)[1])
+            self.assertEqual(result['files']['reader.py'], hashlib.sha256(installed).hexdigest())
+            self.assertEqual(result['sudoers_line'], '<viewer> ALL=(<agent-accounts>) NOPASSWD: ' + prefix + '/reader.py')
+            # the host's check accepts exactly this install and refuses a plain byte copy
+            sys.path.insert(0, str(BIN))
+            import watch
+            self.assertTrue(watch.installed_reader_matches(Path(prefix), 'claude'))
+            (Path(prefix) / 'reader.py').write_bytes((BIN / 'reader.py').read_bytes())
+            self.assertFalse(watch.installed_reader_matches(Path(prefix), 'claude'))
+
+    def test_installer_help_says_both_sudos_and_shows_no_argument_pattern(self):
+        installer = self.load()
+        text = installer.HELP.format(line=installer.sudoers_line('/usr/local/lib/tern-todo/reader'))
+        self.assertIn('classic sudo and on sudo-rs', ' '.join(text.split()))
+        self.assertNotIn('--pid [0-9]*', text)
+
+    def test_with_shebang_replaces_only_the_first_line(self):
+        installer = self.load()
+        self.assertEqual(installer.with_shebang(b'#!/usr/bin/env python3\nprint(1)\n', '/usr/bin/python3'),
+                         b'#!/usr/bin/python3 -IS\nprint(1)\n')
+        for bad in (b'print(1)\n', b'#!x'):
+            with self.assertRaises(installer.Refused):
+                installer.with_shebang(bad, '/usr/bin/python3')
 
     def test_refuses_without_root_and_the_untrusted_source(self):
         installer = self.load()

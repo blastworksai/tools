@@ -256,8 +256,17 @@ def _result_ids(record: dict) -> list[str]:
     content = message.get('content') if isinstance(message, dict) else None
     if not isinstance(content, list):
         return []
-    return [b['tool_use_id'] for b in content if isinstance(b, dict) and b.get('type') == 'tool_result'
-            and isinstance(b.get('tool_use_id'), str)]
+    return [tool_id for tool_id, failed in _tool_results(record) if not failed]
+
+
+def _tool_results(record: dict) -> list[tuple[str, bool]]:
+    """(tool_use id, failed) of every tool_result block of a user record; is_error must be exactly true to fail."""
+    message = record.get('message')
+    content = message.get('content') if isinstance(message, dict) else None
+    if not isinstance(content, list):
+        return []
+    return [(b['tool_use_id'], b.get('is_error') is True) for b in content if isinstance(b, dict)
+            and b.get('type') == 'tool_result' and isinstance(b.get('tool_use_id'), str)]
 
 
 def _scan(records: list[dict]) -> tuple[list[dict], bool, list[dict]]:
@@ -268,11 +277,17 @@ def _scan(records: list[dict]) -> tuple[list[dict], bool, list[dict]]:
     invocations, touches = [], []
     commands: dict[str, str | None] = {}  # uuid of a trusted command record -> its argument
     typed: str | None = None  # the user's mid-text argument of the latest prompt
-    skill_calls: dict[str, str] = {}  # tool_use id of a matching model Skill call -> the user's argument
+    skill_calls: dict[str, tuple[str, int]] = {}  # tool_use id of a matching model Skill call -> (the user's argument, the call's seq)
+    read_calls: dict[str, str] = {}  # tool_use id of a touch tool call -> its absolute path
     for seq, record in enumerate(records):
         if seq <= boundary or record.get('isSidechain') is True:
             continue
         kind = record.get('type')
+        if kind == 'user':
+            for tool_id, failed in _tool_results(record):
+                path = read_calls.pop(tool_id, None)
+                if path is not None and not failed:
+                    touches.append({'path': path, 'seq': seq})  # dated by the result that proves it succeeded
         if kind == 'user' and not record.get('isCompactSummary') and 'toolUseResult' not in record \
                 and 'sourceToolUseID' not in record:
             if not record.get('isMeta'):
@@ -298,7 +313,10 @@ def _scan(records: list[dict]) -> tuple[list[dict], bool, list[dict]]:
         elif kind == 'user' and typed is not None and not record.get('isMeta'):
             for tool_id in _result_ids(record):
                 if tool_id in skill_calls:
-                    invocations.append({'arg': skill_calls.pop(tool_id), 'source': 'user_text', 'seq': seq})
+                    # Dated by the Skill CALL: a plan read sent in the same message counts as after it, whatever
+                    # order the results land in. The result still has to be the skill's own.
+                    arg, call_seq = skill_calls.pop(tool_id)
+                    invocations.append({'arg': arg, 'source': 'user_text', 'seq': call_seq})
         elif kind == 'assistant':
             message = record.get('message')
             content = message.get('content') if isinstance(message, dict) else None
@@ -309,13 +327,13 @@ def _scan(records: list[dict]) -> tuple[list[dict], bool, list[dict]]:
                 if typed is not None and block.get('name') == 'Skill' and isinstance(skill_input, dict) \
                         and skill_input.get('skill') == 'glitch-execute' and isinstance(block.get('id'), str) \
                         and isinstance(skill_input.get('args'), str) and skill_input['args'].strip() == typed.strip():  # the Skill's own args exactly; only the prompt side is trimmed
-                    skill_calls[block['id']] = typed
+                    skill_calls[block['id']] = (typed, seq)
                 field = _TOUCH_TOOLS.get(block.get('name'))
                 tool_input = block.get('input')
                 if field and isinstance(tool_input, dict) and isinstance(tool_input.get(field), str):
                     path = tool_input[field]
-                    if os.path.isabs(path) and len(path) <= 4096:
-                        touches.append({'path': path, 'seq': seq})
+                    if os.path.isabs(path) and len(path) <= 4096 and isinstance(block.get('id'), str):
+                        read_calls[block['id']] = path
     return invocations, boundary >= 0, touches
 
 
