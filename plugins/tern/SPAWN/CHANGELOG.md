@@ -3,6 +3,7 @@
 ## 0.7.10
 
 - **OpenCode is a SPAWN provider.** It gets Tern's built-in `provider-opencode` tab icon, a `pink` tab colour, guided-setup discovery and a model list (`opencode models`). OpenCode has no model flag, so a row's model starts `opencode --standalone` with `OPENCODE_CONFIG_CONTENT={"model":"<provider/model>"}` set in the child's environment on Linux, macOS and Windows; a row without a model starts plain `opencode`. The model is refused with an OS user or a managed fresh launch instead of being dropped. An OpenCode-only pane is not watched by TODO (SKILLS-362).
+- **A provider parity test guards the provider tables.** `tests/provider_parity_test.py` checks every SPAWN and USAGE table that names providers (selectors, colours, icons, families, guided-setup scripts, USAGE metadata) and fails when one lacks a provider without a stated reason.
 
 ## 0.7.7
 

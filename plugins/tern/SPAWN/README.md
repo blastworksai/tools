@@ -284,6 +284,8 @@ return assert(loadstring(tern.fs.read(root .. "/tests/run.luau")))(root,
   "behavior,authority,backend,dispatch,window_dispatch,mailbox,host_editor,retirement_adapter,setup_review,guided_setup")
 ```
 
+Provider parity runs outside Tern: `python3 tests/provider_parity_test.py` checks that every SPAWN and USAGE provider table holds each provider (or a stated exception) and exits non-zero on a miss.
+
 Mailbox helper regressions run outside Tern: `python3 tests/mailbox_posix.py` on POSIX and `powershell -NoProfile -File tests/mailbox_helpers.ps1` on Windows. `powershell -NoProfile -File tests/mailbox_reply_ids.ps1` checks the Windows helper's reply ID and header checks; pwsh works too. Group sections and coverage are listed in [BRIDGE.md](BRIDGE.md#verification-entrypoints).
 
 ### Files
