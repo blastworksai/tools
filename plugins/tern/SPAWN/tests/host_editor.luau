@@ -536,6 +536,29 @@ if section=='page_navigation' then
   press_remove('rival');press_remove('rival')
   check(#snapshot().records==count and state.notice:find('prepared for ORCH+',1,true),'a prepared record is refused and kept')
   refresh()
+  -- early-return actions disarm too
+  for _,op in ipairs({'launch-result','add-cancel'}) do
+   state.snapshot.attempts={}
+   press_remove('plain')
+   check(remove_row('plain').control.label=='Confirm remove agent','armed before '..op)
+   definition.event(state,{ev='action',id=native,act=op..'@'..snapshot().config_revision},cx)
+   check(remove_row('plain').control.label=='Remove agent','"'..op..'" disarms Remove agent')
+   press_remove('plain')
+   check(saved('plain') and #snapshot().records==count and snapshot().config_revision==rev,'one remove click after '..op..' removes nothing')
+   refresh()
+  end
+  -- refusal: queued launch intent
+  refresh()
+  state.intents={{kind='record',record_id='plain'}}
+  press_remove('plain');press_remove('plain')
+  check(saved('plain') and #snapshot().records==count and state.notice:find('queued',1,true) and remove_row('plain').control.label=='Remove agent','a queued launch is refused, kept and disarmed')
+  state.intents={}
+  -- refusal: unresolved managed attempt
+  refresh()
+  table.insert(state.snapshot.attempts,{id='fixture-managed',record_id='plain',phase='Exited',unresolved=true,purpose='managed'})
+  press_remove('plain');press_remove('plain')
+  check(saved('plain') and #snapshot().records==count and snapshot().config_revision==rev and state.notice:find('ORCH+',1,true) and remove_row('plain').control.label=='Remove agent','an unresolved managed attempt is refused, kept and disarmed')
+  refresh()
   -- the real removal
   press_remove('plain');press_remove('plain')
   check(#snapshot().records==count-1 and saved('plain')==nil and snapshot().config_revision==rev+1,'two clicks remove exactly that record through replace-records')

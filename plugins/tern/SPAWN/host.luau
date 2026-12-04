@@ -2340,6 +2340,8 @@ definition={
 				state.focus=item;state.editing={row=item,option=row.control.value}
 			elseif editable then state.focus=item;state.editing={row=item,draft="",cursor=0,revision=revision} end
 		elseif event.ev=="action" then
+			-- Any action other than the remove click itself disarms Remove agent, before any branch can return.
+			if state.armed and state.armed:match("^remove%-agent:") and not text(event.act):match("^remove%-agent:") then state.armed=nil end
 			if event.act=="settings-review-cancel" then clear_settings_review(state,true);return end
 			if event.act=="advanced-open" or event.act=="advanced-close" then
 				clear_settings_review(state,false)
@@ -2796,7 +2798,6 @@ definition={
 				state.notice="No matching unconsumed setup result remains; refresh before discarding.";return
 			end
 			if op=="launch-result" then publish_intent(state,cx,"result",expected);return end
-			if state.armed and state.armed~=op and state.armed:match("^remove%-agent:") then state.armed=nil end
 			local remove_id=op:match("^remove%-agent:(.+)$")
 			if remove_id then
 				local record,index=record_by_id(state,remove_id)
