@@ -24,9 +24,10 @@ import sys
 DEFAULT_PREFIX = '/usr/local/lib/tern-todo/reader'
 DEFAULT_PYTHON = '/usr/bin/python3'
 FIXED = ('reader.py', 'plan_source.py', 'plan_outline.py', 'adapters/common.py')
-ADAPTERS = ('agy', 'claude', 'codex', 'grok', 'kimi', 'muse', 'omp')  # the known adapters; a new one is added here
+ADAPTERS = ('agy', 'claude', 'codex', 'grok', 'kimi', 'muse', 'omp', 'opencode')  # the known adapters; a new one is added here
 ACL_ATTRIBUTES = ('system.posix_acl_access', 'system.posix_acl_default')
 MAX_FILE = 1024 * 1024
+USAGE = 'usage: install_reader.py --source <TODO>/bin [--prefix DIR] [--python PATH]'
 HELP = """\
 Add this one line with visudo (for example: visudo -f /etc/sudoers.d/tern-todo-reader):
 
@@ -187,18 +188,29 @@ def install(source: str, prefix: str, python: str) -> dict:
             path = os.path.join(folder, name)
             if name.endswith('.py') and relative not in hashes and stat.S_ISREG(os.lstat(path).st_mode):
                 os.unlink(path)
+    removed = []
+    leftover = os.path.join(prefix, 'trusted_roots.json')  # a preview build wrote it; no reader reads it now
+    if os.path.lexists(leftover) and not stat.S_ISDIR(os.lstat(leftover).st_mode):
+        os.unlink(leftover)
+        removed.append('trusted_roots.json')
     manifest = json.dumps({'files': hashes}, indent=2, sort_keys=True) + '\n'
     _write_atomic(os.path.join(prefix, 'hashes.json'), manifest.encode('utf-8'))
-    return {'ok': True, 'prefix': prefix, 'files': hashes, 'sudoers_line': sudoers_line(prefix, python)}
+    return {'ok': True, 'prefix': prefix, 'files': hashes, 'removed': removed, 'sudoers_line': sudoers_line(prefix, python)}
 
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     options = {'--source': None, '--prefix': DEFAULT_PREFIX, '--python': DEFAULT_PYTHON}
     try:
-        if len(argv) % 2 or any(flag not in options for flag in argv[::2]) or len(set(argv[::2])) != len(argv[::2]):
-            raise Refused('usage: install_reader.py --source <TODO>/bin [--prefix DIR] [--python PATH]')
-        options.update(zip(argv[::2], argv[1::2]))
+        if len(argv) % 2:
+            raise Refused(USAGE)
+        seen = set()
+        for flag, value in zip(argv[::2], argv[1::2]):
+            if flag not in options or flag in seen:
+                raise Refused(USAGE)
+            else:
+                seen.add(flag)
+                options[flag] = value
         if not options['--source'] or not os.path.isabs(options['--source']):
             raise Refused('--source <absolute path of the TODO bin folder> is required')
         result = install(options['--source'], options['--prefix'], options['--python'])

@@ -19,10 +19,22 @@ Binding contract: bin/adapters/CONTRACT.md. Evidence (CP1, omp 19.4.1, Linux TUI
 - Trusted plan invocation: the CLI's skill-load record `custom_message` with
   `customType: "skill-prompt"`, `attribution: "user"` and `details.name: "glitch-execute"`
   (written when the user types `/skill:glitch-execute <path>`).
+- omp 18.22.0 (captured 4 Dec 2026, ompkk) does not parse `/glitch-execute <arg>` as a command and writes no
+  skill-prompt record: the line stays a plain user message (`role: user`, `attribution: user`, text blocks) and the
+  model loads the skill with a `read` tool call on `skill://glitch-execute`, answered by a toolResult whose text opens
+  `[Skill file: <dir>/glitch-execute/SKILL.md]`. This weak form is emitted as source `skill_read` (never
+  `user_text`): the prompt holds exactly ONE `/glitch-execute <arg>` token, not preceded in its sentence by a negation
+  word (don't, do not, never, not), followed in the same turn (before the next prompt or the assistant's final
+  `stop`) by a successful read of that skill. The request is consumed once: a repeated read adds nothing. The
+  argument is the user's, quoted operands stay exact. A token alone, or a skill load without the token, is never
+  trusted. The reader does not open such a plan across accounts. `/skill:glitch-execute <arg>` still
+  writes the skill-prompt record in both versions.
+- Executing: the model's own `read`/`edit`/`write` call with `arguments.path`; omp 18 gives the path relative to the
+  session cwd, so a relative path is joined to the session's cwd (never `..`, never a URL such as skill://).
 - Boundary: each session is its own file that opens with a `type: "session"` header; seeing
   that header means the scan reached this session's start. /new writes no link record.
-Unproven: branch switches inside one file (omp's parentId tree); the latest record in the file
-is taken as current.
+Unproven: branch switches inside one file (omp's parentId tree) are NOT verified with a complete capture; the
+file is read in order and the latest record is taken as current, so a branched history may mix branches.
 Stdlib and common only."""
 from __future__ import annotations
 
@@ -45,6 +57,10 @@ _HEAD_BYTES = 64 * 1024
 _TOUCH_TOOLS = ('read', 'edit', 'write')
 _PATH_KEYS = ('path', 'file_path', 'filePath')
 _PTS_MAJORS = range(136, 144)
+_SKILL_URL = 'skill://glitch-execute'
+_SKILL_HEADER = re.compile(r'\[Skill file: [^\n\]]*/glitch-execute/SKILL\.md\]')
+_TRAIL = '.,;:!?)"\''
+_QUOTED = re.compile(r'\s*["\']')
 
 
 def _unknown(status: str = 'session_unknown') -> dict:
@@ -215,6 +231,96 @@ def _skill_arg(record: dict) -> str | None:
     return arg
 
 
+def _typed_text(record: dict) -> str | None:
+    """The text blocks of a user-typed prompt (role user, attribution user); never agent or developer text."""
+    message = _message(record)
+    if message is None or message.get('role') != 'user' or message.get('attribution') != 'user':
+        return None
+    content = message.get('content')
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return '\n'.join(b['text'] for b in content if isinstance(b, dict) and b.get('type') == 'text'
+                         and isinstance(b.get('text'), str))
+    return None
+
+
+def _text_arg(text: str) -> str | None:
+    """The argument of the prompt's single whole `/glitch-execute` token (never inside a word or path).
+
+    Two or more tokens give None; common.weak_plan_arg does the counting, the negation test and the operand."""
+    arg = common.weak_plan_arg(text)
+    token = common.TOKEN.search(text)
+    if arg is None or token is None:
+        return None
+    tail = text[token.start():]
+    if not _QUOTED.match(tail[len(token.group()):]):
+        arg = arg.rstrip(_TRAIL)  # a bare operand loses sentence punctuation; a quoted one stays exact
+    return arg or None
+
+
+def _skill_loaded(record: dict, pending: dict) -> str | None:
+    """The user's argument when this record is the successful result of a pending glitch-execute skill read."""
+    message = _message(record)
+    if message is None or message.get('role') != 'toolResult' or message.get('toolName') != 'read' \
+            or message.get('isError') is True or message.get('toolCallId') not in pending:
+        return None
+    content = message.get('content')
+    first = content[0] if isinstance(content, list) and content else None
+    text = first.get('text') if isinstance(first, dict) else None
+    if not isinstance(text, str) or not _SKILL_HEADER.fullmatch(text.split('\n', 1)[0]):
+        return None
+    return pending[message['toolCallId']]
+
+
+def _scan_invocations(records: list[dict], boundary: int) -> list[dict]:
+    out = []
+    typed: str | None = None
+    pending: dict[str, str] = {}  # tool call id of a glitch-execute skill read -> the user's argument
+    for seq, record in enumerate(records):
+        if seq <= boundary:
+            continue
+        arg = _skill_arg(record)
+        if arg is not None:
+            out.append({'arg': arg, 'source': 'skill_load', 'seq': seq})
+            typed, pending = None, {}
+            continue
+        text = _typed_text(record)
+        if text is not None:
+            typed, pending = _text_arg(text), {}
+            continue
+        message = _message(record)
+        if message is None:
+            continue
+        if message.get('role') == 'assistant':
+            content = message.get('content')
+            for block in content if isinstance(content, list) else []:
+                arguments = block.get('arguments') if isinstance(block, dict) else None
+                if typed is not None and isinstance(block, dict) and block.get('type') == 'toolCall' \
+                        and block.get('name') == 'read' and isinstance(arguments, dict) \
+                        and arguments.get('path') == _SKILL_URL and isinstance(block.get('id'), str):
+                    pending[block['id']] = typed
+            if message.get('stopReason') == 'stop':
+                typed, pending = None, {}  # the turn ended: nothing pending survives it
+        elif message.get('role') == 'toolResult' and pending:
+            arg = _skill_loaded(record, pending)
+            if arg is not None:
+                out.append({'arg': arg, 'source': 'skill_read', 'seq': seq})
+                typed, pending = None, {}  # consumed once
+    return out
+
+
+def _touch_path(path: object, cwd: object) -> str | None:
+    """An absolute path as given, or a relative one joined to the session cwd; never `..` or a URL."""
+    if not isinstance(path, str) or not path or len(path) > 4096 or '://' in path or '\x00' in path:
+        return None
+    if '..' in path.split('/'):
+        return None
+    if os.path.isabs(path):
+        return path
+    return common.safe_join(cwd, path) if isinstance(cwd, str) and len(cwd) + len(path) <= 4000 else None
+
+
 def _phases(message: dict, limits: common.Limits) -> tuple[str, list[dict]]:
     details = message.get('details')
     phases = details.get('phases') if isinstance(details, dict) else None
@@ -249,7 +355,7 @@ def read(session: dict, view, limits: common.Limits) -> dict:
     def enough(records: list[dict]) -> bool:
         if any(r.get('type') == 'session' for r in records):
             return True
-        return any(_todo_result(r) for r in records) and any(_skill_arg(r) for r in records)
+        return any(_todo_result(r) for r in records) and bool(_scan_invocations(records, -1))
 
     records = common.tail_jsonl(files['session'], [files['root']], limits, enough)
     boundary = -1
@@ -257,6 +363,8 @@ def read(session: dict, view, limits: common.Limits) -> dict:
         if record.get('type') == 'session':
             boundary = seq
     out['boundary_seen'] = boundary >= 0
+    out['invocations'] = _scan_invocations(records, boundary)
+    cwd = session.get('cwd')
     latest = declared = None
     for seq, record in enumerate(records):
         if seq <= boundary:
@@ -264,10 +372,6 @@ def read(session: dict, view, limits: common.Limits) -> dict:
         result = _todo_result(record)
         if result is not None:
             latest = result
-            continue
-        arg = _skill_arg(record)
-        if arg is not None:
-            out['invocations'].append({'arg': arg, 'source': 'skill_load', 'seq': seq})
             continue
         message = _message(record)
         if message is None or message.get('role') != 'assistant':
@@ -279,8 +383,8 @@ def read(session: dict, view, limits: common.Limits) -> dict:
                 continue
             arguments = block.get('arguments')
             for key in _PATH_KEYS:
-                path = arguments.get(key) if isinstance(arguments, dict) else None
-                if isinstance(path, str) and os.path.isabs(path) and len(path) <= 4096:
+                path = _touch_path(arguments.get(key) if isinstance(arguments, dict) else None, cwd)
+                if path is not None:
                     out['plan_touch'].append({'path': path, 'seq': seq})
                     break
     if latest is not None:

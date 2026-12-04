@@ -1,788 +1,931 @@
 [
-  {
-    "name": "tui-fd-session-and-lease",
-    "kind": "positive",
-    "note": "fd holds the session jsonl and the owner lease whose fdinfo has the OFD lock; todos from the latest toolResult details.phases",
-    "files": [
-      {
-        "src": "session-1.jsonl",
-        "dst": ".omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-13-21-942Z_01a23e66-0096-7015-af00-b30df1270b26.jsonl"
-      },
-      {
-        "src": "derived/session-owner.lock",
-        "dst": ".omp/run/session-owners/01a23e66-0096-7015-af00-b30df1270b26.lock"
-      }
+ {
+  "name": "tui-fd-session-and-lease",
+  "kind": "positive",
+  "note": "fd holds the session jsonl and the owner lease whose fdinfo has the OFD lock; todos from the latest toolResult details.phases",
+  "files": [
+   {
+    "src": "session-1.jsonl",
+    "dst": ".omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-13-21-942Z_01a23e66-0096-7015-af00-b30df1270b26.jsonl"
+   },
+   {
+    "src": "derived/session-owner.lock",
+    "dst": ".omp/run/session-owners/01a23e66-0096-7015-af00-b30df1270b26.lock"
+   }
+  ],
+  "procs": [
+   {
+    "pid": 1719263,
+    "comm": "omp",
+    "argv": [
+     "/usr/local/bin/omp",
+     "--thinking",
+     "low"
     ],
-    "procs": [
-      {
-        "pid": 1719263,
-        "comm": "omp",
-        "argv": [
-          "/usr/local/bin/omp",
-          "--thinking",
-          "low"
-        ],
-        "start_ticks": 4427405,
-        "tty_nr": 34868
-      }
-    ],
-    "fds": {
-      "1719263": [
-        "/dev/pts/52",
-        "/dev/pts/52",
-        "{home}/.omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-13-21-942Z_01a23e66-0096-7015-af00-b30df1270b26.jsonl",
-        "{home}/.omp/run/session-owners/01a23e66-0096-7015-af00-b30df1270b26.lock"
-      ]
-    },
-    "fdinfo_locks": {
-      "1719263": [
-        {
-          "fd": 86,
-          "target": "{home}/.omp/run/session-owners/01a23e66-0096-7015-af00-b30df1270b26.lock"
-        }
-      ]
-    },
-    "runs": [
-      {
-        "pid": 1719263,
-        "expect": {
-          "locate": {
-            "status": "ok",
-            "proof": "exact",
-            "ref": "01a23e66-0096-7015-af00-b30df1270b26",
-            "cwd": "/var/tmp/claudekk-todo-probes/omp-ompkk"
-          },
-          "read": {
-            "todo_status": "ok",
-            "todos": [
-              {
-                "text": "probe alpha",
-                "state": "done"
-              },
-              {
-                "text": "probe beta",
-                "state": "active"
-              },
-              {
-                "text": "probe gamma",
-                "state": "pending"
-              }
-            ],
-            "invocations": [
-              "/var/tmp/claudekk-todo-probes/omp-ompkk/plan-probe.md"
-            ],
-            "boundary_seen": true
-          }
-        }
-      }
-    ]
+    "start_ticks": 4427405,
+    "tty_nr": 34868
+   }
+  ],
+  "fds": {
+   "1719263": [
+    "/dev/pts/52",
+    "/dev/pts/52",
+    "{home}/.omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-13-21-942Z_01a23e66-0096-7015-af00-b30df1270b26.jsonl",
+    "{home}/.omp/run/session-owners/01a23e66-0096-7015-af00-b30df1270b26.lock"
+   ]
   },
-  {
-    "name": "tui-pointer-newer-than-start",
-    "kind": "positive",
-    "note": "no fds readable: the pts-52 pointer written after the process started names the session (path re-rooted under the owner home)",
-    "files": [
-      {
-        "src": "session-1.jsonl",
-        "dst": ".omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-13-21-942Z_01a23e66-0096-7015-af00-b30df1270b26.jsonl"
-      },
-      {
-        "src": "locator/terminal-sessions-pts-52.before-new",
-        "dst": ".omp/agent/terminal-sessions/pts-52",
-        "mtime": 4102444800
-      }
-    ],
-    "procs": [
-      {
-        "pid": 1719263,
-        "comm": "omp",
-        "argv": [
-          "/usr/local/bin/omp",
-          "--thinking",
-          "low"
-        ],
-        "start_ticks": 4427405,
-        "tty_nr": 34868
-      }
-    ],
-    "runs": [
-      {
-        "pid": 1719263,
-        "expect": {
-          "locate": {
-            "status": "ok",
-            "proof": "exact",
-            "ref": "01a23e66-0096-7015-af00-b30df1270b26",
-            "cwd": "/var/tmp/claudekk-todo-probes/omp-ompkk"
-          },
-          "read": {
-            "todo_status": "ok",
-            "todos": [
-              {
-                "text": "probe alpha",
-                "state": "done"
-              },
-              {
-                "text": "probe beta",
-                "state": "active"
-              },
-              {
-                "text": "probe gamma",
-                "state": "pending"
-              }
-            ],
-            "invocations": [
-              "/var/tmp/claudekk-todo-probes/omp-ompkk/plan-probe.md"
-            ],
-            "boundary_seen": true
-          }
-        }
-      }
-    ]
+  "fdinfo_locks": {
+   "1719263": [
+    {
+     "fd": 86,
+     "target": "{home}/.omp/run/session-owners/01a23e66-0096-7015-af00-b30df1270b26.lock"
+    }
+   ]
   },
-  {
-    "name": "tui-args-ops-are-not-the-list",
-    "kind": "positive",
-    "note": "an add op whose args name one item yields a four-item result; later done/remove calls (one failed, isError) do not change the list",
-    "files": [
-      {
-        "src": "derived/session-ops-not-list.jsonl",
-        "dst": ".omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-13-21-942Z_01a23e66-0096-7015-af00-b30df1270b26.jsonl"
-      },
-      {
-        "src": "derived/session-owner.lock",
-        "dst": ".omp/run/session-owners/01a23e66-0096-7015-af00-b30df1270b26.lock"
-      }
-    ],
-    "procs": [
-      {
-        "pid": 1719263,
-        "comm": "omp",
-        "argv": [
-          "/usr/local/bin/omp",
-          "--thinking",
-          "low"
-        ],
-        "start_ticks": 4427405,
-        "tty_nr": 34868
-      }
-    ],
-    "fds": {
-      "1719263": [
-        "/dev/pts/52",
-        "/dev/pts/52",
-        "{home}/.omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-13-21-942Z_01a23e66-0096-7015-af00-b30df1270b26.jsonl",
-        "{home}/.omp/run/session-owners/01a23e66-0096-7015-af00-b30df1270b26.lock"
-      ]
-    },
-    "fdinfo_locks": {
-      "1719263": [
-        {
-          "fd": 86,
-          "target": "{home}/.omp/run/session-owners/01a23e66-0096-7015-af00-b30df1270b26.lock"
-        }
-      ]
-    },
-    "runs": [
-      {
-        "pid": 1719263,
-        "expect": {
-          "locate": {
-            "status": "ok",
-            "proof": "exact",
-            "ref": "01a23e66-0096-7015-af00-b30df1270b26"
-          },
-          "read": {
-            "todo_status": "ok",
-            "todos": [
-              {
-                "text": "probe alpha",
-                "state": "done"
-              },
-              {
-                "text": "probe beta",
-                "state": "active"
-              },
-              {
-                "text": "probe gamma",
-                "state": "pending"
-              },
-              {
-                "text": "probe delta",
-                "state": "pending"
-              }
-            ],
-            "invocations": [
-              "/var/tmp/claudekk-todo-probes/omp-ompkk/plan-probe.md"
-            ]
-          }
-        }
-      }
-    ]
-  },
-  {
-    "name": "tui-phases-renamed",
-    "kind": "drift",
-    "note": "the latest todo toolResult has details.groups instead of details.phases",
-    "files": [
-      {
-        "src": "derived/session-drift.jsonl",
-        "dst": ".omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-13-21-942Z_01a23e66-0096-7015-af00-b30df1270b26.jsonl"
-      },
-      {
-        "src": "derived/session-owner.lock",
-        "dst": ".omp/run/session-owners/01a23e66-0096-7015-af00-b30df1270b26.lock"
-      }
-    ],
-    "procs": [
-      {
-        "pid": 1719263,
-        "comm": "omp",
-        "argv": [
-          "/usr/local/bin/omp",
-          "--thinking",
-          "low"
-        ],
-        "start_ticks": 4427405,
-        "tty_nr": 34868
-      }
-    ],
-    "fds": {
-      "1719263": [
-        "/dev/pts/52",
-        "/dev/pts/52",
-        "{home}/.omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-13-21-942Z_01a23e66-0096-7015-af00-b30df1270b26.jsonl",
-        "{home}/.omp/run/session-owners/01a23e66-0096-7015-af00-b30df1270b26.lock"
-      ]
-    },
-    "fdinfo_locks": {
-      "1719263": [
-        {
-          "fd": 86,
-          "target": "{home}/.omp/run/session-owners/01a23e66-0096-7015-af00-b30df1270b26.lock"
-        }
-      ]
-    },
-    "runs": [
-      {
-        "pid": 1719263,
-        "expect": {
-          "locate": {
-            "status": "ok",
-            "proof": "exact",
-            "ref": "01a23e66-0096-7015-af00-b30df1270b26"
-          },
-          "read": {
-            "todo_status": "format_changed",
-            "todos": [],
-            "invocations": [
-              "/var/tmp/claudekk-todo-probes/omp-ompkk/plan-probe.md"
-            ]
-          }
-        }
-      }
-    ]
-  },
-  {
-    "name": "tui-cold-start",
-    "kind": "cold_start",
-    "note": "a fresh session: title, header and activation only",
-    "files": [
-      {
-        "src": "session-2-after-new.jsonl",
-        "dst": ".omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-16-37-395Z_01a23e68-fc13-7434-b642-2d3b2978cd17.jsonl"
-      },
-      {
-        "src": "derived/session-owner.lock",
-        "dst": ".omp/run/session-owners/01a23e68-fc13-7434-b642-2d3b2978cd17.lock"
-      }
-    ],
-    "procs": [
-      {
-        "pid": 1719263,
-        "comm": "omp",
-        "argv": [
-          "/usr/local/bin/omp",
-          "--thinking",
-          "low"
-        ],
-        "start_ticks": 4427405,
-        "tty_nr": 34868
-      }
-    ],
-    "fds": {
-      "1719263": [
-        "/dev/pts/52",
-        "/dev/pts/52",
-        "{home}/.omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-16-37-395Z_01a23e68-fc13-7434-b642-2d3b2978cd17.jsonl",
-        "{home}/.omp/run/session-owners/01a23e68-fc13-7434-b642-2d3b2978cd17.lock"
-      ]
-    },
-    "fdinfo_locks": {
-      "1719263": [
-        {
-          "fd": 86,
-          "target": "{home}/.omp/run/session-owners/01a23e68-fc13-7434-b642-2d3b2978cd17.lock"
-        }
-      ]
-    },
-    "runs": [
-      {
-        "pid": 1719263,
-        "expect": {
-          "locate": {
-            "status": "ok",
-            "proof": "exact",
-            "ref": "01a23e68-fc13-7434-b642-2d3b2978cd17",
-            "cwd": "/var/tmp/claudekk-todo-probes/omp-ompkk"
-          },
-          "read": {
-            "todo_status": "ok_empty",
-            "todos": [],
-            "invocations": [],
-            "boundary_seen": true
-          }
-        }
-      }
-    ]
-  },
-  {
-    "name": "tui-after-new-fd",
-    "kind": "after_clear",
-    "note": "/new: the new file and lease are held; the old file and its lease file remain but are not held",
-    "files": [
-      {
-        "src": "session-1.jsonl",
-        "dst": ".omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-13-21-942Z_01a23e66-0096-7015-af00-b30df1270b26.jsonl"
-      },
-      {
-        "src": "derived/session-owner.lock",
-        "dst": ".omp/run/session-owners/01a23e66-0096-7015-af00-b30df1270b26.lock"
-      },
-      {
-        "src": "session-2-after-new.jsonl",
-        "dst": ".omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-16-37-395Z_01a23e68-fc13-7434-b642-2d3b2978cd17.jsonl"
-      },
-      {
-        "src": "derived/session-owner.lock",
-        "dst": ".omp/run/session-owners/01a23e68-fc13-7434-b642-2d3b2978cd17.lock"
-      },
-      {
-        "src": "locator/terminal-sessions-pts-52.after-new",
-        "dst": ".omp/agent/terminal-sessions/pts-52",
-        "mtime": 4102444800
-      }
-    ],
-    "procs": [
-      {
-        "pid": 1719263,
-        "comm": "omp",
-        "argv": [
-          "/usr/local/bin/omp",
-          "--thinking",
-          "low"
-        ],
-        "start_ticks": 4427405,
-        "tty_nr": 34868
-      }
-    ],
-    "fds": {
-      "1719263": [
-        "/dev/pts/52",
-        "/dev/pts/52",
-        "{home}/.omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-16-37-395Z_01a23e68-fc13-7434-b642-2d3b2978cd17.jsonl",
-        "{home}/.omp/run/session-owners/01a23e68-fc13-7434-b642-2d3b2978cd17.lock"
-      ]
-    },
-    "fdinfo_locks": {
-      "1719263": [
-        {
-          "fd": 86,
-          "target": "{home}/.omp/run/session-owners/01a23e68-fc13-7434-b642-2d3b2978cd17.lock"
-        }
-      ]
-    },
-    "runs": [
-      {
-        "pid": 1719263,
-        "expect": {
-          "locate": {
-            "status": "ok",
-            "proof": "exact",
-            "ref": "01a23e68-fc13-7434-b642-2d3b2978cd17",
-            "cwd": "/var/tmp/claudekk-todo-probes/omp-ompkk"
-          },
-          "read": {
-            "todo_status": "ok_empty",
-            "todos": [],
-            "invocations": [],
-            "boundary_seen": true
-          }
-        }
-      }
-    ]
-  },
-  {
-    "name": "tui-after-new-pointer",
-    "kind": "after_clear",
-    "note": "/new rewrote the pts-52 pointer to the new session",
-    "files": [
-      {
-        "src": "session-1.jsonl",
-        "dst": ".omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-13-21-942Z_01a23e66-0096-7015-af00-b30df1270b26.jsonl"
-      },
-      {
-        "src": "session-2-after-new.jsonl",
-        "dst": ".omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-16-37-395Z_01a23e68-fc13-7434-b642-2d3b2978cd17.jsonl"
-      },
-      {
-        "src": "locator/terminal-sessions-pts-52.after-new",
-        "dst": ".omp/agent/terminal-sessions/pts-52",
-        "mtime": 4102444800
-      }
-    ],
-    "procs": [
-      {
-        "pid": 1719263,
-        "comm": "omp",
-        "argv": [
-          "/usr/local/bin/omp",
-          "--thinking",
-          "low"
-        ],
-        "start_ticks": 4427405,
-        "tty_nr": 34868
-      }
-    ],
-    "runs": [
-      {
-        "pid": 1719263,
-        "expect": {
-          "locate": {
-            "status": "ok",
-            "proof": "exact",
-            "ref": "01a23e68-fc13-7434-b642-2d3b2978cd17",
-            "cwd": "/var/tmp/claudekk-todo-probes/omp-ompkk"
-          },
-          "read": {
-            "todo_status": "ok_empty",
-            "invocations": []
-          }
-        }
-      }
-    ]
-  },
-  {
-    "name": "tui-two-skill-prompts-and-agent-load",
-    "kind": "two_plans",
-    "note": "two user skill-prompt records count oldest first; one with attribution agent does not",
-    "files": [
-      {
-        "src": "derived/session-two-plans.jsonl",
-        "dst": ".omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-13-21-942Z_01a23e66-0096-7015-af00-b30df1270b26.jsonl"
-      },
-      {
-        "src": "derived/session-owner.lock",
-        "dst": ".omp/run/session-owners/01a23e66-0096-7015-af00-b30df1270b26.lock"
-      }
-    ],
-    "procs": [
-      {
-        "pid": 1719263,
-        "comm": "omp",
-        "argv": [
-          "/usr/local/bin/omp",
-          "--thinking",
-          "low"
-        ],
-        "start_ticks": 4427405,
-        "tty_nr": 34868
-      }
-    ],
-    "fds": {
-      "1719263": [
-        "/dev/pts/52",
-        "/dev/pts/52",
-        "{home}/.omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-13-21-942Z_01a23e66-0096-7015-af00-b30df1270b26.jsonl",
-        "{home}/.omp/run/session-owners/01a23e66-0096-7015-af00-b30df1270b26.lock"
-      ]
-    },
-    "fdinfo_locks": {
-      "1719263": [
-        {
-          "fd": 86,
-          "target": "{home}/.omp/run/session-owners/01a23e66-0096-7015-af00-b30df1270b26.lock"
-        }
-      ]
-    },
-    "runs": [
-      {
-        "pid": 1719263,
-        "expect": {
-          "locate": {
-            "status": "ok",
-            "proof": "exact",
-            "ref": "01a23e66-0096-7015-af00-b30df1270b26"
-          },
-          "read": {
-            "todo_status": "ok",
-            "invocations": [
-              "/var/tmp/claudekk-todo-probes/omp-ompkk/plan-probe.md",
-              "/var/tmp/claudekk-todo-probes/omp-ompkk/plan-probe-2.md"
-            ]
-          }
-        }
-      }
-    ]
-  },
-  {
-    "name": "tui-reused-pts-older-pointer",
-    "kind": "stale_pid_reused",
-    "note": "a later omp on the reused /dev/pts/52; the pointer predates its start and no fd evidence exists",
-    "files": [
-      {
-        "src": "session-1.jsonl",
-        "dst": ".omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-13-21-942Z_01a23e66-0096-7015-af00-b30df1270b26.jsonl"
-      },
-      {
-        "src": "locator/terminal-sessions-pts-52.before-new",
-        "dst": ".omp/agent/terminal-sessions/pts-52",
-        "mtime": 1000000000
-      }
-    ],
-    "procs": [
-      {
-        "pid": 1719263,
-        "comm": "omp",
-        "argv": [
-          "/usr/local/bin/omp",
-          "--thinking",
-          "low"
-        ],
-        "start_ticks": 4427405,
-        "tty_nr": 34868
-      }
-    ],
-    "runs": [
-      {
-        "pid": 1719263,
-        "expect": {
-          "locate": {
-            "status": "session_unknown",
-            "proof": null,
-            "ref": null
-          }
-        },
-        "hint": "01a23e66-0096-7015-af00-b30df1270b26"
-      }
-    ]
-  },
-  {
-    "name": "tui-pointer-session-file-gone",
-    "kind": "stale_pid_dead",
-    "note": "the pointer is newer than the process but its session file no longer exists",
-    "files": [
-      {
-        "src": "locator/terminal-sessions-pts-52.before-new",
-        "dst": ".omp/agent/terminal-sessions/pts-52",
-        "mtime": 4102444800
-      }
-    ],
-    "procs": [
-      {
-        "pid": 1719263,
-        "comm": "omp",
-        "argv": [
-          "/usr/local/bin/omp",
-          "--thinking",
-          "low"
-        ],
-        "start_ticks": 4427405,
-        "tty_nr": 34868
-      }
-    ],
-    "runs": [
-      {
-        "pid": 1719263,
-        "expect": {
-          "locate": {
-            "status": "session_unknown",
-            "proof": null
-          }
-        }
-      }
-    ]
-  },
-  {
-    "name": "tui-dead-writer-other-pts",
-    "kind": "stale_pid_dead",
-    "note": "pts-52 pointer left by a dead omp; this omp is on pts/53 (no pointer) and holds the old session file open without its lease",
-    "files": [
-      {
-        "src": "session-1.jsonl",
-        "dst": ".omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-13-21-942Z_01a23e66-0096-7015-af00-b30df1270b26.jsonl"
-      },
-      {
-        "src": "derived/session-owner.lock",
-        "dst": ".omp/run/session-owners/01a23e66-0096-7015-af00-b30df1270b26.lock"
-      },
-      {
-        "src": "locator/terminal-sessions-pts-52.before-new",
-        "dst": ".omp/agent/terminal-sessions/pts-52",
-        "mtime": 4102444800
-      }
-    ],
-    "procs": [
-      {
-        "pid": 1800001,
-        "comm": "omp",
-        "argv": [
-          "/usr/local/bin/omp",
-          "--thinking",
-          "low"
-        ],
-        "start_ticks": 4500000,
-        "tty_nr": 34869
-      }
-    ],
-    "fds": {
-      "1800001": [
-        "/dev/pts/53",
-        "{home}/.omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-13-21-942Z_01a23e66-0096-7015-af00-b30df1270b26.jsonl"
-      ]
-    },
-    "runs": [
-      {
-        "pid": 1800001,
-        "expect": {
-          "locate": {
-            "status": "session_unknown",
-            "proof": null
-          }
-        }
-      }
-    ]
-  },
-  {
-    "name": "tui-two-panes-same-cwd",
-    "kind": "two_panes_same_cwd",
-    "note": "two omp processes in one folder, each with its own file and lease",
-    "files": [
-      {
-        "src": "session-1.jsonl",
-        "dst": ".omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-13-21-942Z_01a23e66-0096-7015-af00-b30df1270b26.jsonl"
-      },
-      {
-        "src": "derived/session-owner.lock",
-        "dst": ".omp/run/session-owners/01a23e66-0096-7015-af00-b30df1270b26.lock"
-      },
-      {
-        "src": "session-2-after-new.jsonl",
-        "dst": ".omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-16-37-395Z_01a23e68-fc13-7434-b642-2d3b2978cd17.jsonl"
-      },
-      {
-        "src": "derived/session-owner.lock",
-        "dst": ".omp/run/session-owners/01a23e68-fc13-7434-b642-2d3b2978cd17.lock"
-      }
-    ],
-    "procs": [
-      {
-        "pid": 1719263,
-        "comm": "omp",
-        "argv": [
-          "/usr/local/bin/omp",
-          "--thinking",
-          "low"
-        ],
-        "start_ticks": 4427405,
-        "tty_nr": 34868
-      },
-      {
-        "pid": 1719300,
-        "comm": "omp",
-        "argv": [
-          "/usr/local/bin/omp",
-          "--thinking",
-          "low"
-        ],
-        "start_ticks": 4427500,
-        "tty_nr": 34869
-      }
-    ],
-    "fds": {
-      "1719263": [
-        "/dev/pts/52",
-        "/dev/pts/52",
-        "{home}/.omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-13-21-942Z_01a23e66-0096-7015-af00-b30df1270b26.jsonl",
-        "{home}/.omp/run/session-owners/01a23e66-0096-7015-af00-b30df1270b26.lock"
+  "runs": [
+   {
+    "pid": 1719263,
+    "expect": {
+     "locate": {
+      "status": "ok",
+      "proof": "exact",
+      "ref": "01a23e66-0096-7015-af00-b30df1270b26",
+      "cwd": "/var/tmp/claudekk-todo-probes/omp-ompkk"
+     },
+     "read": {
+      "todo_status": "ok",
+      "todos": [
+       {
+        "text": "probe alpha",
+        "state": "done"
+       },
+       {
+        "text": "probe beta",
+        "state": "active"
+       },
+       {
+        "text": "probe gamma",
+        "state": "pending"
+       }
       ],
-      "1719300": [
-        "/dev/pts/52",
-        "/dev/pts/52",
-        "{home}/.omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-16-37-395Z_01a23e68-fc13-7434-b642-2d3b2978cd17.jsonl",
-        "{home}/.omp/run/session-owners/01a23e68-fc13-7434-b642-2d3b2978cd17.lock"
-      ]
-    },
-    "fdinfo_locks": {
-      "1719263": [
-        {
-          "fd": 86,
-          "target": "{home}/.omp/run/session-owners/01a23e66-0096-7015-af00-b30df1270b26.lock"
-        }
+      "invocations": [
+       "/var/tmp/claudekk-todo-probes/omp-ompkk/plan-probe.md"
       ],
-      "1719300": [
-        {
-          "fd": 86,
-          "target": "{home}/.omp/run/session-owners/01a23e68-fc13-7434-b642-2d3b2978cd17.lock"
-        }
+      "boundary_seen": true
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "tui-pointer-newer-than-start",
+  "kind": "positive",
+  "note": "no fds readable: the pts-52 pointer written after the process started names the session (path re-rooted under the owner home)",
+  "files": [
+   {
+    "src": "session-1.jsonl",
+    "dst": ".omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-13-21-942Z_01a23e66-0096-7015-af00-b30df1270b26.jsonl"
+   },
+   {
+    "src": "locator/terminal-sessions-pts-52.before-new",
+    "dst": ".omp/agent/terminal-sessions/pts-52",
+    "mtime": 4102444800
+   }
+  ],
+  "procs": [
+   {
+    "pid": 1719263,
+    "comm": "omp",
+    "argv": [
+     "/usr/local/bin/omp",
+     "--thinking",
+     "low"
+    ],
+    "start_ticks": 4427405,
+    "tty_nr": 34868
+   }
+  ],
+  "runs": [
+   {
+    "pid": 1719263,
+    "expect": {
+     "locate": {
+      "status": "ok",
+      "proof": "exact",
+      "ref": "01a23e66-0096-7015-af00-b30df1270b26",
+      "cwd": "/var/tmp/claudekk-todo-probes/omp-ompkk"
+     },
+     "read": {
+      "todo_status": "ok",
+      "todos": [
+       {
+        "text": "probe alpha",
+        "state": "done"
+       },
+       {
+        "text": "probe beta",
+        "state": "active"
+       },
+       {
+        "text": "probe gamma",
+        "state": "pending"
+       }
+      ],
+      "invocations": [
+       "/var/tmp/claudekk-todo-probes/omp-ompkk/plan-probe.md"
+      ],
+      "boundary_seen": true
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "tui-args-ops-are-not-the-list",
+  "kind": "positive",
+  "note": "an add op whose args name one item yields a four-item result; later done/remove calls (one failed, isError) do not change the list",
+  "files": [
+   {
+    "src": "derived/session-ops-not-list.jsonl",
+    "dst": ".omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-13-21-942Z_01a23e66-0096-7015-af00-b30df1270b26.jsonl"
+   },
+   {
+    "src": "derived/session-owner.lock",
+    "dst": ".omp/run/session-owners/01a23e66-0096-7015-af00-b30df1270b26.lock"
+   }
+  ],
+  "procs": [
+   {
+    "pid": 1719263,
+    "comm": "omp",
+    "argv": [
+     "/usr/local/bin/omp",
+     "--thinking",
+     "low"
+    ],
+    "start_ticks": 4427405,
+    "tty_nr": 34868
+   }
+  ],
+  "fds": {
+   "1719263": [
+    "/dev/pts/52",
+    "/dev/pts/52",
+    "{home}/.omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-13-21-942Z_01a23e66-0096-7015-af00-b30df1270b26.jsonl",
+    "{home}/.omp/run/session-owners/01a23e66-0096-7015-af00-b30df1270b26.lock"
+   ]
+  },
+  "fdinfo_locks": {
+   "1719263": [
+    {
+     "fd": 86,
+     "target": "{home}/.omp/run/session-owners/01a23e66-0096-7015-af00-b30df1270b26.lock"
+    }
+   ]
+  },
+  "runs": [
+   {
+    "pid": 1719263,
+    "expect": {
+     "locate": {
+      "status": "ok",
+      "proof": "exact",
+      "ref": "01a23e66-0096-7015-af00-b30df1270b26"
+     },
+     "read": {
+      "todo_status": "ok",
+      "todos": [
+       {
+        "text": "probe alpha",
+        "state": "done"
+       },
+       {
+        "text": "probe beta",
+        "state": "active"
+       },
+       {
+        "text": "probe gamma",
+        "state": "pending"
+       },
+       {
+        "text": "probe delta",
+        "state": "pending"
+       }
+      ],
+      "invocations": [
+       "/var/tmp/claudekk-todo-probes/omp-ompkk/plan-probe.md"
       ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "tui-phases-renamed",
+  "kind": "drift",
+  "note": "the latest todo toolResult has details.groups instead of details.phases",
+  "files": [
+   {
+    "src": "derived/session-drift.jsonl",
+    "dst": ".omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-13-21-942Z_01a23e66-0096-7015-af00-b30df1270b26.jsonl"
+   },
+   {
+    "src": "derived/session-owner.lock",
+    "dst": ".omp/run/session-owners/01a23e66-0096-7015-af00-b30df1270b26.lock"
+   }
+  ],
+  "procs": [
+   {
+    "pid": 1719263,
+    "comm": "omp",
+    "argv": [
+     "/usr/local/bin/omp",
+     "--thinking",
+     "low"
+    ],
+    "start_ticks": 4427405,
+    "tty_nr": 34868
+   }
+  ],
+  "fds": {
+   "1719263": [
+    "/dev/pts/52",
+    "/dev/pts/52",
+    "{home}/.omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-13-21-942Z_01a23e66-0096-7015-af00-b30df1270b26.jsonl",
+    "{home}/.omp/run/session-owners/01a23e66-0096-7015-af00-b30df1270b26.lock"
+   ]
+  },
+  "fdinfo_locks": {
+   "1719263": [
+    {
+     "fd": 86,
+     "target": "{home}/.omp/run/session-owners/01a23e66-0096-7015-af00-b30df1270b26.lock"
+    }
+   ]
+  },
+  "runs": [
+   {
+    "pid": 1719263,
+    "expect": {
+     "locate": {
+      "status": "ok",
+      "proof": "exact",
+      "ref": "01a23e66-0096-7015-af00-b30df1270b26"
+     },
+     "read": {
+      "todo_status": "format_changed",
+      "todos": [],
+      "invocations": [
+       "/var/tmp/claudekk-todo-probes/omp-ompkk/plan-probe.md"
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "tui-cold-start",
+  "kind": "cold_start",
+  "note": "a fresh session: title, header and activation only",
+  "files": [
+   {
+    "src": "session-2-after-new.jsonl",
+    "dst": ".omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-16-37-395Z_01a23e68-fc13-7434-b642-2d3b2978cd17.jsonl"
+   },
+   {
+    "src": "derived/session-owner.lock",
+    "dst": ".omp/run/session-owners/01a23e68-fc13-7434-b642-2d3b2978cd17.lock"
+   }
+  ],
+  "procs": [
+   {
+    "pid": 1719263,
+    "comm": "omp",
+    "argv": [
+     "/usr/local/bin/omp",
+     "--thinking",
+     "low"
+    ],
+    "start_ticks": 4427405,
+    "tty_nr": 34868
+   }
+  ],
+  "fds": {
+   "1719263": [
+    "/dev/pts/52",
+    "/dev/pts/52",
+    "{home}/.omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-16-37-395Z_01a23e68-fc13-7434-b642-2d3b2978cd17.jsonl",
+    "{home}/.omp/run/session-owners/01a23e68-fc13-7434-b642-2d3b2978cd17.lock"
+   ]
+  },
+  "fdinfo_locks": {
+   "1719263": [
+    {
+     "fd": 86,
+     "target": "{home}/.omp/run/session-owners/01a23e68-fc13-7434-b642-2d3b2978cd17.lock"
+    }
+   ]
+  },
+  "runs": [
+   {
+    "pid": 1719263,
+    "expect": {
+     "locate": {
+      "status": "ok",
+      "proof": "exact",
+      "ref": "01a23e68-fc13-7434-b642-2d3b2978cd17",
+      "cwd": "/var/tmp/claudekk-todo-probes/omp-ompkk"
+     },
+     "read": {
+      "todo_status": "ok_empty",
+      "todos": [],
+      "invocations": [],
+      "boundary_seen": true
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "tui-after-new-fd",
+  "kind": "after_clear",
+  "note": "/new: the new file and lease are held; the old file and its lease file remain but are not held",
+  "files": [
+   {
+    "src": "session-1.jsonl",
+    "dst": ".omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-13-21-942Z_01a23e66-0096-7015-af00-b30df1270b26.jsonl"
+   },
+   {
+    "src": "derived/session-owner.lock",
+    "dst": ".omp/run/session-owners/01a23e66-0096-7015-af00-b30df1270b26.lock"
+   },
+   {
+    "src": "session-2-after-new.jsonl",
+    "dst": ".omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-16-37-395Z_01a23e68-fc13-7434-b642-2d3b2978cd17.jsonl"
+   },
+   {
+    "src": "derived/session-owner.lock",
+    "dst": ".omp/run/session-owners/01a23e68-fc13-7434-b642-2d3b2978cd17.lock"
+   },
+   {
+    "src": "locator/terminal-sessions-pts-52.after-new",
+    "dst": ".omp/agent/terminal-sessions/pts-52",
+    "mtime": 4102444800
+   }
+  ],
+  "procs": [
+   {
+    "pid": 1719263,
+    "comm": "omp",
+    "argv": [
+     "/usr/local/bin/omp",
+     "--thinking",
+     "low"
+    ],
+    "start_ticks": 4427405,
+    "tty_nr": 34868
+   }
+  ],
+  "fds": {
+   "1719263": [
+    "/dev/pts/52",
+    "/dev/pts/52",
+    "{home}/.omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-16-37-395Z_01a23e68-fc13-7434-b642-2d3b2978cd17.jsonl",
+    "{home}/.omp/run/session-owners/01a23e68-fc13-7434-b642-2d3b2978cd17.lock"
+   ]
+  },
+  "fdinfo_locks": {
+   "1719263": [
+    {
+     "fd": 86,
+     "target": "{home}/.omp/run/session-owners/01a23e68-fc13-7434-b642-2d3b2978cd17.lock"
+    }
+   ]
+  },
+  "runs": [
+   {
+    "pid": 1719263,
+    "expect": {
+     "locate": {
+      "status": "ok",
+      "proof": "exact",
+      "ref": "01a23e68-fc13-7434-b642-2d3b2978cd17",
+      "cwd": "/var/tmp/claudekk-todo-probes/omp-ompkk"
+     },
+     "read": {
+      "todo_status": "ok_empty",
+      "todos": [],
+      "invocations": [],
+      "boundary_seen": true
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "tui-after-new-pointer",
+  "kind": "after_clear",
+  "note": "/new rewrote the pts-52 pointer to the new session",
+  "files": [
+   {
+    "src": "session-1.jsonl",
+    "dst": ".omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-13-21-942Z_01a23e66-0096-7015-af00-b30df1270b26.jsonl"
+   },
+   {
+    "src": "session-2-after-new.jsonl",
+    "dst": ".omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-16-37-395Z_01a23e68-fc13-7434-b642-2d3b2978cd17.jsonl"
+   },
+   {
+    "src": "locator/terminal-sessions-pts-52.after-new",
+    "dst": ".omp/agent/terminal-sessions/pts-52",
+    "mtime": 4102444800
+   }
+  ],
+  "procs": [
+   {
+    "pid": 1719263,
+    "comm": "omp",
+    "argv": [
+     "/usr/local/bin/omp",
+     "--thinking",
+     "low"
+    ],
+    "start_ticks": 4427405,
+    "tty_nr": 34868
+   }
+  ],
+  "runs": [
+   {
+    "pid": 1719263,
+    "expect": {
+     "locate": {
+      "status": "ok",
+      "proof": "exact",
+      "ref": "01a23e68-fc13-7434-b642-2d3b2978cd17",
+      "cwd": "/var/tmp/claudekk-todo-probes/omp-ompkk"
+     },
+     "read": {
+      "todo_status": "ok_empty",
+      "invocations": []
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "tui-two-skill-prompts-and-agent-load",
+  "kind": "two_plans",
+  "note": "two user skill-prompt records count oldest first; one with attribution agent does not",
+  "files": [
+   {
+    "src": "derived/session-two-plans.jsonl",
+    "dst": ".omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-13-21-942Z_01a23e66-0096-7015-af00-b30df1270b26.jsonl"
+   },
+   {
+    "src": "derived/session-owner.lock",
+    "dst": ".omp/run/session-owners/01a23e66-0096-7015-af00-b30df1270b26.lock"
+   }
+  ],
+  "procs": [
+   {
+    "pid": 1719263,
+    "comm": "omp",
+    "argv": [
+     "/usr/local/bin/omp",
+     "--thinking",
+     "low"
+    ],
+    "start_ticks": 4427405,
+    "tty_nr": 34868
+   }
+  ],
+  "fds": {
+   "1719263": [
+    "/dev/pts/52",
+    "/dev/pts/52",
+    "{home}/.omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-13-21-942Z_01a23e66-0096-7015-af00-b30df1270b26.jsonl",
+    "{home}/.omp/run/session-owners/01a23e66-0096-7015-af00-b30df1270b26.lock"
+   ]
+  },
+  "fdinfo_locks": {
+   "1719263": [
+    {
+     "fd": 86,
+     "target": "{home}/.omp/run/session-owners/01a23e66-0096-7015-af00-b30df1270b26.lock"
+    }
+   ]
+  },
+  "runs": [
+   {
+    "pid": 1719263,
+    "expect": {
+     "locate": {
+      "status": "ok",
+      "proof": "exact",
+      "ref": "01a23e66-0096-7015-af00-b30df1270b26"
+     },
+     "read": {
+      "todo_status": "ok",
+      "invocations": [
+       "/var/tmp/claudekk-todo-probes/omp-ompkk/plan-probe.md",
+       "/var/tmp/claudekk-todo-probes/omp-ompkk/plan-probe-2.md"
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "tui-reused-pts-older-pointer",
+  "kind": "stale_pid_reused",
+  "note": "a later omp on the reused /dev/pts/52; the pointer predates its start and no fd evidence exists",
+  "files": [
+   {
+    "src": "session-1.jsonl",
+    "dst": ".omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-13-21-942Z_01a23e66-0096-7015-af00-b30df1270b26.jsonl"
+   },
+   {
+    "src": "locator/terminal-sessions-pts-52.before-new",
+    "dst": ".omp/agent/terminal-sessions/pts-52",
+    "mtime": 1000000000
+   }
+  ],
+  "procs": [
+   {
+    "pid": 1719263,
+    "comm": "omp",
+    "argv": [
+     "/usr/local/bin/omp",
+     "--thinking",
+     "low"
+    ],
+    "start_ticks": 4427405,
+    "tty_nr": 34868
+   }
+  ],
+  "runs": [
+   {
+    "pid": 1719263,
+    "expect": {
+     "locate": {
+      "status": "session_unknown",
+      "proof": null,
+      "ref": null
+     }
     },
-    "runs": [
-      {
-        "pid": 1719263,
-        "expect": {
-          "locate": {
-            "status": "ok",
-            "proof": "exact",
-            "ref": "01a23e66-0096-7015-af00-b30df1270b26"
-          },
-          "read": {
-            "todo_status": "ok",
-            "todos": [
-              {
-                "text": "probe alpha",
-                "state": "done"
-              },
-              {
-                "text": "probe beta",
-                "state": "active"
-              },
-              {
-                "text": "probe gamma",
-                "state": "pending"
-              }
-            ],
-            "invocations": [
-              "/var/tmp/claudekk-todo-probes/omp-ompkk/plan-probe.md"
-            ],
-            "boundary_seen": true
-          }
-        }
-      },
-      {
-        "pid": 1719300,
-        "expect": {
-          "locate": {
-            "status": "ok",
-            "proof": "exact",
-            "ref": "01a23e68-fc13-7434-b642-2d3b2978cd17"
-          },
-          "read": {
-            "todo_status": "ok_empty",
-            "invocations": []
-          }
-        }
-      }
-    ]
-  }
+    "hint": "01a23e66-0096-7015-af00-b30df1270b26"
+   }
+  ]
+ },
+ {
+  "name": "tui-pointer-session-file-gone",
+  "kind": "stale_pid_dead",
+  "note": "the pointer is newer than the process but its session file no longer exists",
+  "files": [
+   {
+    "src": "locator/terminal-sessions-pts-52.before-new",
+    "dst": ".omp/agent/terminal-sessions/pts-52",
+    "mtime": 4102444800
+   }
+  ],
+  "procs": [
+   {
+    "pid": 1719263,
+    "comm": "omp",
+    "argv": [
+     "/usr/local/bin/omp",
+     "--thinking",
+     "low"
+    ],
+    "start_ticks": 4427405,
+    "tty_nr": 34868
+   }
+  ],
+  "runs": [
+   {
+    "pid": 1719263,
+    "expect": {
+     "locate": {
+      "status": "session_unknown",
+      "proof": null
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "tui-dead-writer-other-pts",
+  "kind": "stale_pid_dead",
+  "note": "pts-52 pointer left by a dead omp; this omp is on pts/53 (no pointer) and holds the old session file open without its lease",
+  "files": [
+   {
+    "src": "session-1.jsonl",
+    "dst": ".omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-13-21-942Z_01a23e66-0096-7015-af00-b30df1270b26.jsonl"
+   },
+   {
+    "src": "derived/session-owner.lock",
+    "dst": ".omp/run/session-owners/01a23e66-0096-7015-af00-b30df1270b26.lock"
+   },
+   {
+    "src": "locator/terminal-sessions-pts-52.before-new",
+    "dst": ".omp/agent/terminal-sessions/pts-52",
+    "mtime": 4102444800
+   }
+  ],
+  "procs": [
+   {
+    "pid": 1800001,
+    "comm": "omp",
+    "argv": [
+     "/usr/local/bin/omp",
+     "--thinking",
+     "low"
+    ],
+    "start_ticks": 4500000,
+    "tty_nr": 34869
+   }
+  ],
+  "fds": {
+   "1800001": [
+    "/dev/pts/53",
+    "{home}/.omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-13-21-942Z_01a23e66-0096-7015-af00-b30df1270b26.jsonl"
+   ]
+  },
+  "runs": [
+   {
+    "pid": 1800001,
+    "expect": {
+     "locate": {
+      "status": "session_unknown",
+      "proof": null
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "tui-two-panes-same-cwd",
+  "kind": "two_panes_same_cwd",
+  "note": "two omp processes in one folder, each with its own file and lease",
+  "files": [
+   {
+    "src": "session-1.jsonl",
+    "dst": ".omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-13-21-942Z_01a23e66-0096-7015-af00-b30df1270b26.jsonl"
+   },
+   {
+    "src": "derived/session-owner.lock",
+    "dst": ".omp/run/session-owners/01a23e66-0096-7015-af00-b30df1270b26.lock"
+   },
+   {
+    "src": "session-2-after-new.jsonl",
+    "dst": ".omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-16-37-395Z_01a23e68-fc13-7434-b642-2d3b2978cd17.jsonl"
+   },
+   {
+    "src": "derived/session-owner.lock",
+    "dst": ".omp/run/session-owners/01a23e68-fc13-7434-b642-2d3b2978cd17.lock"
+   }
+  ],
+  "procs": [
+   {
+    "pid": 1719263,
+    "comm": "omp",
+    "argv": [
+     "/usr/local/bin/omp",
+     "--thinking",
+     "low"
+    ],
+    "start_ticks": 4427405,
+    "tty_nr": 34868
+   },
+   {
+    "pid": 1719300,
+    "comm": "omp",
+    "argv": [
+     "/usr/local/bin/omp",
+     "--thinking",
+     "low"
+    ],
+    "start_ticks": 4427500,
+    "tty_nr": 34869
+   }
+  ],
+  "fds": {
+   "1719263": [
+    "/dev/pts/52",
+    "/dev/pts/52",
+    "{home}/.omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-13-21-942Z_01a23e66-0096-7015-af00-b30df1270b26.jsonl",
+    "{home}/.omp/run/session-owners/01a23e66-0096-7015-af00-b30df1270b26.lock"
+   ],
+   "1719300": [
+    "/dev/pts/52",
+    "/dev/pts/52",
+    "{home}/.omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-16-37-395Z_01a23e68-fc13-7434-b642-2d3b2978cd17.jsonl",
+    "{home}/.omp/run/session-owners/01a23e68-fc13-7434-b642-2d3b2978cd17.lock"
+   ]
+  },
+  "fdinfo_locks": {
+   "1719263": [
+    {
+     "fd": 86,
+     "target": "{home}/.omp/run/session-owners/01a23e66-0096-7015-af00-b30df1270b26.lock"
+    }
+   ],
+   "1719300": [
+    {
+     "fd": 86,
+     "target": "{home}/.omp/run/session-owners/01a23e68-fc13-7434-b642-2d3b2978cd17.lock"
+    }
+   ]
+  },
+  "runs": [
+   {
+    "pid": 1719263,
+    "expect": {
+     "locate": {
+      "status": "ok",
+      "proof": "exact",
+      "ref": "01a23e66-0096-7015-af00-b30df1270b26"
+     },
+     "read": {
+      "todo_status": "ok",
+      "todos": [
+       {
+        "text": "probe alpha",
+        "state": "done"
+       },
+       {
+        "text": "probe beta",
+        "state": "active"
+       },
+       {
+        "text": "probe gamma",
+        "state": "pending"
+       }
+      ],
+      "invocations": [
+       "/var/tmp/claudekk-todo-probes/omp-ompkk/plan-probe.md"
+      ],
+      "boundary_seen": true
+     }
+    }
+   },
+   {
+    "pid": 1719300,
+    "expect": {
+     "locate": {
+      "status": "ok",
+      "proof": "exact",
+      "ref": "01a23e68-fc13-7434-b642-2d3b2978cd17"
+     },
+     "read": {
+      "todo_status": "ok_empty",
+      "invocations": []
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "v18-typed-command-skill-read",
+  "kind": "positive",
+  "note": "omp 18.22.0: typed /glitch-execute stays a plain user message; the model reads skill://glitch-execute (no skill-prompt record)",
+  "files": [
+   {
+    "src": "v18/session-v18-typed.jsonl",
+    "dst": ".omp/agent/sessions/--var-tmp-claudekk-todo-probes-f-omp--/2026-12-04T12-07-53-274Z_00000018-0000-4000-8000-000000000001.jsonl"
+   },
+   {
+    "src": "derived/session-owner.lock",
+    "dst": ".omp/run/session-owners/00000018-0000-4000-8000-000000000001.lock"
+   }
+  ],
+  "procs": [
+   {
+    "pid": 1719263,
+    "comm": "omp",
+    "argv": [
+     "/usr/local/bin/omp",
+     "--thinking",
+     "low"
+    ],
+    "start_ticks": 4427405,
+    "tty_nr": 34868
+   }
+  ],
+  "fds": {
+   "1719263": [
+    "/dev/pts/52",
+    "/dev/pts/52",
+    "{home}/.omp/agent/sessions/--var-tmp-claudekk-todo-probes-f-omp--/2026-12-04T12-07-53-274Z_00000018-0000-4000-8000-000000000001.jsonl",
+    "{home}/.omp/run/session-owners/00000018-0000-4000-8000-000000000001.lock"
+   ]
+  },
+  "fdinfo_locks": {
+   "1719263": [
+    {
+     "fd": 86,
+     "target": "{home}/.omp/run/session-owners/00000018-0000-4000-8000-000000000001.lock"
+    }
+   ]
+  },
+  "runs": [
+   {
+    "pid": 1719263,
+    "expect": {
+     "locate": {
+      "status": "ok",
+      "proof": "exact",
+      "ref": "00000018-0000-4000-8000-000000000001",
+      "cwd": "/var/tmp/claudekk-todo-probes-f/omp"
+     },
+     "read": {
+      "todo_status": "ok_empty",
+      "todos": [],
+      "invocations": [
+       "plans/cp6-harmless-probe.md"
+      ],
+      "boundary_seen": true
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "v18-midsentence-command-skill-read",
+  "kind": "positive",
+  "note": "omp 18.22.0: mid-sentence /glitch-execute then the model reads skill://glitch-execute; todo result in the same file",
+  "files": [
+   {
+    "src": "v18/session-v18-midtext.jsonl",
+    "dst": ".omp/agent/sessions/--var-tmp-claudekk-todo-probes-f-omp--/2026-12-04T12-11-20-802Z_00000018-0000-4000-8000-000000000002.jsonl"
+   },
+   {
+    "src": "derived/session-owner.lock",
+    "dst": ".omp/run/session-owners/00000018-0000-4000-8000-000000000002.lock"
+   }
+  ],
+  "procs": [
+   {
+    "pid": 1719263,
+    "comm": "omp",
+    "argv": [
+     "/usr/local/bin/omp",
+     "--thinking",
+     "low"
+    ],
+    "start_ticks": 4427405,
+    "tty_nr": 34868
+   }
+  ],
+  "fds": {
+   "1719263": [
+    "/dev/pts/52",
+    "/dev/pts/52",
+    "{home}/.omp/agent/sessions/--var-tmp-claudekk-todo-probes-f-omp--/2026-12-04T12-11-20-802Z_00000018-0000-4000-8000-000000000002.jsonl",
+    "{home}/.omp/run/session-owners/00000018-0000-4000-8000-000000000002.lock"
+   ]
+  },
+  "fdinfo_locks": {
+   "1719263": [
+    {
+     "fd": 86,
+     "target": "{home}/.omp/run/session-owners/00000018-0000-4000-8000-000000000002.lock"
+    }
+   ]
+  },
+  "runs": [
+   {
+    "pid": 1719263,
+    "expect": {
+     "locate": {
+      "status": "ok",
+      "proof": "exact",
+      "ref": "00000018-0000-4000-8000-000000000002",
+      "cwd": "/var/tmp/claudekk-todo-probes-f/omp"
+     },
+     "read": {
+      "todo_status": "ok",
+      "todos": [
+       {
+        "text": "probe alpha",
+        "state": "done"
+       },
+       {
+        "text": "probe beta",
+        "state": "active"
+       },
+       {
+        "text": "probe gamma",
+        "state": "pending"
+       }
+      ],
+      "invocations": [
+       "plans/cp6-harmless-probe.md"
+      ],
+      "boundary_seen": true
+     }
+    }
+   }
+  ]
+ }
 ]

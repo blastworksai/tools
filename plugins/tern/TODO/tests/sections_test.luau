@@ -104,7 +104,19 @@ return {
     end},
     {"todo states: none, empty, list with every state, last seen suffix", function()
         assert(shown({ watch = watch({ todos = { status = "none", items = {} } }) }):find("This agent keeps no todo list.", 1, true))
+        for _, adapter in { "codex", "kimi", "grok", "agy", "muse", "omp", "opencode" } do
+            local text = shown({ watch = watch({ adapter = adapter, todos = { status = "none", items = {} } }) })
+            assert(text:find("No todo list in this session yet.", 1, true), adapter)
+            assert(not text:find("keeps no todo list", 1, true), adapter)
+        end
+        assert(not shown({ watch = watch({ todos = { status = "none", items = {} } }) }):find("in this session yet", 1, true))
         assert(shown({ watch = watch({ status = "ok_empty", todos = { status = "ok_empty", items = {} } }) }):find("The todo list is empty.", 1, true))
+        for _, adapter in { "codex", "kimi", "grok", "agy", "muse", "omp", "opencode" } do
+            for _, todoStatus in { "ok", "ok_empty" } do
+                local text = shown({ watch = watch({ adapter = adapter, status = "ok_empty", todos = { status = todoStatus, items = {} } }) })
+                assert(text:find("No todo list in this session yet.", 1, true) and not text:find("is empty", 1, true), adapter .. " " .. todoStatus .. "\n" .. text)
+            end
+        end
         local items = {}
         for _, state in { "pending", "active", "done", "blocked", "cancelled" } do table.insert(items, { text = "Item " .. state, state = state }) end
         table.insert(items, { text = "Bogus", state = "weird" })
@@ -117,7 +129,7 @@ return {
         assert(not shown({ watch = watch() }):find("last seen", 1, true))
     end},
     {"agent headers name the agent; ambiguous lists the candidates", function()
-        for adapter, name in { claude = "Claude", codex = "Codex", kimi = "Kimi", grok = "Grok", agy = "Antigravity", muse = "Muse", omp = "omp" } do
+        for adapter, name in { claude = "Claude", codex = "Codex", kimi = "Kimi", grok = "Grok", agy = "Antigravity", muse = "Muse", omp = "omp", opencode = "OpenCode" } do
             assert(shown({ watch = watch({ adapter = adapter }) }):find(name, 1, true), adapter)
         end
         assert(sections.agentName(nil) == "Agent")
@@ -163,6 +175,18 @@ return {
         local model = sections.build({ watch = watch({ status = "not_supported_os" }), glitch = true, board = BOARD })
         assert(kinds(model) == "plan,todos,board" and model[1].status == sections.STATUS.not_supported_os
             and model[2].status == sections.STATUS.not_supported_os and model[3].status == nil)
+    end},
+    {"an unconfirmed plan shows the path as typed, never opened, with the owner", function()
+        local w = watch({ plan = { status = "unconfirmed", path = "plans/x.md", label = "Requested in the prompt" } })
+        local text = shown({ watch = w, glitch = true, owner = "claudekk" })
+        assert(text:find("plans/x.md", 1, true), text)
+        assert(text:find("Requested in the prompt \u{2014} not opened for another account (claudekk).", 1, true), text)
+        -- Only the plan section is checked: the agent's own todo section below it has rows of its own.
+        local planText = text:sub(1, (text:find("\nClaude\n", 1, true) or (#text + 1)) - 1)
+        assert(planText ~= text, "the agent section follows the plan section")
+        assert(not planText:find("Executing", 1, true) and not planText:find("ROW:", 1, true) and not planText:find("Checkpoints", 1, true), planText)
+        local model = sections.build({ watch = w, glitch = true, owner = "bad name; x" })
+        assert(model[1].kind == "plan" and model[1].view == nil and model[1].status == "Requested in the prompt \u{2014} not opened for another account.", model[1].status)
     end},
     {"board section: lane counts, partial marker, path header", function()
         local text = shown({ board = BOARD })

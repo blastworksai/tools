@@ -169,13 +169,27 @@ def _is_root(plan_source, candidate: str) -> bool:
         return False
 
 
+def _operand_ok(typed) -> bool:
+    """The lexical checks of the resolver (plan_source.resolve_literal_plan), with nothing opened."""
+    from pathlib import PurePosixPath
+    if not isinstance(typed, str) or not typed.strip() or len(typed) > 4096 or any(ord(c) < 32 for c in typed):
+        return False
+    requested = PurePosixPath(typed)
+    return requested.suffix.lower() == '.md' and '..' not in requested.parts
+
+
 def plan_section(invocations: list, touches: list, cwd: str | None, glitch_root: str | None,
                  restrict: bool = False) -> dict:
     """The plan of the latest trusted invocation, found and read by literal path only: nothing is
     resolved, every component is opened without following a link, and any link refuses the read.
 
     restrict (cross-account): glitch_root is ignored and the plan must lie in the plans folder of the
-    agent's own working folder or one of its ancestors."""
+    agent's own working folder or one of its ancestors.
+
+    Across accounts the path is shown as typed (status unconfirmed, nothing opened) for a skill_read
+    invocation (the model read the skill, the prompt alone names the plan) and for a relative operand of
+    a session that records no folder. The operand must pass the resolver's lexical checks, else status none."""
+    import common
     import plan_outline
     import plan_source
     from pathlib import Path
@@ -183,10 +197,16 @@ def plan_section(invocations: list, touches: list, cwd: str | None, glitch_root:
     if not invocations:
         return none
     latest = invocations[-1]
+    typed = latest['arg']
+    if restrict and (latest.get('source') == 'skill_read' or (not cwd and isinstance(typed, str)
+                                                              and not typed.startswith('/'))):
+        if not _operand_ok(typed):
+            return none
+        return {'status': 'unconfirmed', 'path': typed, 'label': 'Requested in the prompt', 'view': None}
     unresolved = {'status': 'unresolved', 'path': None, 'label': None, 'view': None}
     try:
-        root = next((candidate for candidate in plan_source.literal_roots(cwd, glitch_root, restrict)
-                     if _is_root(plan_source, candidate)), None)
+        candidates = plan_source.literal_roots(cwd, glitch_root, restrict)
+        root = next((candidate for candidate in candidates if _is_root(plan_source, candidate)), None)
         if root is None:
             return unresolved
         area_parts, path_parts = plan_source.resolve_literal_plan(root, latest['arg'])
@@ -207,8 +227,14 @@ def plan_section(invocations: list, touches: list, cwd: str | None, glitch_root:
     for touch in touches:
         if touch['seq'] <= latest['seq']:
             continue
+        touched = touch['path']
+        if not touched.startswith('/'):
+            joined = common.safe_join(cwd, touched) if cwd else None
+            if joined is None:
+                continue  # no folder, a URL or a `..` segment: not a touch of this plan
+            touched = joined
         try:
-            if '/' + '/'.join(plan_source.literal_parts(touch['path'])) == path_text:
+            if '/' + '/'.join(plan_source.literal_parts(touched)) == path_text:
                 executing = True
                 break
         except (OSError, ValueError):
@@ -279,9 +305,10 @@ def run(argv: list[str]) -> dict:
     elif status == 'ok' and ref is not None:
         limits = common.Limits()
         session = adapter.read(dict(located), view, limits)
+        cwd = located.get('cwd')
         todo_status = session['todo_status']
         todos = {'status': todo_status, 'items': [{'text': t['text'], 'state': t['state']} for t in session['todos']]}
-        plan = plan_section(session['invocations'], session['plan_touch'], located.get('cwd'), args['glitch_root'],
+        plan = plan_section(session['invocations'], session['plan_touch'], cwd, args['glitch_root'],
                             restrict=cross)
         top = 'format_changed' if todo_status == 'format_changed' else \
             'ok_empty' if todo_status == 'ok_empty' and plan['status'] != 'ok' else 'ok'

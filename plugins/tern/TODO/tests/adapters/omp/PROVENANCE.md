@@ -25,3 +25,19 @@
 
 Only synthetic probe text.
 The redaction grep hits nothing in this folder.
+
+## v18 captures (CP6 fix F4)
+
+- CLI: omp 18.22.0 (`~/.local/bin/omp` of ompkk; session records carry `runtime.version: "18.22.0"`; `/usr/local/bin/omp` now reports 19.4.2).
+- Captured: 4 Dec 2026, 13:07–13:12 Europe/Brussels, by builder B4 (ClaudeKK) on dev-blastworks (Linux).
+- Launch mode: interactive TUI in a python pty, `sudo -n -u ompkk -H sh -c 'cd /var/tmp/claudekk-todo-probes-f/omp && exec ~/.local/bin/omp --thinking low'`; the folder holds a stub skill `.omp/skills/glitch-execute/SKILL.md` and a copy of `plans/cp6-harmless-probe.md`.
+- Finding: omp 18 does not parse `/glitch-execute <arg>` as a command and writes no `skill-prompt` record for it.
+  The line is a plain `message` (role user, attribution user).
+  The model then calls `read` on `skill://glitch-execute` and the result text opens `[Skill file: <dir>/glitch-execute/SKILL.md]`.
+  The model's `read` of the plan uses a path relative to the session cwd (`plans/cp6-harmless-probe.md`).
+  `/skill:glitch-execute <arg>` still writes the `custom_message` `skill-prompt` record (seen in the same capture).
+- `v18/session-v18-typed.jsonl`: records 1, 5, 7, 11, 12, 15 of the first capture session (typed `/glitch-execute plans/cp6-harmless-probe.md`).
+- `v18/session-v18-midtext.jsonl`: records 1, 5, 7, 11, 12, 15, 17, 18, 20, 21 of a second session (`Please run /glitch-execute plans/cp6-harmless-probe.md now`, then the todo tool).
+- Trimmed: thinking blocks, usage, response and credential ids, context snapshots and the plan text beyond its first lines are dropped.
+  Session, record and tool-call ids are synthetic values built from parts.
+  Everything else is byte-faithful.

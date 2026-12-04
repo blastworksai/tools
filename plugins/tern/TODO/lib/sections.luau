@@ -18,6 +18,7 @@ local sections = {}
 
 local AGENT_NAMES = {
     claude = "Claude", codex = "Codex", kimi = "Kimi", grok = "Grok", agy = "Antigravity", muse = "Muse", omp = "omp",
+    opencode = "OpenCode",
 }
 local TODO_STATES = { pending = true, active = true, done = true, blocked = true, cancelled = true }
 local PLAN_LABELS = { ["Last requested plan"] = true, Executing = true }  -- the reader's; "Chosen by you" is the host's
@@ -45,6 +46,7 @@ sections.ERRORS = {
 }
 sections.TODOS = {
     none = "This agent keeps no todo list.",
+    none_yet = "No todo list in this session yet.",
     ok_empty = "The todo list is empty.",
     format_changed = sections.STATUS.format_changed,
 }
@@ -121,6 +123,8 @@ end
 local READABLE = { ok = true, ok_empty = true, format_changed = true }
 -- Did the watcher detect a plan invocation that names a plan? (A plan that resolved, even if it can't be read.)
 -- An unresolved argument or no invocation is not a detection: the manual fallback stays offered.
+-- An `unconfirmed` plan is deliberately NOT detected: it is a weak mention (as typed, never opened),
+-- so a plan the user picked by hand (input.chosen) wins over it; the notice shows only when nothing was chosen.
 function sections.detected(watch: any): boolean
     if type(watch) ~= "table" or not READABLE[watch.status] or type(watch.plan) ~= "table" then return false end
     return watch.plan.status == "ok" or watch.plan.status == "unreadable"
@@ -132,13 +136,22 @@ local function chosenSection(chosen: any): any?
         view = { kind = "checkpoints", plan = chosen.plan } }
 end
 
-local function planSection(watch: any): any?
+function sections.unconfirmedSentence(owner: any): string
+    local name = accountName(owner)
+    return "Requested in the prompt \u{2014} not opened for " .. (if name == "another account" then name else "another account (" .. name .. ")") .. "."
+end
+
+local function planSection(watch: any, owner: any): any?
     local status = watch.status
     if status == "not_supported_os" then
         return { kind = "plan", title = "Glitch plan", status = sections.STATUS.not_supported_os }
     end
     if status ~= "ok" and status ~= "ok_empty" and status ~= "format_changed" then return nil end
     local plan = if type(watch.plan) == "table" then watch.plan else {}
+    if plan.status == "unconfirmed" then
+        -- Shown as typed, never opened. Two causes, both in another account: a skill_read mention (weakly confirmed: the model read the skill file, never opened for another account), or a relative operand with no recorded working folder to resolve against.
+        return { kind = "plan", title = "Glitch plan", source = clean(plan.path, 400), status = sections.unconfirmedSentence(owner) }
+    end
     if plan.status ~= "ok" then
         return { kind = "plan", title = "Glitch plan", source = if plan.path then fileName(plan.path) else nil,
             status = sections.PLAN[plan.status] or sections.PLAN.none }
@@ -193,9 +206,14 @@ local function agentSection(watch: any, owner: any): any
             if #items >= MAX_TODOS then break end
         end
         out.items = items
-        if #items == 0 then out.status = sections.TODOS.ok_empty end
+        if #items == 0 then
+            -- Claude: an empty valid list reads "empty"; any other agent may simply not have written one yet.
+            out.status = if watch.adapter == "claude" then sections.TODOS.ok_empty else sections.TODOS.none_yet
+        end
     else
-        out.status = sections.TODOS[todos.status] or top or sections.TODOS.none
+        -- Claude keeps no list unless its todo tools are on; every other agent with an empty valid list has simply not written one yet.
+        local emptyText = if watch.adapter == "claude" then sections.TODOS.none else sections.TODOS.none_yet
+        out.status = if todos.status == "none" or (todos.status == "ok_empty" and watch.adapter ~= "claude") then emptyText else (sections.TODOS[todos.status] or top or sections.TODOS.none)
     end
     return out
 end
@@ -228,9 +246,9 @@ function sections.build(input: any): { any }
     if watch and input.glitch == true then
         local found = sections.detected(watch)
         -- Detection always wins; otherwise a plan chosen by hand, else the reason plus "Browse plans".
-        local plan = if found then planSection(watch) else chosenSection(input.chosen)
+        local plan = if found then planSection(watch, input.owner) else chosenSection(input.chosen)
         if not found and plan == nil then
-            plan = planSection(watch) or { kind = "plan", title = "Glitch plan", status = sections.PLAN.no_read }
+            plan = planSection(watch, input.owner) or { kind = "plan", title = "Glitch plan", status = sections.PLAN.no_read }
             plan.browse = true
         end
         if plan then table.insert(out, plan) end

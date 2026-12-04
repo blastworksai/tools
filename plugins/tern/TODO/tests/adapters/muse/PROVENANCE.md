@@ -24,3 +24,12 @@
 Only synthetic probe text.
 The redaction grep hits nothing in this folder.
 The account name einh appears in paths; it is the seat account that runs Muse.
+
+## CP6 additions (F2), 4 Dec 2026, 13:07-13:11 Europe/Brussels, ClaudeKK
+
+- Muse Code 1.4.25 run headless as einh (`muse exec --json`, `--trust-workspace` for two of three), one model turn each, in `/var/tmp/claudekk-todo-probes-f-einh/muse` (the shared probe folder is claudekk-owned 0700, so einh made a sibling).
+- `derived/session-midtext-trusted.jsonl`: `Please run /glitch-execute plans/cp6-harmless-probe.md now`, the model's `read_skill`, the CLI's `skill_read_observed`, a `read_file` with the RELATIVE path `plans/cp6-harmless-probe.md`, a `write_todos` snapshot.
+- `derived/session-midtext-untrusted.jsonl`: the same prompt in an untrusted workspace (project skills skipped): no skill read.
+- `derived/session-edit-file.jsonl`: an `edit_file` call, args `{find, path (relative), replace}`.
+- Trimmed to the records the adapter reads (command intake, started, tool calls, skill_read_observed, snapshot); every id replaced by a synthetic value built from parts; the evidence hash is a placeholder.
+- `tests/muse_plan_touch_test.py` reads the adapter directly because the shared case schema has no plan_touch key; run it by hand (see its docstring).

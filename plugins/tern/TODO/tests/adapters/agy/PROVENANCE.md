@@ -11,3 +11,11 @@
 - `brain/eff32d8e-…/.system_generated/logs/transcript.jsonl`: the whole transcript of the first conversation, unchanged (8 records: two user inputs, `update_steps` calls, step outputs, replies).
 - `brain/7dfbf093-…/`: the conversation `/clear` created had no `transcript.jsonl` yet (only `scratch/` and `.user_uploaded/`); `.keep` stands in for the empty folder.
 - Redaction grep hits: `input_tokens`, `output_tokens`, `cache_read_tokens` are token-count fields, not credentials.
+
+## CP6 additions (4 Dec 2026, F3)
+
+- CLI: agy 1.5.22 (`/home/agykk/.local/bin/agy`), account agykk, interactive TUI in a Python pty (`python3 pty driver (claudekk) -> sudo -n -u agykk -H -> agy --model gemini-4-hydrogen-low`), cwd a private probe folder holding a copy of the harmless probe plan (and, for the last run, stub Glitch root markers).
+- `derived/transcript-midtext-skill-read.jsonl`: the first two turns of the real transcript for the typed text `Please run /glitch-execute plans/cp6-harmless-probe.md now`. There is NO skill block in the user record. The model opened `.../glitch-execute/SKILL.md` and the plan with `read_file`, argument field `Path`, value a JSON-encoded string. Step outputs trimmed to a stub; token counts and the settings-change note removed; the plan path is the probe folder.
+- `derived/transcript-leading-relative-read.jsonl`: the first two records for the typed command `/glitch-execute plans/cp6-harmless-probe.md` (the CLI's own `[Slash Command]` skill block, skill text trimmed to its path line). The model's `read_file` names the plan RELATIVE (`"plans/cp6-harmless-probe.md"`); agy records no cwd. HISTORICAL: the r8 reader read /proc/<pid>/cwd; that road was removed in r9 on einh's ruling (follow-up SKILLS-368).
+- HISTORICAL (r8 head, /proc/<pid>/cwd road, since removed): live end-to-end under sudo gave plan ok, label Executing. Current behaviour (r9 on): under another account agy shows the requested path as typed, status unconfirmed, label "Requested in the prompt", and nothing is opened; a same-account run resolves against the Glitch root fallback.
+- Redaction note: the account email shown in the TUI header never entered a fixture.

@@ -789,5 +789,181 @@
         }
       }
     ]
+  },
+  {
+    "name": "tui-midtext-with-skill-read",
+    "kind": "positive",
+    "note": "mid-sentence /glitch-execute in the typed prompt plus the CLI skill_read_observed of the same run (real capture, exec mode)",
+    "files": [
+      {
+        "src": "locator/session.lock.after-clear",
+        "dst": ".local/share/muse/sessions/2026/12/04/01a24000-0000-7000-8000-0000000b2000/.session.lock"
+      },
+      {
+        "src": "derived/session-midtext-trusted.jsonl",
+        "dst": ".local/share/muse/sessions/2026/12/04/01a24000-0000-7000-8000-0000000b2000/session.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1634602,
+        "comm": "sudo",
+        "argv": [
+          "sudo",
+          "-iu",
+          "einh",
+          "sh",
+          "-c",
+          "cd /var/tmp/claudekk-todo-probes/muse-einh && exec muse --reasoning-effort low"
+        ],
+        "start_ticks": 4426800
+      },
+      {
+        "pid": 1634603,
+        "comm": "muse-bin-1.4.25",
+        "argv": [
+          "/opt/agents/muse/muse-bin-1.4.25-R9361.1",
+          "--reasoning-effort",
+          "low"
+        ],
+        "start_ticks": 4426901
+      }
+    ],
+    "locks": [
+      {
+        "pid": 1634603,
+        "kind": "FLOCK",
+        "mode": "WRITE",
+        "path": ".local/share/muse/sessions/2026/12/04/01a24000-0000-7000-8000-0000000b2000/.session.lock"
+      }
+    ],
+    "fds": {
+      "1634603": [
+        "{home}/.local/share/muse/sessions/2026/12/04/01a24000-0000-7000-8000-0000000b2000/.session.lock",
+        "{home}/.local/share/muse/sessions/2026/12/04/01a24000-0000-7000-8000-0000000b2000/.session.lock",
+        "{home}/.local/share/muse/sessions/2026/12/04/01a24000-0000-7000-8000-0000000b2000/session.jsonl"
+      ]
+    },
+    "runs": [
+      {
+        "pid": 1634603,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "proof": "exact",
+            "ref": "01a24000-0000-7000-8000-0000000b2000",
+            "cwd": "/var/tmp/claudekk-todo-probes-f-einh/muse"
+          },
+          "read": {
+            "todo_status": "ok",
+            "todos": [
+              {
+                "text": "probe alpha",
+                "state": "done"
+              },
+              {
+                "text": "probe beta",
+                "state": "active"
+              },
+              {
+                "text": "probe gamma",
+                "state": "pending"
+              }
+            ],
+            "invocations": [
+              "plans/cp6-harmless-probe.md"
+            ],
+            "boundary_seen": false
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "tui-midtext-no-skill-read",
+    "kind": "positive",
+    "note": "mid-sentence token in the typed prompt, no skill read (untrusted workspace): never an invocation",
+    "files": [
+      {
+        "src": "locator/session.lock.after-clear",
+        "dst": ".local/share/muse/sessions/2026/12/04/01a24000-0000-7000-8000-0000000b3000/.session.lock"
+      },
+      {
+        "src": "derived/session-midtext-untrusted.jsonl",
+        "dst": ".local/share/muse/sessions/2026/12/04/01a24000-0000-7000-8000-0000000b3000/session.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1634602,
+        "comm": "sudo",
+        "argv": [
+          "sudo",
+          "-iu",
+          "einh",
+          "sh",
+          "-c",
+          "cd /var/tmp/claudekk-todo-probes/muse-einh && exec muse --reasoning-effort low"
+        ],
+        "start_ticks": 4426800
+      },
+      {
+        "pid": 1634603,
+        "comm": "muse-bin-1.4.25",
+        "argv": [
+          "/opt/agents/muse/muse-bin-1.4.25-R9361.1",
+          "--reasoning-effort",
+          "low"
+        ],
+        "start_ticks": 4426901
+      }
+    ],
+    "locks": [
+      {
+        "pid": 1634603,
+        "kind": "FLOCK",
+        "mode": "WRITE",
+        "path": ".local/share/muse/sessions/2026/12/04/01a24000-0000-7000-8000-0000000b3000/.session.lock"
+      }
+    ],
+    "fds": {
+      "1634603": [
+        "{home}/.local/share/muse/sessions/2026/12/04/01a24000-0000-7000-8000-0000000b3000/.session.lock",
+        "{home}/.local/share/muse/sessions/2026/12/04/01a24000-0000-7000-8000-0000000b3000/.session.lock",
+        "{home}/.local/share/muse/sessions/2026/12/04/01a24000-0000-7000-8000-0000000b3000/session.jsonl"
+      ]
+    },
+    "runs": [
+      {
+        "pid": 1634603,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "proof": "exact",
+            "ref": "01a24000-0000-7000-8000-0000000b3000",
+            "cwd": "/var/tmp/claudekk-todo-probes-f-einh/muse"
+          },
+          "read": {
+            "todo_status": "ok",
+            "todos": [
+              {
+                "text": "probe alpha",
+                "state": "done"
+              },
+              {
+                "text": "probe beta",
+                "state": "active"
+              },
+              {
+                "text": "probe gamma",
+                "state": "pending"
+              }
+            ],
+            "invocations": [],
+            "boundary_seen": false
+          }
+        }
+      }
+    ]
   }
 ]

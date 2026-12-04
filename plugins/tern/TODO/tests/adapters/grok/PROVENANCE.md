@@ -14,3 +14,10 @@
 - `sessions/…/01a23e66-…/updates.jsonl`: first three records of the session created by `/clear`.
 - Not captured: `system_prompt.txt`, `tool_definitions.json`, `prompt_context.json`, `signals.json`, `usage.json`, `summary.json`, `events.jsonl`.
 - The redaction grep is clean for this folder.
+
+## CP6 F1 capture: mid-sentence /glitch-execute (tests/grok_midtext_test.py)
+
+- CLI: Grok Build 1.0.100 (the run account's own `grok` launcher, `grok 1.0.100 (a43f92cc35ed) [stable]`), interactive TUI in a Python pty, run account einh, cwd `/var/tmp/claudekk-todo-probes-f-grok`, `-m grok-4.7-build-fast`, one model turn.
+- Typed: `Please run /glitch-execute plans/cp6-harmless-probe.md now`.
+- Finding: Grok writes a plain `user_message_chunk` (no `_meta.displayAsSkill`) and no skill-load record. The model then reads `/opt/glitch/.agents/skills/glitch-execute/SKILL.md` with read_file; Grok records it as `tool_call_update` `kind:"read"` `locations[].path`. The same kind of record shows the plan read (plan_touch).
+- `sessions/%2Fvar%2Ftmp%2Fclaudekk-todo-probes-f-grok/01a240f6-0000-7000-8000-000000000b01/updates.jsonl`: 7 records kept (user chunk, skill read call + update, plan read call + update, `plan`, `turn_completed`). Session, prompt and tool-call ids replaced by synthetic values; outer per-record `_meta` dropped except on the user record. Dropped: hooks, thoughts, messages, other tool calls.

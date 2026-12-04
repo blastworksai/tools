@@ -18,8 +18,18 @@ Binding contract: bin/adapters/CONTRACT.md. Evidence (CP1, agy 1.5.22 TUI and `a
   CLI's own `/glitch-execute is a [Slash Command]:` SKILL block naming a
   .../glitch-execute/SKILL.md path. Model text is never read for invocations.
 - A conversation file never holds a /clear boundary (a new conversation is a new file).
-- plan_touch: tool calls whose args name a file in AbsolutePath / TargetFile (agy's file
-  tools; no such call in the CP1 capture, so unproven on a real read/edit).
+- Mid-sentence command (CP6 capture, agy 1.5.22): a typed `Please run /glitch-execute <arg> now`
+  carries NO skill block; the model opens .../glitch-execute/SKILL.md itself with `read_file`.
+  Such a USER_INPUT is the weak source `skill_read` (the reader never opens it across accounts),
+  emitted only when the prompt holds exactly ONE command token, none negated in its sentence, and
+  a MODEL PLANNER_RESPONSE with an explicit status `DONE` (a missing status is not confirmed) of the same
+  user turn, before the model's separate final response record (text, no tool call) ends the turn, calls the `read_file` tool on a
+  .../glitch-execute/SKILL.md `Path`. One read confirms once. The arg is the user's own; model text
+  is never read. The invocation's seq is the user record's.
+- plan_touch (CP6 capture): the file tools take `Path` (read_file), `AbsolutePath` or `TargetFile`;
+  every value is a JSON-encoded string (`"\"plans/x.md\""`), absolute or relative to agy's cwd.
+  agy records no cwd, so a relative plan operand cannot resolve under another account: the reader then shows
+  the path as typed and opens nothing (status `unconfirmed`); a follow-up will build the folder-held version.
 Stdlib and common only."""
 from __future__ import annotations
 
@@ -41,7 +51,8 @@ _REQUEST = re.compile(r'\A<USER_REQUEST>\n(.*?)\n</USER_REQUEST>\n', re.DOTALL)
 _METADATA = re.compile(r'<ADDITIONAL_METADATA>\n(.*?)\n?</ADDITIONAL_METADATA>', re.DOTALL)
 _SLASH_SKILL = re.compile(r'(?:^|\n)/glitch-execute is a \[Slash Command\]:\n<SKILL>(.*?)</SKILL>', re.DOTALL)
 _SKILL_PATH = re.compile(r'(?:^|\n)/\S*/glitch-execute/SKILL\.md(?:\n|$)')
-_TOUCH_KEYS = ('AbsolutePath', 'TargetFile')
+_TOUCH_KEYS = ('AbsolutePath', 'TargetFile', 'Path')
+_SKILL_FILE = re.compile(r'(?:^|/)glitch-execute/SKILL\.md\Z')
 
 
 def _unknown(status: str = 'session_unknown') -> dict:
@@ -170,18 +181,71 @@ def _invocation_arg(record: dict) -> str | None:
     return common.extract_plan_arg(request.group(1).strip())
 
 
-def _touches(record: dict, seq: int) -> list[dict]:
-    if record.get('type') != 'PLANNER_RESPONSE':
+def _path_value(value: object) -> str | None:
+    """A file-tool path as agy records it: a JSON-encoded string (or a bare one); never empty or odd."""
+    if isinstance(value, str) and len(value) >= 2 and value[0] == value[-1] == '"':
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return None
+    if isinstance(value, str) and value and len(value) <= 4096 and '\0' not in value:
+        return value
+    return None
+
+
+def _file_paths(record: dict) -> list[str]:
+    if record.get('type') != 'PLANNER_RESPONSE' or record.get('source') != 'MODEL':
         return []
     calls = record.get('tool_calls')
     out = []
     for call in calls if isinstance(calls, list) else []:
         args = call.get('args') if isinstance(call, dict) else None
         for key in _TOUCH_KEYS if isinstance(args, dict) else ():
-            path = args.get(key)
-            if isinstance(path, str) and os.path.isabs(path) and len(path) <= 4096:
-                out.append({'path': path, 'seq': seq})
+            path = _path_value(args.get(key))
+            if path is not None:
+                out.append(path)
     return out
+
+
+def _touches(record: dict, seq: int) -> list[dict]:
+    return [{'path': path, 'seq': seq} for path in _file_paths(record)]
+
+
+def _reads_skill(record: dict) -> bool:
+    """A finished MODEL step that calls the read tool (`read_file`) on the glitch-execute skill file."""
+    if record.get('type') != 'PLANNER_RESPONSE' or record.get('source') != 'MODEL' \
+            or record.get('status') != 'DONE':
+        return False
+    calls = record.get('tool_calls')
+    for call in calls if isinstance(calls, list) else []:
+        args = call.get('args') if isinstance(call, dict) else None
+        if isinstance(args, dict) and call.get('name') == 'read_file':
+            path = _path_value(args.get('Path'))
+            if path is not None and _SKILL_FILE.search(path):
+                return True
+    return False
+
+
+def _ends_turn(record: dict) -> bool:
+    """The model's separate final response: a finished PLANNER_RESPONSE with text and no tool call (capture step 6)."""
+    return record.get('type') == 'PLANNER_RESPONSE' and record.get('source') == 'MODEL' \
+        and record.get('status') == 'DONE' and not record.get('tool_calls') \
+        and isinstance(record.get('content'), str) and bool(record['content'].strip())
+
+
+def _is_user_input(record: dict) -> bool:
+    return record.get('type') == 'USER_INPUT'
+
+
+def _mid_arg(record: dict) -> str | None:
+    """The argument of a command typed mid-sentence (not leading: that form has the CLI's own skill block)."""
+    if not _is_user_input(record) or record.get('source') != 'USER_EXPLICIT':
+        return None
+    content = record.get('content')
+    request = _REQUEST.match(content) if isinstance(content, str) else None
+    if not request or common.TOKEN.match(request.group(1).lstrip()):
+        return None  # a leading whole command token has the CLI's own skill block
+    return common.weak_plan_arg(request.group(1))
 
 
 def _items(steps: list, limits: common.Limits) -> list[dict]:
@@ -196,6 +260,27 @@ def _items(steps: list, limits: common.Limits) -> list[dict]:
     return items
 
 
+def _invocations(records: list[dict]) -> list[dict]:
+    """Confirmed invocations only: the CLI's own skill block, or a mid-sentence command a same-turn read confirms."""
+    out = []
+    pending = None  # (arg, seq) of the latest mid-sentence command still waiting for the skill read
+    for seq, record in enumerate(records):
+        if _is_user_input(record):
+            pending = None
+            mid = _mid_arg(record)
+            if mid is not None:
+                pending = (mid, seq)
+        elif pending is not None and _reads_skill(record):
+            out.append({'arg': pending[0], 'source': 'skill_read', 'seq': pending[1]})
+            pending = None
+        elif _ends_turn(record):
+            pending = None  # the turn ended without the read: a later read is another turn's
+        arg = _invocation_arg(record)
+        if arg is not None:
+            out.append({'arg': arg, 'source': 'user_command', 'seq': seq})
+    return out
+
+
 def read(session: dict, view, limits: common.Limits) -> dict:
     files = session.get('files') or {}
     out = {'todo_status': 'none', 'todos': [], 'invocations': [], 'boundary_seen': False, 'plan_touch': []}
@@ -204,11 +289,11 @@ def read(session: dict, view, limits: common.Limits) -> dict:
         return out
     try:
         records = common.tail_jsonl(transcript, [files['root']], limits,
-                                    lambda recs: any(map(_has_steps, recs))
-                                    and any(_invocation_arg(r) is not None for r in recs))
+                                    lambda recs: any(map(_has_steps, recs)) and bool(_invocations(recs)))
     except FileNotFoundError:
         return out  # a conversation /clear just created: no transcript yet
     latest, drift = None, False
+    out['invocations'] = _invocations(records)
     for seq, record in enumerate(records):
         try:
             steps = _steps(record)
@@ -217,9 +302,6 @@ def read(session: dict, view, limits: common.Limits) -> dict:
             steps = None
         if steps is not None:
             latest, drift = steps, False
-        arg = _invocation_arg(record)
-        if arg is not None:
-            out['invocations'].append({'arg': arg, 'source': 'user_command', 'seq': seq})
         out['plan_touch'] += _touches(record, seq)
     if drift:
         out['todo_status'] = 'format_changed'

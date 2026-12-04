@@ -187,16 +187,16 @@ PROOFS = frozenset({'exact', 'last_seen', None})
 READ_KEYS = frozenset({'todo_status', 'todos', 'invocations', 'boundary_seen', 'plan_touch'})
 TODO_STATUSES = frozenset({'ok', 'ok_empty', 'none', 'format_changed'})
 TODO_STATES = frozenset({'pending', 'active', 'done', 'blocked', 'cancelled'})
-INVOCATION_SOURCES = frozenset({'user_command', 'skill_load', 'user_text'})
+INVOCATION_SOURCES = frozenset({'user_command', 'skill_load', 'user_text', 'skill_read'})
 OUTPUT_KEYS = frozenset({'status', 'adapter', 'session_ref', 'proof', 'todos', 'plan', 'observed_at'})
 WATCH_EXTRA_KEYS = frozenset({'candidates', 'error_code', 'agent', 'board'})
 WATCH_KEYS = frozenset({'agent', 'board'})  # watch.py prints both, always; the reader never
 STATUSES = frozenset({'ok', 'ok_empty', 'no_agent', 'ambiguous', 'session_unknown', 'format_changed',
                       'sudo_refused', 'sudo_not_enabled', 'reader_missing', 'not_supported_os', 'error'})
-PLAN_STATUSES = frozenset({'ok', 'none', 'unresolved', 'unreadable'})
-PLAN_LABELS = frozenset({'Last requested plan', 'Executing', None})
+PLAN_STATUSES = frozenset({'ok', 'none', 'unresolved', 'unreadable', 'unconfirmed'})
+PLAN_LABELS = frozenset({'Last requested plan', 'Executing', 'Requested in the prompt', None})
 VIEW_KINDS = frozenset({'checkpoints', 'outline'})
-ADAPTER_NAMES = frozenset({'claude', 'codex', 'kimi', 'grok', 'agy', 'muse', 'omp'})
+ADAPTER_NAMES = frozenset({'claude', 'codex', 'kimi', 'grok', 'agy', 'muse', 'omp', 'opencode'})
 STALE_KINDS = frozenset({'stale_pid_dead', 'stale_pid_reused'})
 MAX_TODOS, MAX_TEXT, MAX_ARG, MAX_REF = 100, 240, 1024, 200
 CANARY_MARK = 'TODO' + '-CANARY-'  # built from parts: this file must pass the gate itself
@@ -656,7 +656,12 @@ def assert_closed_reader_output(stdout_text: str, allowed_texts) -> dict:
         raise AssertionError('plan.status outside the vocabulary')
     if plan['label'] not in PLAN_LABELS:
         raise AssertionError('plan.label outside the vocabulary')
-    if plan['status'] != 'ok' and (plan['label'] is not None or plan['view'] is not None):
+    if plan['status'] == 'unconfirmed':
+        if plan['label'] != 'Requested in the prompt' or plan['view'] is not None or plan['path'] is None:
+            raise AssertionError('an unconfirmed plan needs path and its own label, no view')
+    elif plan['label'] == 'Requested in the prompt':
+        raise AssertionError('that label belongs to an unconfirmed plan only')
+    elif plan['status'] != 'ok' and (plan['label'] is not None or plan['view'] is not None):
         raise AssertionError('only an ok plan carries a label and view')
     if plan['status'] == 'ok' and (plan['label'] is None or plan['view'] is None or plan['path'] is None):
         raise AssertionError('an ok plan needs path, label and view')
@@ -720,6 +725,17 @@ def assert_closed_reader_output(stdout_text: str, allowed_texts) -> dict:
 
 
 # ---------------------------------------------------------------- generated per-folder / per-module tests
+class AdapterRegistrationTest(unittest.TestCase):
+    def test_every_adapter_name_the_watcher_lists_imports(self):
+        sys.path.insert(0, str(ADAPTERS_DIR.parent))
+        import watch
+        self.assertEqual(frozenset(watch.ADAPTER_NAMES), ADAPTER_NAMES)
+        for name in watch.ADAPTER_NAMES:
+            with self.subTest(adapter=name):
+                self.assertIn(name, adapter_modules(), f'adapter module {name}.py is absent')
+                self.assertEqual(load_adapter(name).NAME, name)
+
+
 class AdapterContractTest(unittest.TestCase):
     """One test per fixture folder and one nonzero gate per adapter module (generated)."""
 
@@ -1041,7 +1057,7 @@ class HarnessSelfTest(unittest.TestCase):
 
     def test_fixture_folders_found(self):
         names = [d for d, _ in fixture_folders()]
-        for cli in ('claude', 'codex', 'kimi', 'grok', 'agy', 'muse', 'omp'):
+        for cli in ('claude', 'codex', 'kimi', 'grok', 'agy', 'muse', 'omp', 'opencode'):
             self.assertIn(cli, names)
         self.assertTrue(any(n.startswith('acp/') for n in names))
 
@@ -1107,6 +1123,21 @@ class ClosedOutputTest(unittest.TestCase):
             with self.subTest(label):
                 with self.assertRaises(AssertionError):
                     self.check(obj)
+
+    def test_an_unconfirmed_plan_is_valid_only_in_its_own_shape(self):
+        good = {'status': 'unconfirmed', 'path': 'plans/x.md', 'label': 'Requested in the prompt', 'view': None}
+        self.check(good_output(plan=good))
+        for label, plan in {'no path': {**good, 'path': None}, 'wrong label': {**good, 'label': 'Executing'},
+                            'a view': {**good, 'view': {'kind': 'outline'}}}.items():
+            with self.subTest(label), self.assertRaises(AssertionError):
+                self.check(good_output(plan=plan))
+        sys.path.insert(0, str(ADAPTERS_DIR))
+        import common
+        obj = good_output(plan=good)
+        self.assertEqual(common.validate_output(json.loads(json.dumps(obj)))['plan'], good)
+        for plan in ({**good, 'path': None}, {**good, 'label': 'Executing'}, {**good, 'view': {'kind': 'outline'}}):
+            with self.assertRaises(ValueError):
+                common.validate_output(good_output(plan=plan))
 
     def test_not_one_json_object(self):
         for text in ('', 'hello', json.dumps(good_output()) + '\nmore', '[1]', json.dumps(good_output()) + '{}'):

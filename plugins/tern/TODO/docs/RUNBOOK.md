@@ -33,6 +33,10 @@ An administrator does this once per machine and repeats step 1 after every TODO 
    sudo python3 -I -S /usr/local/src/tern-tools/plugins/tern/TODO/bin/install_reader.py --source /usr/local/src/tern-tools/plugins/tern/TODO/bin
    ```
 
+   There is no approved-folder option. Under another account a relative plan operand resolves only against a folder the session itself records. Antigravity (`agy`) records none, so under another account it shows a relative requested path as typed ("Requested in the prompt"), not the plan; a folder-held version is planned as a follow-up.
+
+   The installer also removes a leftover `trusted_roots.json` in the install folder (written by a preview build) and lists it under `removed`.
+
    Repeat steps 1 and 2 after every TODO update.
 3. Add the sudoers line the installer printed, with `visudo -f /etc/sudoers.d/tern-todo-reader`. Paste exactly that line and no other: do not widen its arguments by hand. Replace `<viewer>` with the account that runs Tern and `<agent-accounts>` with the agent accounts, never root, if the printed line shows those placeholders.
 4. Turn on **Read agents that run as another account?** in TODO Settings.

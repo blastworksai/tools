@@ -207,9 +207,16 @@ def normalise_state(word: object) -> str:
 # --------------------------------------------------------------------------- plan argument
 
 MAX_PLAN_ARG = 1024
+# One command boundary for the operand and for the token count: a command is whole when whitespace (or the
+# start) comes before it and whitespace (or the end) after it, so `/glitch-execute-preview` is no token.
+_COMMAND_WORD = r'(?:/glitch-execute|\$glitch-execute|/skill:glitch-execute)'
+TOKEN = re.compile(r'(?:^|(?<=\s))' + _COMMAND_WORD + r'(?=\s|$)')
 _PLAN_ARG = re.compile(
-    r'(?:^|(?<=\s))(?:/glitch-execute|\$glitch-execute|/skill:glitch-execute)\s+'
+    r'(?:^|(?<=\s))' + _COMMAND_WORD + r'\s+'
     r'(?:"([^"\n]*)"|\'([^\'\n]*)\'|(\S+))')
+_NEGATION = re.compile(r"\b(?:don['\u2019]?t|do\s+not|never|not)\b", re.IGNORECASE)
+# A sentence ends at ! ? or a line break, or at a period that is not between two digits (1.0.100 stays whole).
+_SENTENCE_END = re.compile(r'[!?\n]|(?<!\d)\.|\.(?!\d)')
 
 
 def extract_plan_arg(text: object) -> str | None:
@@ -228,6 +235,48 @@ def extract_plan_arg(text: object) -> str | None:
     return argument
 
 
+def weak_plan_arg(text: object) -> str | None:
+    """The operand of a command typed mid-sentence, for the weak `skill_read` form.
+
+    Exactly one whole command token in the prompt, no negation word earlier in its own sentence, then the
+    same operand extraction as every other source. Shared by grok, agy, muse and omp."""
+    if not isinstance(text, str):
+        return None
+    tokens = list(TOKEN.finditer(text))
+    if len(tokens) != 1:
+        return None
+    before = text[:tokens[0].start()]
+    ends = list(_SENTENCE_END.finditer(before))
+    if _NEGATION.search(before[ends[-1].end():] if ends else before):
+        return None
+    return extract_plan_arg(text[tokens[0].start():])
+
+
+# --------------------------------------------------------------------------- path joins
+
+_SCHEME = re.compile(r'[A-Za-z][A-Za-z0-9+.-]*:')
+
+
+def safe_join(cwd: str, rel: str) -> str | None:
+    """cwd + rel as one plain absolute path, or None. Only for a touch's label: nothing is opened.
+
+    Refuses an empty or relative cwd, a URL (`scheme:`), any `..` segment, NUL and control characters.
+    A rel that is already absolute is kept when it lies below cwd; the result is always a strict descendant of the once-normalised cwd."""
+    if not isinstance(cwd, str) or not isinstance(rel, str) or not cwd.startswith('/') or not rel:
+        return None
+    for text in (cwd, rel):
+        if any(ord(c) < 32 for c in text) or _SCHEME.match(text) or '..' in text.split('/'):
+            return None
+    cwd = '/' + cwd.lstrip('/')  # POSIX keeps a leading `//` apart; here any run of leading slashes is one root
+    rel = '/' + rel.lstrip('/') if rel.startswith('/') else rel
+    base = os.path.normpath(cwd)
+    joined = os.path.normpath(os.path.join(base, rel))
+    prefix = base if base.endswith('/') else base + '/'
+    if joined == base or not joined.startswith(prefix):
+        return None
+    return joined
+
+
 # --------------------------------------------------------------------------- reader output
 
 OUTPUT_KEYS = frozenset({'status', 'adapter', 'session_ref', 'proof', 'todos', 'plan', 'observed_at'})
@@ -238,7 +287,8 @@ ERROR_CODES = ('tree_too_large', 'process_ended', 'reader_failed', 'reader_timeo
                'home_lookup', 'os_error', 'internal')  # the fixed error_code vocabulary
 PROOFS = (None, 'exact', 'last_seen')
 TODO_STATUSES = ('ok', 'ok_empty', 'none', 'format_changed')
-PLAN_STATUSES = ('ok', 'none', 'unresolved', 'unreadable')
+PLAN_STATUSES = ('ok', 'none', 'unresolved', 'unreadable', 'unconfirmed')
+UNCONFIRMED_LABEL = 'Requested in the prompt'
 PLAN_LABELS = ('Last requested plan', 'Executing')
 OUTLINE_KEYS = frozenset({'kind', 'title', 'start_here', 'checkpoints', 'progress', 'source'})
 MAX_CANDIDATES = 16
@@ -434,6 +484,9 @@ def validate_output(obj: object, limits: Limits = Limits(), watch: bool = False)
         if path is None or plan['label'] not in PLAN_LABELS:
             raise _bad('plan ok needs path and label')
         _validate_view(plan['view'])
+    elif plan['status'] == 'unconfirmed':
+        if path is None or plan['label'] != UNCONFIRMED_LABEL or plan['view'] is not None:
+            raise _bad('unconfirmed plan needs path and label, no view')
     elif plan['label'] is not None or plan['view'] is not None:
         raise _bad('only an ok plan carries a label and view')
 

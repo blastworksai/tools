@@ -21,7 +21,17 @@ Binding contract: bin/adapters/CONTRACT.md. Evidence (CP1, Muse Code 1.4.25, Lin
   with command kind `session_start` carrying `previous_session_stream`, or any record with
   `activation_source: "clear"`). /clear writes a new session folder, so the boundary seen in
   the located file is that session's own start.
-Unproven: the file tool names used for plan_touch (no read/edit call was captured).
+- plan_touch (CP6, captured 4 Dec 2026): `assistant_tool_calls_committed` `tool_calls[]` with name
+  `read_file` / `edit_file` / `write_file` and JSON-string `args.path`, usually RELATIVE to the
+  session's workspace (`plans/x.md`); it is joined onto the session cwd (never with `..`).
+- Mid-sentence `Please run /glitch-execute <arg> now` (CP6): Muse's skill load is the MODEL's
+  `read_skill {name}` tool call, which carries no argument; the CLI then writes a `skill_read_observed`
+  event (`evidence_kind: read_skill_tool`, `skill_id`) in the same run. The user's token in the run's
+  own `started` prompt plus that CLI event in the same run is the weak source `skill_read` (see below);
+  the arg is the user's text, never the model's. No read event, or another skill, is not trusted. This weak form is emitted
+  as source `skill_read` (never `user_text`) and only when the prompt holds exactly ONE `/glitch-execute`
+  token, not preceded in its sentence by a negation word, and the CLI event carries the same non-empty run id
+  as the prompt (a different run's read never confirms). The reader does not open such a plan across accounts.
 Stdlib and common only."""
 from __future__ import annotations
 
@@ -41,9 +51,11 @@ _HEAD_BYTES = 256 * 1024
 _MAX_NESTED = 1024 * 1024
 _MAX_ARGS = 64 * 1024
 _COMMAND = re.compile(r'/glitch-execute(?:\s|$)')
+_SKILL = 'glitch-execute'
 _TOUCH_TOOLS = re.compile(r'(?:read|read_file|view|view_file|edit|edit_file|write|write_file|create_file|'
                           r'str_replace|replace|apply_patch|multi_edit)')
 _PATH_KEYS = ('path', 'file_path', 'filePath', 'target_file')
+_MAX_RUN_ID = 128
 
 
 def _unknown(status: str = 'session_unknown', ref: str | None = None) -> dict:
@@ -242,14 +254,41 @@ def _snapshot(record: dict) -> dict | None:
     return event if event is not None and event.get('kind') == 'todo_snapshot_updated' else None
 
 
-def _prompt_arg(record: dict) -> str | None:
+def _started_prompt(record: dict) -> str | None:
     event = _event(record)
     if event is None or event.get('kind') != 'started' or record.get('payload', {}).get('kind') != 'run':
         return None
     prompt = event.get('prompt')
-    if not isinstance(prompt, str) or not _COMMAND.match(prompt.lstrip()):
+    return prompt if isinstance(prompt, str) else None
+
+
+def _prompt_arg(record: dict) -> str | None:
+    prompt = _started_prompt(record)
+    if prompt is None or not _COMMAND.match(prompt.lstrip()):
         return None
     return common.extract_plan_arg(prompt.lstrip())
+
+
+def _text_arg(record: dict) -> str | None:
+    """The argument of the ONE mid-sentence /glitch-execute token in the user's own prompt.
+
+    Two or more tokens, or a negation word earlier in the token's sentence, give None."""
+    prompt = _started_prompt(record)
+    if prompt is None or _COMMAND.match(prompt.lstrip()):
+        return None
+    return common.weak_plan_arg(prompt)
+
+
+def _run_id(record: dict) -> str | None:
+    payload = record.get('payload')
+    run = payload.get('run_id') if isinstance(payload, dict) else None
+    return run if isinstance(run, str) and run.strip() and len(run) <= _MAX_RUN_ID else None
+
+
+def _skill_read(record: dict) -> bool:
+    event = _event(record)
+    return event is not None and event.get('kind') == 'skill_read_observed' \
+        and event.get('evidence_kind') == 'read_skill_tool' and event.get('skill_id') == _SKILL
 
 
 def _todos(snapshot: dict, limits: common.Limits) -> tuple[str, list[dict]]:
@@ -267,7 +306,7 @@ def _todos(snapshot: dict, limits: common.Limits) -> tuple[str, list[dict]]:
     return ('ok' if out else 'ok_empty'), out
 
 
-def _touches(event: dict, seq: int) -> list[dict]:
+def _touches(event: dict, seq: int, cwd: str | None) -> list[dict]:
     found = []
     calls = event.get('tool_calls')
     for call in calls if isinstance(calls, list) else []:
@@ -284,7 +323,14 @@ def _touches(event: dict, seq: int) -> list[dict]:
             continue
         for key in _PATH_KEYS:
             path = args.get(key)
-            if isinstance(path, str) and os.path.isabs(path) and len(path) <= 4096:
+            if not isinstance(path, str) or not path or len(path) > 4096 or '\0' in path:
+                continue
+            if os.path.isabs(path):
+                if '..' in path.split('/'):
+                    continue
+            else:  # Muse names the file relative to the session's workspace
+                path = common.safe_join(cwd, path) if isinstance(cwd, str) else None
+            if path is not None and len(path) <= 4096:
                 found.append({'path': path, 'seq': seq})
                 break
     return found
@@ -295,16 +341,30 @@ def _ours(record: dict, ref: str) -> bool:
     return isinstance(stream, dict) and stream.get('kind') == 'session' and stream.get('id') == ref
 
 
+def _confirmed_invocation(records: list[dict]) -> bool:
+    """True when a typed command, or a mid-sentence token followed by its same-run skill read, is in records."""
+    pending = None
+    for record in records:
+        if _prompt_arg(record) is not None:
+            return True
+        if _started_prompt(record) is not None:
+            text, run = _text_arg(record), _run_id(record)
+            pending = run if text is not None and run is not None else None
+        elif pending is not None and _skill_read(record) and _run_id(record) == pending:
+            return True
+    return False
+
+
 def read(session: dict, view, limits: common.Limits) -> dict:
     files = session.get('files') or {}
     ref = session.get('ref')
     out = {'todo_status': 'ok_empty', 'todos': [], 'invocations': [], 'boundary_seen': False, 'plan_touch': []}
 
     def enough(records: list[dict]) -> bool:
-        expanded = _expand(records)
+        expanded = [r for r in _expand(records) if _ours(r, ref)]  # same session filter as the final scan
         if any(_is_boundary(r) for r in expanded):
             return True
-        return any(_snapshot(r) for r in expanded) and any(_prompt_arg(r) for r in expanded)
+        return any(_snapshot(r) for r in expanded) and _confirmed_invocation(expanded)
 
     raw = common.tail_jsonl(files['session'], [files['root']], limits, enough)
     records = [r for r in _expand(raw) if _ours(r, ref)]
@@ -317,6 +377,7 @@ def read(session: dict, view, limits: common.Limits) -> dict:
             boundary = seq
     out['boundary_seen'] = boundary >= 0
     latest, drifted = None, False
+    pending: tuple[str, str] | None = None  # (run id, argument) of the latest prompt with a mid-sentence token
     for seq, record in enumerate(records):
         if seq <= boundary:
             continue
@@ -331,10 +392,19 @@ def read(session: dict, view, limits: common.Limits) -> dict:
         arg = _prompt_arg(record)
         if arg is not None:
             out['invocations'].append({'arg': arg, 'source': 'user_command', 'seq': seq})
+            pending = None
+            continue
+        if _started_prompt(record) is not None:
+            text, run = _text_arg(record), _run_id(record)
+            pending = (run, text) if text is not None and run is not None else None
+            continue
+        if pending is not None and _skill_read(record) and _run_id(record) == pending[0]:
+            out['invocations'].append({'arg': pending[1], 'source': 'skill_read', 'seq': seq})
+            pending = None
             continue
         event = _event(record)
         if event is not None and event.get('kind') == 'assistant_tool_calls_committed':
-            out['plan_touch'] += _touches(event, seq)
+            out['plan_touch'] += _touches(event, seq, session.get('cwd'))
     if drifted:
         out['todo_status'] = 'format_changed'
     elif latest is not None:

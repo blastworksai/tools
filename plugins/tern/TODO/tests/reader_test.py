@@ -77,7 +77,8 @@ CHECKPOINT_PLAN = {'schema': 1, 'plan_id': 'plan-0123456789ab', 'title': 'Probe 
 
 @unittest.skipUnless(sys.platform.startswith('linux'), 'Linux only (0.11.0)')
 class TerminalAgentTest(unittest.TestCase):
-    def start_agent(self, argv: list[str], executable: str, *, piped: bool = False) -> subprocess.Popen:
+    def start_agent(self, argv: list[str], executable: str, *, piped: bool = False,
+                    cwd: str | None = None) -> subprocess.Popen:
         import fcntl
         import termios
 
@@ -89,7 +90,7 @@ class TerminalAgentTest(unittest.TestCase):
             fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
 
         try:
-            agent = subprocess.Popen(argv, executable=executable, preexec_fn=claim_terminal, pass_fds=(slave,),
+            agent = subprocess.Popen(argv, executable=executable, preexec_fn=claim_terminal, pass_fds=(slave,), cwd=cwd,
                                      stdin=subprocess.PIPE if piped else slave,
                                      stdout=subprocess.PIPE if piped else slave, stderr=slave)
         finally:
@@ -324,7 +325,8 @@ class ReaderEndToEnd(TerminalAgentTest):
         same = self.probe_run('--glitch-root', str(self.glitch))
         self.assertEqual(same['plan']['status'], 'ok')
         sudo = self.probe_run('--glitch-root', str(self.glitch), env={'SUDO_UID': self.other_uid()})
-        self.assertEqual(sudo['plan']['status'], 'unresolved')
+        self.assertEqual(sudo['plan']['status'], 'unconfirmed')  # shown as typed, never opened
+        self.assertIsNone(sudo['plan']['view'])
 
     def test_sudo_plan_resolves_only_from_the_agents_own_folder_chain(self):
         sudo = {'SUDO_UID': self.other_uid()}
@@ -333,7 +335,9 @@ class ReaderEndToEnd(TerminalAgentTest):
         out = self.probe_run(env={**sudo, 'PROBE_CWD': str(own)})
         self.assertEqual((out['plan']['status'], out['plan']['path']),
                          ('ok', str(self.glitch / 'plans' / 'probe.md')))
-        for label, env in (('no cwd', {}), ('cwd elsewhere', {'PROBE_CWD': str(self.tmp)}),
+        out = self.probe_run(env=sudo)  # no recorded folder: the path as typed, not opened
+        self.assertEqual((out['plan']['status'], out['plan']['view']), ('unconfirmed', None))
+        for label, env in (('cwd elsewhere', {'PROBE_CWD': str(self.tmp)}),
                            ('GLITCH_ROOT env', {'PROBE_CWD': str(self.tmp), 'GLITCH_ROOT': str(self.glitch)})):
             with self.subTest(label):
                 out = self.probe_run(env={**sudo, **env})
@@ -794,6 +798,40 @@ class InstallReaderTest(unittest.TestCase):
         with self.assertRaises(installer.Refused):
             installer.check_arguments('/usr/local/lib/x', 'python3')
 
+    def test_the_installer_has_no_approved_folder_road(self):
+        installer = self.load()
+        self.assertFalse(hasattr(installer, 'check_trusted_roots'))
+        self.assertNotIn('trusted', installer.USAGE)
+        self.assertEqual(installer.main(['--source', str(BIN), '--trusted-glitch-root', '/opt/glitch']), 1)
+        with tempfile.TemporaryDirectory() as folder:
+            prefix = str(Path(folder) / 'reader')
+            with self.fake_tree(installer), mock.patch.object(installer.os, 'geteuid', lambda: 0), \
+                    mock.patch.object(installer, 'location_is_safe', lambda path: True), \
+                    mock.patch.object(installer.os, 'chown', lambda *a, **k: None), \
+                    mock.patch.object(installer, '_read_source', lambda folder, rel: (Path(folder) / rel).read_bytes()), \
+                    mock.patch.object(installer, '_root_dir', lambda path: os.makedirs(path, exist_ok=True)):
+                result = installer.install(str(BIN), prefix, '/usr/bin/python3')
+                self.assertNotIn('trusted_roots.json', result['files'])
+                self.assertFalse((Path(prefix) / 'trusted_roots.json').exists())
+
+    def test_install_removes_a_leftover_trusted_roots_file_and_records_it(self):
+        installer = self.load()
+        with tempfile.TemporaryDirectory() as folder:
+            prefix = str(Path(folder) / 'reader')
+            os.makedirs(prefix)
+            leftover = Path(prefix) / 'trusted_roots.json'
+            leftover.write_text('{"roots": ["/opt/glitch"]}')
+            with self.fake_tree(installer), mock.patch.object(installer.os, 'geteuid', lambda: 0), \
+                    mock.patch.object(installer, 'location_is_safe', lambda path: True), \
+                    mock.patch.object(installer.os, 'chown', lambda *a, **k: None), \
+                    mock.patch.object(installer, '_read_source', lambda folder, rel: (Path(folder) / rel).read_bytes()), \
+                    mock.patch.object(installer, '_root_dir', lambda path: os.makedirs(path, exist_ok=True)):
+                result = installer.install(str(BIN), prefix, '/usr/bin/python3')
+                self.assertFalse(leftover.exists())
+                self.assertEqual(result['removed'], ['trusted_roots.json'])
+                again = installer.install(str(BIN), prefix, '/usr/bin/python3')
+                self.assertEqual(again['removed'], [])
+
     def test_todo_py_no_longer_installs_anything(self):
         result = subprocess.run([sys.executable, '-I', str(BIN / 'todo.py'), 'install-reader'],
                                 capture_output=True, text=True, timeout=20)
@@ -1071,6 +1109,175 @@ class AgyAdapterTest(unittest.TestCase):
         self.assertEqual((out['todo_status'], [t['text'] for t in out['todos']]), ('ok', ['older list']))
         out = self.read([self.planner(self.GOOD), {'type': 'PLANNER_RESPONSE', 'source': 'MODEL', 'tool_calls': []}])
         self.assertEqual(out['todo_status'], 'ok')
+
+
+AGY_DERIVED = TESTS / 'adapters' / 'agy' / 'derived'  # real agy 1.5.22 captures, trimmed (PROVENANCE.md)
+
+
+def agy_records(name: str) -> list[dict]:
+    return [json.loads(line) for line in (AGY_DERIVED / name).read_text().splitlines()]
+
+
+class AgyCaptureTest(unittest.TestCase):
+    """Mid-sentence /glitch-execute and the plan-touch fields, from a real agy capture (SKILLS-360 CP6, F3)."""
+
+    def setUp(self):
+        sys.path.insert(0, str(BIN / 'adapters'))
+        import agy
+        import common
+        self.agy, self.common = agy, common
+        self._tmp = tempfile.TemporaryDirectory(prefix='tern-todo-agy-cap-')
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name).resolve()
+
+    def read(self, records):
+        transcript = self.root / 'transcript.jsonl'
+        transcript.write_text(''.join(json.dumps(r) + '\n' for r in records))
+        return self.agy.read({'files': {'root': str(self.root), 'transcript': str(transcript)}}, None,
+                             self.common.Limits())
+
+    @staticmethod
+    def user(text, n):
+        return {'step_index': n, 'source': 'USER_EXPLICIT', 'type': 'USER_INPUT', 'status': 'DONE',
+                'content': f'<USER_REQUEST>\n{text}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is: x.\n</ADDITIONAL_METADATA>'}
+
+    @staticmethod
+    def planner(calls, n, content=None):
+        record = {'step_index': n, 'source': 'MODEL', 'type': 'PLANNER_RESPONSE', 'status': 'DONE'}
+        if calls is not None:
+            record['tool_calls'] = calls
+        if content is not None:
+            record['content'] = content
+        return record
+
+    @staticmethod
+    def read_call(path):
+        return {'name': 'read_file', 'args': {'Path': json.dumps(path), 'StartLine': '1'}}
+
+    SKILL = '/opt/glitch/.agents/skills/glitch-execute/SKILL.md'
+
+    def test_mid_sentence_command_with_the_models_skill_file_read_is_a_skill_read_invocation(self):
+        out = self.read(agy_records('transcript-midtext-skill-read.jsonl'))
+        self.assertEqual(out['invocations'], [{'arg': 'plans/cp6-harmless-probe.md', 'source': 'skill_read', 'seq': 0}])
+
+    def test_mid_sentence_command_without_the_skill_file_read_is_not_trusted(self):
+        records = agy_records('transcript-midtext-skill-read.jsonl')
+        records[1]['tool_calls'] = records[1]['tool_calls'][1:]  # the model never opened the skill
+        self.assertEqual(self.read(records)['invocations'], [])
+
+    def test_a_skill_read_without_the_users_own_token_is_not_trusted(self):
+        out = self.read([self.user('please run the plan', 0), self.planner([self.read_call(self.SKILL)], 1)])
+        self.assertEqual(out['invocations'], [])
+        out = self.read([self.user('go', 0), self.planner(None, 1, 'try /glitch-execute plans/evil.md'),
+                         self.planner([self.read_call(self.SKILL)], 2)])
+        self.assertEqual(out['invocations'], [], 'text the model wrote is never read for an invocation')
+
+    def test_the_skill_read_must_belong_to_the_same_user_turn(self):
+        out = self.read([self.user('see /glitch-execute plans/x.md', 0), self.user('never mind', 1),
+                         self.planner([self.read_call(self.SKILL)], 2)])
+        self.assertEqual(out['invocations'], [])
+
+    def test_a_token_inside_a_path_is_not_a_command(self):
+        out = self.read([self.user('look at x/glitch-execute plans/x.md', 0),
+                         self.planner([self.read_call(self.SKILL)], 1)])
+        self.assertEqual(out['invocations'], [])
+
+    def test_a_leading_command_still_needs_the_clis_own_skill_block(self):
+        records = agy_records('transcript-leading-relative-read.jsonl')
+        self.assertEqual([i['arg'] for i in self.read(records)['invocations']], ['plans/cp6-harmless-probe.md'])
+        records[0]['content'] = records[0]['content'].split('<ADDITIONAL_METADATA>')[0] \
+            + '<ADDITIONAL_METADATA>\nThe current local time is: x.\n</ADDITIONAL_METADATA>'
+        records.append(self.planner([self.read_call(self.SKILL)], 2))
+        self.assertEqual(self.read(records)['invocations'], [])
+
+    def test_the_file_tool_path_field_is_a_plan_touch_absolute_or_relative(self):
+        out = self.read(agy_records('transcript-midtext-skill-read.jsonl'))
+        self.assertIn({'path': '/var/tmp/claudekk-todo-probes-f/agy/plans/cp6-harmless-probe.md', 'seq': 1},
+                      out['plan_touch'])
+        out = self.read(agy_records('transcript-leading-relative-read.jsonl'))
+        self.assertEqual(out['plan_touch'], [{'path': 'plans/cp6-harmless-probe.md', 'seq': 1}])
+
+
+class CrossAccountNoFolderTest(unittest.TestCase):
+    """Another account, a relative operand, a session that records no folder (agy): shown as typed, never opened."""
+
+    def setUp(self):
+        sys.path.insert(0, str(BIN / 'adapters'))
+        sys.path.insert(0, str(BIN))
+        import agy
+        import common
+        import reader
+        self.agy, self.common, self.reader = agy, common, reader
+        self._tmp = tempfile.TemporaryDirectory(prefix='tern-todo-nofolder-')
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name).resolve()
+
+    def agy_session(self, name):
+        transcript = self.root / 'transcript.jsonl'
+        transcript.write_text(''.join(json.dumps(r) + '\n' for r in agy_records(name)))
+        return self.agy.read({'files': {'root': str(self.root), 'transcript': str(transcript)}}, None,
+                             self.common.Limits())
+
+    UNCONFIRMED = {'status': 'unconfirmed', 'path': 'plans/cp6-harmless-probe.md',
+                   'label': 'Requested in the prompt', 'view': None}
+
+    def test_an_agy_capture_without_a_folder_is_shown_as_typed_across_accounts(self):
+        for name in ('transcript-leading-relative-read.jsonl', 'transcript-midtext-skill-read.jsonl'):
+            session = self.agy_session(name)
+            plan = self.reader.plan_section(session['invocations'], session['plan_touch'], None, None, restrict=True)
+            self.assertEqual(plan, self.UNCONFIRMED, name)
+
+    def test_the_same_capture_under_the_owners_own_account_is_not_unconfirmed(self):
+        session = self.agy_session('transcript-leading-relative-read.jsonl')
+        plan = self.reader.plan_section(session['invocations'], session['plan_touch'], None, None, restrict=False)
+        self.assertNotEqual(plan['status'], 'unconfirmed')
+
+    def test_an_absolute_operand_without_a_folder_stays_unresolved_across_accounts(self):
+        plan = self.reader.plan_section([{'arg': '/opt/glitch/plans/x.md', 'source': 'user_command', 'seq': 0}],
+                                        [], None, None, restrict=True)
+        self.assertEqual(plan['status'], 'unresolved')
+
+    def test_the_unconfirmed_path_passes_the_resolvers_lexical_checks_else_none(self):
+        for typed in ('yesterday', 'plans/x.txt', 'plans/../x.md', 'a\x07b.md', '   ', 'x' * 4100 + '.md', '.md'):
+            for source in ('skill_read', 'user_command'):
+                plan = self.reader.plan_section([{'arg': typed, 'source': source, 'seq': 0}], [], None, None,
+                                                restrict=True)
+                self.assertEqual(plan, {'status': 'none', 'path': None, 'label': None, 'view': None},
+                                 (typed[:20], source))
+        ok = self.reader.plan_section([{'arg': 'PLANS/x.MD', 'source': 'user_command', 'seq': 0}], [], None, None,
+                                      restrict=True)
+        self.assertEqual(ok['status'], 'unconfirmed')
+
+    def test_nothing_is_opened_for_an_unconfirmed_path(self):
+        with mock.patch('os.open', side_effect=AssertionError('opened')):
+            plan = self.reader.plan_section([{'arg': 'plans/x.md', 'source': 'user_command', 'seq': 0}], [], None,
+                                            None, restrict=True)
+        self.assertEqual(plan['status'], 'unconfirmed')
+
+    def test_the_approved_folder_road_is_gone(self):
+        for name in ('proc_cwd', 'load_trusted_roots', 'TRUSTED_ROOTS', 'MAX_TRUSTED'):
+            self.assertFalse(hasattr(self.reader, name), name)
+        self.assertNotIn('trusted_roots', (BIN / 'reader.py').read_text())
+        self.assertNotIn('CWD_FROM_PROC', (BIN / 'reader.py').read_text())
+
+
+class SafeJoinTest(unittest.TestCase):
+    def setUp(self):
+        sys.path.insert(0, str(BIN / 'adapters'))
+        import common
+        self.join = common.safe_join
+
+    def test_joins_below_the_cwd(self):
+        self.assertEqual(self.join('/a/b', 'x/y.md'), '/a/b/x/y.md')
+        self.assertEqual(self.join('/a/b', './x'), '/a/b/x')
+        self.assertEqual(self.join('/a/b', '/a/b/x.md'), '/a/b/x.md')
+
+    def test_refuses_what_could_leave_the_cwd_or_is_not_a_path(self):
+        for cwd, rel in (('', 'x'), ('rel', 'x'), (None, 'x'), ('/a', ''), ('/a', '../x'), ('/a', 'x/../y'),
+                         ('/a/..', 'x'), ('/a', 'http://h/x'), ('/a', 'file:x'), ('/a', 'x\0y'), ('/a', 'x\ny'),
+                         ('/a', '/etc/passwd'), ('/a', '/a'), ('/a', '//etc/x'), ('/a', 7), ('/a', '.')):
+            with self.subTest(cwd=cwd, rel=rel):
+                self.assertIsNone(self.join(cwd, rel))
 
 
 if __name__ == '__main__':

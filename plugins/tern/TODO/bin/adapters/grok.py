@@ -20,6 +20,17 @@ Binding contract: bin/adapters/CONTRACT.md. Evidence (CP1, Grok 1.0.97 TUI and
   `_meta.displayAsSkill: true` (the TUI's own record of a typed skill command) and whose
   text starts with /glitch-execute. Plain typed text and ACP host turns
   (`_meta.hostTurn`, where grok answers "Unknown command") are not invocations.
+- `skill_read` (CP6 F1, r8): a mid-sentence `/glitch-execute <arg>` typed in a plain user_message_chunk
+  (no displayAsSkill, no hostTurn). Grok 1.0.100 writes NO skill-load record for it; only the model's
+  own read_file of .../glitch-execute/SKILL.md can confirm it, so the source is the weak `skill_read`
+  (the reader never opens such a plan across accounts). Rules: the prompt holds exactly ONE command
+  token, none negated in its sentence; the confirming `tool_call` (read_file of the skill) and its
+  `tool_call_update` (kind=read, same toolCallId) both come in the same turn; `turn_completed` ends
+  the turn and clears the pending request; one read confirms once. The argument is the user's text.
+  The captured read update carries `locations` and NO result status, so this is ATTEMPT evidence, not proof
+  the file was read: a LATER update for the confirming toolCallId that reports a status other than
+  `completed`, before `turn_completed` or the next prompt, takes the request back. No failure capture exists
+  yet; until one does, the failure shape (a `status` word on a tool_call_update) is assumed, not observed.
 - Session boundary: /clear starts a new session folder, so a file never holds one.
 - plan_touch: ACP tool_call records of kind read/edit with locations[].path (ACP shape;
   no such record in the CP1 capture, so unproven on a real read/edit).
@@ -224,9 +235,110 @@ def _invocation_arg(update: dict) -> str | None:
     return common.extract_plan_arg(text)
 
 
-def _is_invocation(record: dict) -> bool:
-    update = _update(record)
-    return update is not None and _invocation_arg(update) is not None
+def _typed_arg(update: dict) -> tuple[bool, str | None]:
+    """(is a user prompt, its mid-sentence /glitch-execute argument or None); host turns are no prompt."""
+    if update.get('sessionUpdate') != 'user_message_chunk':
+        return False, None
+    content = update.get('content')
+    if not isinstance(content, dict):
+        return True, None
+    meta = content.get('_meta')
+    if isinstance(meta, dict) and (meta.get('hostTurn') or meta.get('displayAsSkill') is True):
+        return True, None
+    if content.get('type') != 'text':
+        return True, None
+    return True, common.weak_plan_arg(content.get('text'))
+
+
+def _is_skill_path(path: object) -> bool:
+    return isinstance(path, str) and path.endswith('/glitch-execute/SKILL.md')
+
+
+def _tool_name(update: dict) -> str | None:
+    meta = update.get('_meta')
+    tool = meta.get('x.ai/tool') if isinstance(meta, dict) else None
+    return tool.get('name') if isinstance(tool, dict) else None
+
+
+def _call_id(update: dict) -> str | None:
+    value = update.get('toolCallId')
+    return value if isinstance(value, str) and value else None
+
+
+def _is_skill_call(update: dict) -> bool:
+    """The start of a read_file of the skill file (tool_call; its path is rawInput.target_file)."""
+    raw = update.get('rawInput')
+    return update.get('sessionUpdate') == 'tool_call' and _tool_name(update) == 'read_file' \
+        and isinstance(raw, dict) and _is_skill_path(raw.get('target_file')) and _call_id(update) is not None
+
+
+def _is_skill_result(update: dict) -> bool:
+    """The update of a read of the skill file; a status other than completed is no read."""
+    if update.get('sessionUpdate') != 'tool_call_update' or update.get('kind') != 'read':
+        return False
+    if 'status' in update and update['status'] != 'completed':
+        return False
+    locations = update.get('locations')
+    return any(isinstance(loc, dict) and _is_skill_path(loc.get('path'))
+               for loc in (locations if isinstance(locations, list) else []))
+
+
+def _typed_arg_prompt(update: dict) -> tuple[bool, str | None]:
+    """(a real user prompt, its weak argument); a host turn is no prompt and never touches a turn."""
+    if update.get('sessionUpdate') != 'user_message_chunk':
+        return False, None
+    content = update.get('content')
+    meta = content.get('_meta') if isinstance(content, dict) else None
+    if isinstance(meta, dict) and meta.get('hostTurn'):
+        return False, None
+    return _typed_arg(update)
+
+
+def _flush(turn: dict | None, out: list[dict]) -> None:
+    """Emit the turn's weak argument once when a skill call counts.
+
+    A call counts when it has a correlated completed read update and no non-completed status for its id
+    anywhere in the turn (a failure before or after the read update both void that call alone)."""
+    if turn is None or turn['arg'] is None:
+        return
+    seqs = [seq for call, seq in turn['reads'].items() if call in turn['calls'] and call not in turn['failed']]
+    if seqs:
+        out.append({'arg': turn['arg'], 'source': 'skill_read', 'seq': min(seqs)})
+
+
+def _invocations(records: list[dict]) -> list[dict]:
+    """Confirmed invocations only: typed skill commands, and mid-sentence ones a same-turn read confirms.
+
+    One reduce per turn. A turn runs from a real user prompt (a host turn is none) to the next real prompt or
+    turn_completed. Every skill-file read call of the turn is tracked by toolCallId, so one failed call
+    cannot hide another that completed, whatever their order."""
+    out = []
+    turn = None  # {'arg', 'calls', 'reads': id -> seq of its completed read update, 'failed'}
+    for seq, record in enumerate(records):
+        update = _update(record)
+        if update is None:
+            continue
+        if update['sessionUpdate'] == 'turn_completed':
+            _flush(turn, out)
+            turn = None
+            continue
+        is_prompt, typed = _typed_arg_prompt(update)
+        if is_prompt:
+            _flush(turn, out)
+            turn = {'arg': typed, 'calls': set(), 'reads': {}, 'failed': set()} if typed is not None else None
+        elif turn is not None:
+            call = _call_id(update)
+            if call is not None and 'status' in update and update['status'] != 'completed':
+                turn['failed'].add(call)
+            if _is_skill_call(update):
+                turn['calls'].add(call)
+            elif _is_skill_result(update) and call is not None:
+                turn['reads'].setdefault(call, seq)
+        arg = _invocation_arg(update)
+        if arg is not None:
+            out.append({'arg': arg, 'source': 'user_command', 'seq': seq})
+    _flush(turn, out)
+    return sorted(out, key=lambda item: item['seq'])
 
 
 def _plan_items(update: dict, limits: common.Limits) -> list[dict]:
@@ -264,19 +376,17 @@ def read(session: dict, view, limits: common.Limits) -> dict:
         return out
     try:
         records = common.tail_jsonl(updates, [files['root']], limits,
-                                    lambda recs: any(map(_is_plan, recs)) and any(map(_is_invocation, recs)))
+                                    lambda recs: any(map(_is_plan, recs)) and bool(_invocations(recs)))
     except FileNotFoundError:
         return out  # the session has written nothing yet
     latest_plan = None
+    out['invocations'] = _invocations(records)
     for seq, record in enumerate(records):
         update = _update(record)
         if update is None:
             continue
         if update['sessionUpdate'] == 'plan':
             latest_plan = update
-        arg = _invocation_arg(update)
-        if arg is not None:
-            out['invocations'].append({'arg': arg, 'source': 'user_command', 'seq': seq})
         out['plan_touch'] += _touches(update, seq)
     if latest_plan is not None:
         try:
