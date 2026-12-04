@@ -1,4 +1,7 @@
 -- English-first native connection detection, status entry, settings pane and optional board sync.
+-- TODO 0.11.0: the window tells each visible TODO view, by event, that it is shown (a lease that keeps the host's
+-- poll running), with this window's settings and the pane's TODO.md summary; and acts on the view's clicks: Open board,
+-- Settings (opens TODO Settings) and Turn on (switches cross-account reading on).
 -- Blastworks.ai; MIT.
 local status_prompt = require("./status/status_prompt")
 local settings = require("./lib/settings")
@@ -8,22 +11,26 @@ local board_claim = require("./lib/board_claim")
 local sync_gate = require("./lib/sync_gate")
 local sync_status = require("./lib/sync_status")
 local sync_pane = require("./lib/sync_pane")
-local wait_requests = require("./lib/wait_requests")
 local plan_read = require("./lib/plan_read")
+local sections = require("./lib/sections")
 local attach = require("./lib/attach")
 local KIND = tern.plugin.id .. ".list"
 local TITLE = "TODO Settings"
 local SYNC_MS, RETRY_MS = 2000, 10000
 
--- Every view this window asked to wait is tracked, so a move of the attachment, sync Off or a closed session revokes it.
--- This window's own requester id (random, once per load): a host keeps one lease per requester, so this window's revoke
--- never cancels another window's renewal. Tern gives an event no sender identity to use instead.
+-- This window's own requester id (random, once per load): a host keeps one visibility lease per requester, so two
+-- windows showing one view keep ONE poller alive between them. Tern gives an event no sender identity to use instead.
 local requester = string.format("%x-%x", math.floor(tern.now()) % 0x7fffffff, math.random(1, 0x7fffffff))
-local function sendWait(cx: any, panel: number, on: boolean)
-    pcall(function() cx.session:event(panel, { ev = "action", id = "main", act = "sync-wait", value = (if on then "on:" else "off:") .. requester }) end)
+-- The TODO.md summary this window last read for each view panel (lib/sections boardFromSnapshot), sent with the lease.
+local boardSummaries: { [number]: any } = {}
+-- The Open board, Settings and Turn on click counts each view panel showed when this window last looked (lib/plan_publish).
+local clicksSeen: { [number]: { open: number, set: number, on: number } } = {}
+-- One lease: "this window shows the view", plus the settings the host must follow (its own plugin store may be on
+-- another machine) and the board summary. The host polls while any window's lease is fresh (lib/host_selection).
+local function sendLease(cx: any, panel: number, s: any)
+    local value = tern.json.encode({ r = requester, g = s.glitch == true, b = s.board == true, x = s.crossAccount == true, bd = boardSummaries[panel] })
+    pcall(function() cx.session:event(panel, { ev = "action", id = "main", act = "todo-lease", value = value }) end)
 end
-local waitCx: any = nil
-local waits = wait_requests.new(function(panel: number, on: boolean) if waitCx then sendWait(waitCx, panel, on) end end)
 
 local controller = attach.new({
     plugin = { id = tern.plugin.id },
@@ -35,22 +42,20 @@ local controller = attach.new({
     configure = function(cx: WindowCx, panel: number, target: number, direct: boolean?)
         local current = settings.load(tern.kv)
         -- A confirmed split can initialize an enabled sync. An existing choice still owns sync.
-        if direct and settings.mode(current) == "glitch-sync" and current.attach == nil then
+        if direct and settings.sources(current).sync and current.attach == nil then
             local initial = table.clone(current)
             initial.attach = target
             settings.save(tern.kv, initial, current)
             current = settings.load(tern.kv)
         end
-        if settings.waitsForPublication(current, target) then
-            waitCx = cx; waits.sync(panel)
-        end
+        -- The view learns this window's settings and that it is shown before it resolves the pane.
+        sendLease(cx, panel, current)
     end,
-    -- Selecting the session a view already serves wakes it (renews the wait when sync asks for one, then asks for an
-    -- immediate look), so a plan published while it was dormant shows without closing the view.
+    -- Selecting the session a view already serves wakes it: the host clears the view and looks again at once.
     wake = function(cx: WindowCx, panel: number, target: number)
         local ok, bound = pcall(tern.kv.get, "target/" .. string.format("%.0f", panel))
         if not ok or bound ~= target then return end
-        if settings.waitsForPublication(settings.load(tern.kv), target) then waitCx = cx; waits.sync(panel) end
+        sendLease(cx, panel, settings.load(tern.kv))
         pcall(function() cx.session:event(panel, { ev = "action", id = "main", act = "sync-wake", value = "" }) end)
     end,
     json = { encode = function(value: any): string return tern.json.encode(value) end },
@@ -68,6 +73,7 @@ local function candidates(cx: any): { any }
             table.insert(out, {
                 pane = pane.pane, tab = pane.tab, host = host.id, cwd = pane.cwd, live = true, remote = host.kind == "remote",
                 title = pane.title,
+                agent = pane.kind == "agent",
                 label = (if pane.title ~= "" and pane.title ~= nil then pane.title else pane.program or "Terminal") .. " · " .. string.format("%.0f", pane.pane),
                 detail = (host.address or host.name) .. " · " .. (pane.program or "Terminal"),
             })
@@ -99,7 +105,11 @@ local failedAt = -RETRY_MS
 local busy = false
 
 local boardMemo: any -- assigned below, once syncStatus exists
-local function drawExtra(s: any, cands: { any }): any return boardMemo.extra(s, cands) end
+local function drawExtra(s: any, cands: { any }): any
+    local extra = boardMemo.extra(s, cands)
+    extra.pluginDir = tern.plugin.dir
+    return extra
+end
 local function paint(cx: any, pane: number)
     local s = settings.load(tern.kv)
     local before = settings.load(tern.kv)
@@ -148,7 +158,7 @@ local function openBoard(cx: any, pane: any, direct: attach.Origin?)
         if direct then
             if not fresh then return end
             local current = settings.load(tern.kv)
-            local target = if settings.mode(current) == "native-board" then directTarget(fresh, current, direct) else nil
+            local target = if settings.sources(current).board then directTarget(fresh, current, direct) else nil
             if not target or target.cwd ~= pane.cwd or not controller.sameSingle(fresh, direct) then
                 fresh:toast("error", attach.CHANGED)
                 return
@@ -168,12 +178,8 @@ local function openTodo(cx: WindowCx)
     local s = settings.load(tern.kv)
     local target = directTarget(cx, s, origin)
     if not target then openSettings(cx); return end
-    if settings.mode(s) == "native-board" then
-        if not target.cwd or target.cwd == "" then openSettings(cx); return end
-        openBoard(cx, target, origin)
-    else
-        controller.start(cx, false, target.pane, origin)
-    end
+    -- One stacked view for every source (plan, agent todos, TODO.md board): the board is a section, not a mode.
+    controller.start(cx, false, target.pane, origin)
 end
 
 local function attached(cx: any, s: any): any
@@ -195,24 +201,94 @@ local function changed(cx: any, before: any, after: any, act: string)
         return
     end
     if not target then return end
-    local mode = settings.mode(after)
+    -- Only choosing a session opens or replaces a view; a toggle reaches open views with the next lease.
+    if act ~= "attach" then return end
     local view, panel = viewPanel(cx, target.pane)
-    if (mode == "glitch" or mode == "glitch-sync") and view == "other" and panel then
-        -- The tab's plan view belongs to another session. Replace it, never keep showing it.
+    if view == "other" and panel then
+        -- The tab's view belongs to another session. Replace it, never keep showing it.
         cx.layout:close(panel)
         tern.timer(300, function(fresh: WindowCx?)
             if not fresh or gen ~= changeGen then return end
-            local now = settings.load(tern.kv)
-            local m = settings.mode(now)
-            if (m == "glitch" or m == "glitch-sync") and now.attach == target.pane then controller.start(fresh, false, target.pane) end
+            if settings.load(tern.kv).attach == target.pane then controller.start(fresh, false, target.pane) end
         end)
-    elseif (mode == "glitch" or mode == "glitch-sync") and view == "match" and panel and act == "attach" then
-        controller.start(cx, false, target.pane) -- the same session again: wakes its view
-    elseif (mode == "glitch" or mode == "glitch-sync") and view == "none" then
-        controller.start(cx, false, target.pane)
-    elseif mode == "native-board" and (act == "attach" or act == "board" or act == "glitch") then
-        openBoard(cx, target)
+    else
+        controller.start(cx, false, target.pane) -- "match" wakes the existing view; "none" opens one
     end
+end
+
+local function boundTarget(panel: number): number?
+    local ok, value = pcall(tern.kv.get, "target/" .. string.format("%.0f", panel))
+    return if ok and type(value) == "number" then value else nil
+end
+
+-- The pane's TODO.md lane counts for the view's board section. Only a local pane: cx.board reads this machine's
+-- files. Bounded before it is sent, so the lease event stays small.
+local function refreshBoard(cx: any, panel: number, s: any, target: any)
+    if not s.board or not target or target.remote or type(target.cwd) ~= "string" or target.cwd == "" then
+        boardSummaries[panel] = nil; return
+    end
+    local path = target.cwd .. "/TODO.md"
+    local ok, exists = pcall(tern.fs.exists, path)
+    if not ok or not exists then boardSummaries[panel] = nil; return end
+    pcall(function()
+        cx.board:read(path, { rows = 100 }):next(function(snapshot: any, err: any)
+            local summary = if err == nil then sections.boardFromSnapshot(snapshot, false) else nil
+            if summary then
+                local lanes = {}
+                for index, lane in summary.lanes do
+                    if index > 50 then summary.partial = true; break end
+                    local title = if type(lane.title) == "string" then lane.title:sub(1, 120) else nil
+                    table.insert(lanes, { title = title, count = lane.count })
+                end
+                summary.lanes = lanes
+                summary.path = if type(summary.path) == "string" then summary.path:sub(1, 400) else path:sub(1, 400)
+            end
+            boardSummaries[panel] = summary
+        end)
+    end)
+end
+
+-- The view's Turn on: cross-account reading On, exactly as the settings pane's own control does.
+local function turnOnCrossAccount(cx: any)
+    local before = settings.load(tern.kv)
+    local after = settings.apply(before, "crossAccount", "on", candidates(cx))
+    settings.save(tern.kv, after, before)
+    local pane = settingsPane(cx)
+    if pane then paint(cx, pane) end
+end
+
+-- Every tick: lease each visible TODO view (lib/attach visibleViews), send it this window's settings and its
+-- board summary, and act on the clicks its counts show since the last look: Open board, Settings, Turn on.
+local function leaseTick(cx: any)
+    local s = settings.load(tern.kv)
+    local cands = candidates(cx)
+    local focused = cx.session:focused()
+    local shown = if focused then cx.session:pane(focused) else nil
+    local layout = if shown and shown.tab then cx.session:layout(shown.tab) else nil
+    local keep: { [number]: boolean } = {}
+    for _, panel in attach.visibleViews(cx.session:panes(), focused, layout, KIND) do
+        keep[panel] = true
+        local targetId = boundTarget(panel)
+        local target = nil
+        for _, c in cands do if c.pane == targetId then target = c end end
+        local read = plan_read.plan(cx, panel, KIND, function(text: string): any return tern.json.decode(text) end)
+        local counts = plan_read.counts(read)
+        if counts then
+            local rose = plan_read.rises(clicksSeen[panel], read)
+            clicksSeen[panel] = counts
+            -- Open board is local-only: a remote pane's view never offers it.
+            if rose.open and target and not target.remote then openBoard(cx, target) end
+            if rose.set then openSettings(cx) end
+            if rose.on then
+                turnOnCrossAccount(cx)
+                s = settings.load(tern.kv)
+            end
+        end
+        refreshBoard(cx, panel, s, target)
+        sendLease(cx, panel, s)
+    end
+    for panel in boardSummaries do if not keep[panel] then boardSummaries[panel] = nil end end
+    for panel in clicksSeen do if not keep[panel] then clicksSeen[panel] = nil end end
 end
 
 tern.on("canvas_action", function(ev: any, cx: any): boolean?
@@ -229,6 +305,7 @@ tern.on("canvas_action", function(ev: any, cx: any): boolean?
     if settings.mode(after) ~= "glitch-sync" or before.attach ~= after.attach then syncStatus.set(nil); boardMemo.forget() end
     paint(cx, ev.pane)
     changed(cx, before, after, ev.act)
+    leaseTick(cx) -- open views follow the new settings now, not at the next tick
     return true
 end)
 
@@ -243,14 +320,9 @@ local function syncTick(cx: any)
     local view, panel = "none", nil
     if target then view, panel = viewPanel(cx, target.pane) end
     local read: any = nil
-    local want: number? = nil
     if panel and view ~= "none" then
         read = plan_read.plan(cx, panel, KIND, function(text: string): any return tern.json.decode(text) end)
-        -- The view's host may be on another machine: it keeps waiting for a plan only while this window says so, every
-        -- tick (a lease). Any view asked earlier that is not this one is revoked below.
-        if on and view == "match" then want = panel end
     end
-    waitCx = cx; waits.sync(want)
     if not on or busy then return end
     local entry: any = if read and read.kind == "entry" then read.entry else nil
     -- Never silent: say what is missing instead of leaving the pane as it was.
@@ -302,7 +374,7 @@ end
 local function schedule()
     tern.timer(SYNC_MS, function(cx: WindowCx?)
         schedule()
-        if cx then pcall(syncTick, cx) end
+        if cx then pcall(leaseTick, cx); pcall(syncTick, cx) end
     end)
 end
 

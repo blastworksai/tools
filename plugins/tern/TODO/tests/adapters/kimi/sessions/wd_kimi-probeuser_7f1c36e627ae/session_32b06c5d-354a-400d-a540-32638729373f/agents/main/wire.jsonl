@@ -1,0 +1,3 @@
+{"type":"metadata","protocol_version":"1.5","created_at":1796343061669,"min_protocol_version":"1.5"}
+{"type":"environment.set_binding","environmentId":"local","agentId":"main","time":1796343061685}
+{"type":"permission.set_mode","agentId":"main","mode":"yolo","time":1796343061689}

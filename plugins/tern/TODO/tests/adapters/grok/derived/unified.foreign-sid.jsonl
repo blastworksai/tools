@@ -1,0 +1,2 @@
+{"ts":"2026-12-04T00:11:58.801Z","src":"grok-pager","pid":1677128,"ver":"1.0.97","lvl":"info","sid":"01a23e50-0000-7000-8000-000000000001","msg":"session.create.done","ctx":{"elapsed_ms":89,"mcp_server_count":0}}
+{"ts":"2026-12-04T00:14:10.000Z","src":"grok-pager","pid":1699999,"ver":"1.0.97","lvl":"info","sid":"01a23e64-bb70-7491-950c-8728a0bee831","msg":"turn.complete","ctx":{"elapsed_ms":1771,"ok":true,"was_cancelling":false,"send_now_cancel":false,"removed_from_queue":false}}

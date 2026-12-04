@@ -1,0 +1,717 @@
+[
+  {
+    "name": "tui-flock-on-presence",
+    "kind": "positive",
+    "note": "the pid's FLOCK WRITE inode is the presence file of the conversation among 242 released lock files; another agy's flock on another presence file does not matter; POSIX locks on dbs are ignored",
+    "files": [
+      {
+        "src": "derived/presence",
+        "dst": ".gemini/antigravity-cli/presence"
+      },
+      {
+        "src": "derived/presence-other-pane/a1b2c3d4-0000-4000-8000-00000000a9e1.lock",
+        "dst": ".gemini/antigravity-cli/presence/a1b2c3d4-0000-4000-8000-00000000a9e1.lock"
+      },
+      {
+        "src": "brain/eff32d8e-6a10-49ae-b777-37237f6876b3/.system_generated/logs/transcript.jsonl",
+        "dst": ".gemini/antigravity-cli/brain/eff32d8e-6a10-49ae-b777-37237f6876b3/.system_generated/logs/transcript.jsonl"
+      }
+    ],
+    "locks": [
+      {
+        "pid": 1739811,
+        "kind": "POSIX",
+        "mode": "READ",
+        "dev": "fc:00",
+        "inode": 793708
+      },
+      {
+        "pid": 1739811,
+        "kind": "FLOCK",
+        "mode": "WRITE",
+        "path": ".gemini/antigravity-cli/presence/eff32d8e-6a10-49ae-b777-37237f6876b3.lock"
+      },
+      {
+        "pid": 1745555,
+        "kind": "FLOCK",
+        "mode": "WRITE",
+        "path": ".gemini/antigravity-cli/presence/a1b2c3d4-0000-4000-8000-00000000a9e1.lock"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1739800,
+        "comm": "sudo",
+        "argv": [
+          "sudo",
+          "-iu",
+          "agykk",
+          "agy",
+          "--model",
+          "gemini-4-hydrogen-low"
+        ],
+        "start_ticks": 4429990
+      },
+      {
+        "pid": 1739811,
+        "comm": "agy",
+        "argv": [
+          "agy",
+          "--model",
+          "gemini-4-hydrogen-low"
+        ],
+        "start_ticks": 4430000,
+        "ppid": 1739800
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1739811,
+        "expect": {
+          "identify": true,
+          "locate": {
+            "status": "ok",
+            "proof": "exact",
+            "ref": "eff32d8e-6a10-49ae-b777-37237f6876b3",
+            "cwd": null
+          },
+          "read": {
+            "todo_status": "ok",
+            "todos": [
+              {
+                "text": "probe alpha",
+                "state": "done"
+              },
+              {
+                "text": "probe beta",
+                "state": "active"
+              },
+              {
+                "text": "probe gamma",
+                "state": "pending"
+              }
+            ],
+            "invocations": [
+              "/var/tmp/claudekk-todo-probes/agy-agykk/plan-probe.md"
+            ],
+            "boundary_seen": false
+          }
+        }
+      },
+      {
+        "pid": 1739800,
+        "expect": {
+          "identify": false,
+          "locate": {
+            "status": "session_unknown"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "step-title-renamed",
+    "kind": "drift",
+    "note": "update_steps steps carry name instead of title",
+    "files": [
+      {
+        "src": "derived/presence",
+        "dst": ".gemini/antigravity-cli/presence"
+      },
+      {
+        "src": "derived/transcript-drift-step-renamed.jsonl",
+        "dst": ".gemini/antigravity-cli/brain/eff32d8e-6a10-49ae-b777-37237f6876b3/.system_generated/logs/transcript.jsonl"
+      }
+    ],
+    "locks": [
+      {
+        "pid": 1739811,
+        "kind": "FLOCK",
+        "mode": "WRITE",
+        "path": ".gemini/antigravity-cli/presence/eff32d8e-6a10-49ae-b777-37237f6876b3.lock"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1739811,
+        "comm": "agy",
+        "argv": [
+          "agy",
+          "--model",
+          "gemini-4-hydrogen-low"
+        ],
+        "start_ticks": 4430000,
+        "ppid": 1739800
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1739811,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "ref": "eff32d8e-6a10-49ae-b777-37237f6876b3"
+          },
+          "read": {
+            "todo_status": "format_changed",
+            "todos": [],
+            "invocations": [
+              "/var/tmp/claudekk-todo-probes/agy-agykk/plan-probe.md"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "steps-not-a-list",
+    "kind": "drift",
+    "note": "the latest update_steps steps string is a JSON object, not the list",
+    "files": [
+      {
+        "src": "derived/presence",
+        "dst": ".gemini/antigravity-cli/presence"
+      },
+      {
+        "src": "derived/transcript-drift-steps-object.jsonl",
+        "dst": ".gemini/antigravity-cli/brain/eff32d8e-6a10-49ae-b777-37237f6876b3/.system_generated/logs/transcript.jsonl"
+      }
+    ],
+    "locks": [
+      {
+        "pid": 1739811,
+        "kind": "FLOCK",
+        "mode": "WRITE",
+        "path": ".gemini/antigravity-cli/presence/eff32d8e-6a10-49ae-b777-37237f6876b3.lock"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1739811,
+        "comm": "agy",
+        "argv": [
+          "agy",
+          "--model",
+          "gemini-4-hydrogen-low"
+        ],
+        "start_ticks": 4430000,
+        "ppid": 1739800
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1739811,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "ref": "eff32d8e-6a10-49ae-b777-37237f6876b3"
+          },
+          "read": {
+            "todo_status": "format_changed",
+            "todos": []
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "cold-start-no-flock",
+    "kind": "cold_start",
+    "note": "before the first prompt the TUI holds no flock: no session yet, never a released presence file",
+    "files": [
+      {
+        "src": "derived/presence",
+        "dst": ".gemini/antigravity-cli/presence"
+      },
+      {
+        "src": "brain/eff32d8e-6a10-49ae-b777-37237f6876b3/.system_generated/logs/transcript.jsonl",
+        "dst": ".gemini/antigravity-cli/brain/eff32d8e-6a10-49ae-b777-37237f6876b3/.system_generated/logs/transcript.jsonl"
+      }
+    ],
+    "locks": [
+      {
+        "pid": 1739811,
+        "kind": "POSIX",
+        "mode": "READ",
+        "dev": "fc:00",
+        "inode": 859114
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1739811,
+        "comm": "agy",
+        "argv": [
+          "agy",
+          "--model",
+          "gemini-4-hydrogen-low"
+        ],
+        "start_ticks": 4430000,
+        "ppid": 1739800
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1739811,
+        "expect": {
+          "locate": {
+            "status": "no_session_yet",
+            "proof": null,
+            "ref": null
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "cold-start-first-input",
+    "kind": "cold_start",
+    "note": "first user input only: no list yet",
+    "files": [
+      {
+        "src": "derived/presence",
+        "dst": ".gemini/antigravity-cli/presence"
+      },
+      {
+        "src": "derived/transcript-cold-start.jsonl",
+        "dst": ".gemini/antigravity-cli/brain/eff32d8e-6a10-49ae-b777-37237f6876b3/.system_generated/logs/transcript.jsonl"
+      }
+    ],
+    "locks": [
+      {
+        "pid": 1739811,
+        "kind": "FLOCK",
+        "mode": "WRITE",
+        "path": ".gemini/antigravity-cli/presence/eff32d8e-6a10-49ae-b777-37237f6876b3.lock"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1739811,
+        "comm": "agy",
+        "argv": [
+          "agy",
+          "--model",
+          "gemini-4-hydrogen-low"
+        ],
+        "start_ticks": 4430000,
+        "ppid": 1739800
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1739811,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "proof": "exact",
+            "ref": "eff32d8e-6a10-49ae-b777-37237f6876b3"
+          },
+          "read": {
+            "todo_status": "none",
+            "todos": [],
+            "invocations": []
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "after-clear-new-flock",
+    "kind": "after_clear",
+    "note": "after /clear the only flock is on the new conversation, which has no transcript yet; the old transcript is not read",
+    "files": [
+      {
+        "src": "derived/presence",
+        "dst": ".gemini/antigravity-cli/presence"
+      },
+      {
+        "src": "brain/eff32d8e-6a10-49ae-b777-37237f6876b3/.system_generated/logs/transcript.jsonl",
+        "dst": ".gemini/antigravity-cli/brain/eff32d8e-6a10-49ae-b777-37237f6876b3/.system_generated/logs/transcript.jsonl"
+      },
+      {
+        "src": "brain/7dfbf093-f6f8-4fe6-8ffd-6e996a5057a7/.keep",
+        "dst": ".gemini/antigravity-cli/brain/7dfbf093-f6f8-4fe6-8ffd-6e996a5057a7/.keep"
+      }
+    ],
+    "locks": [
+      {
+        "pid": 1739811,
+        "kind": "POSIX",
+        "mode": "READ",
+        "dev": "fc:00",
+        "inode": 793886
+      },
+      {
+        "pid": 1739811,
+        "kind": "POSIX",
+        "mode": "READ",
+        "dev": "fc:00",
+        "inode": 859114
+      },
+      {
+        "pid": 1739811,
+        "kind": "FLOCK",
+        "mode": "WRITE",
+        "path": ".gemini/antigravity-cli/presence/7dfbf093-f6f8-4fe6-8ffd-6e996a5057a7.lock"
+      },
+      {
+        "pid": 1739811,
+        "kind": "POSIX",
+        "mode": "READ",
+        "dev": "fc:00",
+        "inode": 793897
+      },
+      {
+        "pid": 1739811,
+        "kind": "POSIX",
+        "mode": "READ",
+        "dev": "fc:00",
+        "inode": 791731
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1739811,
+        "comm": "agy",
+        "argv": [
+          "agy",
+          "--model",
+          "gemini-4-hydrogen-low"
+        ],
+        "start_ticks": 4430000,
+        "ppid": 1739800
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1739811,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "proof": "exact",
+            "ref": "7dfbf093-f6f8-4fe6-8ffd-6e996a5057a7",
+            "cwd": null
+          },
+          "read": {
+            "todo_status": "none",
+            "todos": [],
+            "invocations": [],
+            "boundary_seen": false
+          }
+        },
+        "hint": "eff32d8e-6a10-49ae-b777-37237f6876b3"
+      }
+    ]
+  },
+  {
+    "name": "two-flocks-one-pid",
+    "kind": "after_clear",
+    "note": "mid-switch the pid holds flocks on two presence files: ambiguous, never the newest",
+    "files": [
+      {
+        "src": "derived/presence",
+        "dst": ".gemini/antigravity-cli/presence"
+      },
+      {
+        "src": "brain/eff32d8e-6a10-49ae-b777-37237f6876b3/.system_generated/logs/transcript.jsonl",
+        "dst": ".gemini/antigravity-cli/brain/eff32d8e-6a10-49ae-b777-37237f6876b3/.system_generated/logs/transcript.jsonl"
+      }
+    ],
+    "locks": [
+      {
+        "pid": 1739811,
+        "kind": "FLOCK",
+        "mode": "WRITE",
+        "path": ".gemini/antigravity-cli/presence/eff32d8e-6a10-49ae-b777-37237f6876b3.lock"
+      },
+      {
+        "pid": 1739811,
+        "kind": "FLOCK",
+        "mode": "WRITE",
+        "path": ".gemini/antigravity-cli/presence/7dfbf093-f6f8-4fe6-8ffd-6e996a5057a7.lock"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1739811,
+        "comm": "agy",
+        "argv": [
+          "agy",
+          "--model",
+          "gemini-4-hydrogen-low"
+        ],
+        "start_ticks": 4430000,
+        "ppid": 1739800
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1739811,
+        "expect": {
+          "locate": {
+            "status": "ambiguous",
+            "proof": null,
+            "ref": null
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "two-plans-latest-last",
+    "kind": "two_plans",
+    "note": "two USER_EXPLICIT slash-command inputs with SKILL metadata, oldest first; a typed /glitch-execute without the SKILL block, model text and a SYSTEM-sourced input are not trusted",
+    "files": [
+      {
+        "src": "derived/presence",
+        "dst": ".gemini/antigravity-cli/presence"
+      },
+      {
+        "src": "derived/transcript-two-plans.jsonl",
+        "dst": ".gemini/antigravity-cli/brain/eff32d8e-6a10-49ae-b777-37237f6876b3/.system_generated/logs/transcript.jsonl"
+      }
+    ],
+    "locks": [
+      {
+        "pid": 1739811,
+        "kind": "FLOCK",
+        "mode": "WRITE",
+        "path": ".gemini/antigravity-cli/presence/eff32d8e-6a10-49ae-b777-37237f6876b3.lock"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1739811,
+        "comm": "agy",
+        "argv": [
+          "agy",
+          "--model",
+          "gemini-4-hydrogen-low"
+        ],
+        "start_ticks": 4430000,
+        "ppid": 1739800
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1739811,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "ref": "eff32d8e-6a10-49ae-b777-37237f6876b3"
+          },
+          "read": {
+            "todo_status": "ok",
+            "todos": [
+              {
+                "text": "probe alpha",
+                "state": "done"
+              },
+              {
+                "text": "probe beta",
+                "state": "active"
+              },
+              {
+                "text": "probe gamma",
+                "state": "pending"
+              }
+            ],
+            "invocations": [
+              "/var/tmp/claudekk-todo-probes/agy-agykk/plan-probe.md",
+              "/var/tmp/claudekk-todo-probes/agy-agykk/plan-probe-2.md"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "dead-pane-presence-left",
+    "kind": "stale_pid_dead",
+    "note": "the agy that held the conversation is gone; its presence file and transcript stay; a new agy without a flock is not given them",
+    "files": [
+      {
+        "src": "derived/presence",
+        "dst": ".gemini/antigravity-cli/presence"
+      },
+      {
+        "src": "brain/eff32d8e-6a10-49ae-b777-37237f6876b3/.system_generated/logs/transcript.jsonl",
+        "dst": ".gemini/antigravity-cli/brain/eff32d8e-6a10-49ae-b777-37237f6876b3/.system_generated/logs/transcript.jsonl"
+      }
+    ],
+    "locks": [],
+    "procs": [
+      {
+        "pid": 1745000,
+        "comm": "agy",
+        "argv": [
+          "agy",
+          "--model",
+          "gemini-4-hydrogen-low"
+        ],
+        "start_ticks": 4440000,
+        "ppid": 1739800
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1745000,
+        "expect": {
+          "locate": {
+            "status": "no_session_yet",
+            "proof": null,
+            "ref": null
+          }
+        },
+        "hint": "eff32d8e-6a10-49ae-b777-37237f6876b3"
+      }
+    ]
+  },
+  {
+    "name": "pid-reused-flock-elsewhere",
+    "kind": "stale_pid_reused",
+    "note": "same pid, other start: its live flock is on a file that is no presence lock; the old conversation (hinted) is not used",
+    "files": [
+      {
+        "src": "derived/presence",
+        "dst": ".gemini/antigravity-cli/presence"
+      },
+      {
+        "src": "brain/eff32d8e-6a10-49ae-b777-37237f6876b3/.system_generated/logs/transcript.jsonl",
+        "dst": ".gemini/antigravity-cli/brain/eff32d8e-6a10-49ae-b777-37237f6876b3/.system_generated/logs/transcript.jsonl"
+      }
+    ],
+    "locks": [
+      {
+        "pid": 1739811,
+        "kind": "FLOCK",
+        "mode": "WRITE",
+        "dev": "fc:00",
+        "inode": 12189761
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1739811,
+        "comm": "agy",
+        "argv": [
+          "agy",
+          "--model",
+          "gemini-4-hydrogen-low"
+        ],
+        "start_ticks": 4450000,
+        "ppid": 1739800
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1739811,
+        "expect": {
+          "locate": {
+            "status": "session_unknown",
+            "proof": null,
+            "ref": null
+          }
+        },
+        "hint": "eff32d8e-6a10-49ae-b777-37237f6876b3"
+      }
+    ]
+  },
+  {
+    "name": "two-panes-one-folder",
+    "kind": "two_panes_same_cwd",
+    "note": "two agy processes in the same cwd each hold their own presence flock",
+    "files": [
+      {
+        "src": "derived/presence",
+        "dst": ".gemini/antigravity-cli/presence"
+      },
+      {
+        "src": "brain/eff32d8e-6a10-49ae-b777-37237f6876b3/.system_generated/logs/transcript.jsonl",
+        "dst": ".gemini/antigravity-cli/brain/eff32d8e-6a10-49ae-b777-37237f6876b3/.system_generated/logs/transcript.jsonl"
+      }
+    ],
+    "locks": [
+      {
+        "pid": 1739811,
+        "kind": "FLOCK",
+        "mode": "WRITE",
+        "path": ".gemini/antigravity-cli/presence/eff32d8e-6a10-49ae-b777-37237f6876b3.lock"
+      },
+      {
+        "pid": 1739900,
+        "kind": "FLOCK",
+        "mode": "WRITE",
+        "path": ".gemini/antigravity-cli/presence/7dfbf093-f6f8-4fe6-8ffd-6e996a5057a7.lock"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1739811,
+        "comm": "agy",
+        "argv": [
+          "agy",
+          "--model",
+          "gemini-4-hydrogen-low"
+        ],
+        "start_ticks": 4430000,
+        "ppid": 1739800
+      },
+      {
+        "pid": 1739900,
+        "comm": "agy",
+        "argv": [
+          "agy",
+          "--model",
+          "gemini-4-hydrogen-low"
+        ],
+        "start_ticks": 4431000,
+        "ppid": 1739800
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1739811,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "proof": "exact",
+            "ref": "eff32d8e-6a10-49ae-b777-37237f6876b3"
+          },
+          "read": {
+            "todo_status": "ok",
+            "todos": [
+              {
+                "text": "probe alpha",
+                "state": "done"
+              },
+              {
+                "text": "probe beta",
+                "state": "active"
+              },
+              {
+                "text": "probe gamma",
+                "state": "pending"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "pid": 1739900,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "proof": "exact",
+            "ref": "7dfbf093-f6f8-4fe6-8ffd-6e996a5057a7"
+          },
+          "read": {
+            "todo_status": "none",
+            "todos": []
+          }
+        }
+      }
+    ]
+  }
+]

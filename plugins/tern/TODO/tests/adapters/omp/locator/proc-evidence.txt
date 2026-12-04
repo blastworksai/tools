@@ -1,0 +1,16 @@
+# omp pid 1719263 (ompkk), exe=/opt/omp/18.14.0/omp, cmdline=/usr/local/bin/omp --thinking low 
+# fd 0 -> /dev/pts/52  (terminal number 52 -> terminal-sessions/pts-52)
+# /proc/1719263/stat: pgid=1719263 tpgid=1719263 starttime_ticks=4427405; process start (ctime of /proc/1719263) 2026-12-04 01:13:20.792248663 +0100
+# pointer mtimes: pts-52 written 2026-12-04 01:13:43.449 (session 1, first turn), rewritten 01:16:37.397 (after /new)
+# fd links (session file + owner lease) after /new:
+34 -> /home/ompkk/.omp/agent/sessions/--var-tmp-claudekk-todo-probes-omp-ompkk--/2026-12-04T00-16-37-395Z_01a23e68-fc13-7434-b642-2d3b2978cd17.jsonl
+86 -> /home/ompkk/.omp/run/session-owners/01a23e68-fc13-7434-b642-2d3b2978cd17.lock
+# fdinfo of the lease fd:
+pos:	0
+flags:	02100002
+mnt_id:	47
+ino:	14571592
+lock:	1: OFDLCK ADVISORY  WRITE -1 fc:00:14571592 0 EOF
+# /proc/locks line for the lease inode (OFD lock: owner pid shows -1, so match via /proc/<pid>/fd + fdinfo, not /proc/locks pid):
+70: OFDLCK ADVISORY  WRITE -1 fc:00:14571592 0 EOF
+# before /new the lease was session-owners/01a23e66-0096-7015-af00-b30df1270b26.lock, fdinfo lock: OFDLCK ADVISORY WRITE -1 fc:00:14571591 0 EOF
