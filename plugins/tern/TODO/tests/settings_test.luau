@@ -96,6 +96,10 @@ return {
         assert(not syncing:find("Attach to", 1, true))
         assert(syncing:find("Sync Glitch Plan to Tern Board?", 1, true) < syncing:find("Sync this session's plan to the board:", 1, true), "the list sits under its switch")
     end},
+    {"the board-sync session list sits below every setting", function()
+        local text = joined(settings.draw(ui, settings.normalize({ glitch = true, sync = true }), cands, nil))
+        assert(text:find(settings.CROSS_ACCOUNT_LABEL, 1, true) < text:find(settings.SYNC_LIST_HEADING, 1, true), "the settings come first, the list below them")
+    end},
     {"the board-sync list holds agent sessions only, and says so when there is none", function()
         local agent, shell = cand(21, false), cand(22, false)
         agent.agent, shell.agent = true, false

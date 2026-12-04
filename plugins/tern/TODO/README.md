@@ -91,7 +91,7 @@ The **TODO** status segment runs **TODO: Open** (`plugin.todo.open`). Only the c
 The sources are additive. The agent's own todo list always shows. The settings pane has these fields:
 
 1. **Do you use Glitch?** Off by default. It controls whether a detected plan is shown and synced.
-2. **Sync Glitch Plan to Tern Board?** Only with Glitch On. One-way sync, Off by default. Settings show the board name and an **Open board** control after sync, or the condition preventing sync. While it is On, the list **Sync this session's plan to the board:** appears under it and offers the live agent sessions (not plain terminals). Closed, parked or ineligible sessions never appear, and the choice is checked again right before TODO attaches, opens a board or syncs.
+2. **Sync Glitch Plan to Tern Board?** Only with Glitch On. One-way sync, Off by default. Settings show the board name and an **Open board** control after sync, or the condition preventing sync. While it is On, the list **Sync this session's plan to the board:** appears below all the settings and offers the live agent sessions (not plain terminals). Closed, parked or ineligible sessions never appear, and the choice is checked again right before TODO attaches, opens a board or syncs.
 3. **Show the session's folder as a Tern Board?** On by default. It adds the `TODO.md` board section to the pane. A local pane uses the window's live board; the counts are marked "partial" when the board is larger than what was read. A remote pane gets a bounded summary read on its own host. **Open board** needs a local session.
 4. **Read agents that run as another account?** On by default. See [cross-account reading](#cross-account-reading).
 
@@ -168,6 +168,7 @@ tern plugin install /absolute/path/to/TODO
 #### Update
 
 Run **TODO: Check for updates** from the command palette. When a newer version is on GitHub, **TODO: Update** installs it in place: it checks the release's requirements and asks first, and can also update connected remote hosts. Tern then reloads all its plugins, and your settings carry over. If ORCH+ is running a controller, run **ORCH+ Reconnect** afterwards.
+After an update, quit Tern fully and start it again on every computer you view TODO from. A reload alone does not restart the window's background loop, so the Settings and Turn on buttons, Open board and board sync stay idle until the window starts again.
 
 The preview is not a pinned commit. Installation checks the actual package, requirements and load evidence; a different installed version is not the preview's success. If reload or missing process evidence leaves an uncertain result, use **TODO: Resolve update outcome**. It never repeats the install, and resolving as unverified does not certify success. A positively running installer cannot be overridden.
 

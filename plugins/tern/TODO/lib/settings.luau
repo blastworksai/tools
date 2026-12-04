@@ -244,12 +244,12 @@ function settings.draw(ui: any, s: any, eligible: { any }, status: string?, extr
     table.insert(nodes, ui.text({ ui.span(settings.GLITCH_NOTE_TEXT, "muted") }))
     if s.glitch then
         table.insert(nodes, choice(ui, "Sync Glitch Plan to Tern Board?", s.sync, "sync", "Glitch Plan Sync"))
-        if s.sync then for _, node in syncList(ui, s, eligible, hidden) do table.insert(nodes, node) end end
     end
     table.insert(nodes, choice(ui, "Show the session's folder as a Tern Board?", s.board, "board", "Session Tern Board"))
     table.insert(nodes, ui.text({ ui.span("Adds the session's TODO.md board below the agent's todo list.", "muted") }))
     table.insert(nodes, choice(ui, settings.CROSS_ACCOUNT_LABEL, s.crossAccount, "crossAccount", "Cross-account reading"))
     table.insert(nodes, ui.text({ ui.span(settings.crossAccountNote(if extra then extra.pluginDir else nil), "muted") }))
+    if s.glitch and s.sync then for _, node in syncList(ui, s, eligible, hidden) do table.insert(nodes, node) end end
     if s.glitch and s.sync and extra and extra.board then
         table.insert(nodes, ui.text({ ui.span("Board: " .. boardLabel(extra.board.title), "strong") }))
         table.insert(nodes, ui.el("button", { text = "Open board", actions = { click = "openboard=go" } }))
