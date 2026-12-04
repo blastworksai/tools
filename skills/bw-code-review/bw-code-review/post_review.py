@@ -491,6 +491,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("review", help="<OUT>/review.md; OUT also holds meta.txt and diff.patch")
     parser.add_argument("--pr", required=True, help="the pull request number")
     parser.add_argument("--dry-run", action="store_true", help="build the payload, call nothing")
+    parser.add_argument(
+        "--poster-login",
+        help="the posting login; skips GET /user (an installation token cannot answer it)",
+    )
     return parser
 
 
@@ -577,7 +581,10 @@ def run(argv: list[str]) -> int:
     if gh is None:
         print(f"{PROG}: gh was not found on PATH; nothing posted", file=sys.stderr)
         return 1
-    code, o, e = run_gh(gh, ["api", "user", "--jq", ".login"])
+    if args.poster_login:
+        code, o, e = 0, args.poster_login, ""
+    else:
+        code, o, e = run_gh(gh, ["api", "user", "--jq", ".login"])
     poster = o.strip()
     if code != 0 or not poster:
         print(f"{PROG}: cannot read the posting login: {_first_line(e or o)}", file=sys.stderr)
