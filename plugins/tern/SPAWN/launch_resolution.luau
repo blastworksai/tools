@@ -39,8 +39,8 @@ local function derive(record: any, executable: string, argv: { string }, slot: n
 	-- option region (after a literal sudo is unwrapped) is still where the flags go.
 	local _, first = Config.program_of(executable, argv)
 	local key = Selectors.provider_key(record.provider)
-	-- A requested model or effort is never dropped silently: a provider outside the seven refuses.
-	if key == nil then return argv, slot, "Model and effort need a known CLI as the provider (Claude, Codex, Kimi, Grok, Agy, Muse or OMP). The provider is " .. tostring(record.provider) .. "; clear model and effort, or set the provider to the CLI this agent runs." end
+	-- A requested model or effort is never dropped silently: a provider outside the eight refuses.
+	if key == nil then return argv, slot, "Model and effort need a known CLI as the provider (Claude, Codex, Kimi, Grok, Agy, Muse, OMP or OpenCode). The provider is " .. tostring(record.provider) .. "; clear model and effort, or set the provider to the CLI this agent runs." end
 	-- A flag the saved arguments already carry in the program's option region wins: never a second copy.
 	local region = Selectors.region(argv, first)
 	local model = if record.model_selector == true then record.model else nil
@@ -48,6 +48,8 @@ local function derive(record: any, executable: string, argv: { string }, slot: n
 	if model ~= nil and Selectors.duplicate(key, region, model, nil) then model = nil end
 	if effort ~= nil and Selectors.duplicate(key, region, nil, effort) then effort = nil end
 	local flags = Selectors.flags(key, model, effort)
+	-- OpenCode's model rides in the environment; --standalone typed by hand is not added twice.
+	if Selectors.env(key, model) ~= nil and table.find(region, "--standalone") then table.remove(flags, table.find(flags, "--standalone")) end
 	if #flags == 0 then return argv, slot, nil end
 	local applied, moved = Selectors.apply(argv, flags, slot, first)
 	return applied, moved, nil
@@ -63,7 +65,7 @@ function Resolution.resolve(source: any, mode: string, shell: string): (any?, st
 	local record, err = Config.validate_record(source)
 	if record == nil then return nil, err end
 	if record.review_required then return nil, record.review_reason end
-	local executable, argv, slot
+	local executable, argv, slot, env
 	if mode == "fresh" then
 		if not Resolution.fresh_available(record) then return nil, "No explicit fresh executable/argv contract for this record" end
 		if record.fresh_native_default then executable, argv = "omp", {} else executable, argv = record.fresh_executable, table.clone(record.fresh_arguments) end
@@ -71,6 +73,9 @@ function Resolution.resolve(source: any, mode: string, shell: string): (any?, st
 		local derive_error
 		argv, slot, derive_error = derive(record, executable, argv, slot)
 		if derive_error ~= nil then return nil, derive_error end
+		if record.model_selector == true and Selectors.env(Selectors.provider_key(record.provider), record.model) ~= nil then
+			return nil, "OpenCode's model is set through its environment, which a managed fresh launch does not carry; clear the model or start it from an ordinary launch"
+		end
 	else
 		if not nonblank(record.command) then return nil, "Review this account's launch command" end
 		local words, parse_error = Config.command_words(record.command, if record.backend == "ssh-command" then "posix" else shell)
@@ -81,8 +86,9 @@ function Resolution.resolve(source: any, mode: string, shell: string): (any?, st
 		local derive_error
 		argv, _, derive_error = derive(record, executable, argv, nil)
 		if derive_error ~= nil then return nil, derive_error end
+		if record.model_selector == true then env = Selectors.env(Selectors.provider_key(record.provider), record.model) end
 	end
-	return { record = record, executable = executable, arguments = argv, task_argument_index = slot }, nil
+	return { record = record, executable = executable, arguments = argv, task_argument_index = slot, env = env }, nil
 end
 -- A bare `sudo -u account -- cli` reads none of the account's login files, so PATH additions such as
 -- ~/.local/bin, /usr/local/bin and tokens exported in ~/.profile are missing. The launch therefore takes the road

@@ -18,6 +18,7 @@
     "Agy Three — agythree — @FIX@/home/agythree/.local/bin/agy",
     "Muse — museone — @FIX@/home/museone/.local/bin/muse",
     "OMP — ompone — @FIX@/home/ompone/.local/bin/omp",
+    "OpenCode — you (you) — @FIX@/home/you/.local/bin/opencode",
     "Not used for Claude: you (you) — @FIX@/home/you/.local/bin/claude.",
     "Not used for Codex: you (you) — @FIX@/home/you/.local/bin/codex.",
     "Not used for Kimi: you (you) — @FIX@/home/you/.local/bin/kimi.",
@@ -73,7 +74,7 @@
   },
   {
    "id": "permission-modes-1",
-   "title": "Permission modes (1 of 3)",
+   "title": "Permission modes (1 of 4)",
    "questions": [
     {
      "id": "perm-claude-work",
@@ -195,7 +196,7 @@
   },
   {
    "id": "permission-modes-2",
-   "title": "Permission modes (2 of 3)",
+   "title": "Permission modes (2 of 4)",
    "questions": [
     {
      "id": "perm-kimi",
@@ -317,7 +318,7 @@
   },
   {
    "id": "permission-modes-3",
-   "title": "Permission modes (3 of 3)",
+   "title": "Permission modes (3 of 4)",
    "questions": [
     {
      "id": "perm-agy-one",
@@ -438,6 +439,41 @@
    ]
   },
   {
+   "id": "permission-modes-4",
+   "title": "Permission modes (4 of 4)",
+   "questions": [
+    {
+     "id": "perm-opencode",
+     "question": "OpenCode: which permission mode?",
+     "header": "OpenCode",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Default (no arguments)",
+       "description": "OpenCode starts with no extra arguments.",
+       "preselected": true
+      },
+      {
+       "label": "YOLO (--auto)",
+       "description": "OpenCode runs without approval prompts.",
+       "preselected": false
+      },
+      {
+       "label": "Custom (type the arguments)",
+       "description": "Type the arguments; SPAWN checks them before they are saved.",
+       "preselected": false,
+       "type": true
+      }
+     ],
+     "when": {
+      "question": "perm-gate",
+      "is": "Yes"
+     },
+     "agent_id": "opencode"
+    }
+   ]
+  },
+  {
    "id": "folder",
    "title": "Folder",
    "questions": [
@@ -472,7 +508,7 @@
    "questions": [
     {
      "id": "folder-agents-1",
-     "question": "Which agents start in Glitch? (1 of 3)",
+     "question": "Which agents start in Glitch? (1 of 4)",
      "header": "Glitch 1",
      "multiSelect": true,
      "options": [
@@ -508,7 +544,7 @@
     },
     {
      "id": "folder-agents-2",
-     "question": "Which agents start in Glitch? (2 of 3)",
+     "question": "Which agents start in Glitch? (2 of 4)",
      "header": "Glitch 2",
      "multiSelect": true,
      "options": [
@@ -529,12 +565,6 @@
        "description": "Starts in Glitch.",
        "preselected": false,
        "value": "agy-four"
-      },
-      {
-       "label": "Agy Two",
-       "description": "Starts in Glitch.",
-       "preselected": false,
-       "value": "agy-two"
       }
      ],
      "when": {
@@ -544,10 +574,16 @@
     },
     {
      "id": "folder-agents-3",
-     "question": "Which agents start in Glitch? (3 of 3)",
+     "question": "Which agents start in Glitch? (3 of 4)",
      "header": "Glitch 3",
      "multiSelect": true,
      "options": [
+      {
+       "label": "Agy Two",
+       "description": "Starts in Glitch.",
+       "preselected": false,
+       "value": "agy-two"
+      },
       {
        "label": "Agy One",
        "description": "Starts in Glitch.",
@@ -559,7 +595,19 @@
        "description": "Starts in Glitch.",
        "preselected": false,
        "value": "agy-three"
-      },
+      }
+     ],
+     "when": {
+      "question": "folder",
+      "is": "Choose per agent"
+     }
+    },
+    {
+     "id": "folder-agents-4",
+     "question": "Which agents start in Glitch? (4 of 4)",
+     "header": "Glitch 4",
+     "multiSelect": true,
+     "options": [
       {
        "label": "Muse",
        "description": "Starts in Glitch.",
@@ -571,6 +619,12 @@
        "description": "Starts in Glitch.",
        "preselected": false,
        "value": "omp"
+      },
+      {
+       "label": "OpenCode",
+       "description": "Starts in Glitch.",
+       "preselected": false,
+       "value": "opencode"
       }
      ],
      "when": {
@@ -673,6 +727,11 @@
    {
     "name": "OMP",
     "cli": "omp",
+    "found": true
+   },
+   {
+    "name": "OpenCode",
+    "cli": "opencode",
     "found": true
    }
   ],
@@ -832,6 +891,19 @@
     "home": "@FIX@/home/ompone",
     "install": "ompone#1",
     "row": "OMP — ompone — @FIX@/home/ompone/.local/bin/omp"
+   },
+   {
+    "id": "opencode",
+    "provider": "OpenCode",
+    "provider_family": "opencode",
+    "account_label": "OpenCode",
+    "display": "OpenCode",
+    "account": "you",
+    "operator": true,
+    "command": "@FIX@/home/you/.local/bin/opencode",
+    "home": "@FIX@/home/you",
+    "install": "you#1",
+    "row": "OpenCode — you (you) — @FIX@/home/you/.local/bin/opencode"
    }
   ],
   "missing": [],
@@ -1006,6 +1078,15 @@
     "command": "@FIX@/home/you/.local/bin/omp",
     "option": "you (you) — @FIX@/home/you/.local/bin/omp",
     "used_by": ""
+   },
+   {
+    "key": "you#1",
+    "provider": "OpenCode",
+    "account": "you",
+    "operator": true,
+    "command": "@FIX@/home/you/.local/bin/opencode",
+    "option": "you (you) — @FIX@/home/you/.local/bin/opencode",
+    "used_by": "opencode"
    }
   ],
   "permissions": {
@@ -1152,6 +1233,18 @@
      "arguments": [
       "--approval-mode",
       "yolo"
+     ]
+    }
+   ],
+   "opencode": [
+    {
+     "label": "Default (no arguments)",
+     "arguments": []
+    },
+    {
+     "label": "YOLO (--auto)",
+     "arguments": [
+      "--auto"
      ]
     }
    ]

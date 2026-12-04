@@ -1,0 +1,6 @@
+# SKILLS-362: proves Tern's built-in provider-opencode icon renders for a pane whose program is opencode.
+# Needs a program named `opencode` on PATH (the real CLI, or any copy of a long-running binary renamed opencode, e.g. sleep).
+# Run: env SPAWN_PACKAGE_DIR=<SPAWN dir> tern shot <this file> --out <dir>
+program-icon opencode provider-opencode
+run "opencode 60"
+shot opencode-icon

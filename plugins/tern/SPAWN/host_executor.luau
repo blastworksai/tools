@@ -17,7 +17,7 @@ local posix_quote = Backend.posix_quote
 local powershell_quote = Backend.powershell_quote
 local windows_argument = Backend.windows_argument
 local cmd_escape = Backend.cmd_escape
-local function powershell_invocation(words: any): string
+local function powershell_invocation(words: any, env: any?): string
 	local native, batch = {}, {}
 	for index = 2, #words do
 		local argument = windows_argument(words[index])
@@ -28,6 +28,9 @@ local function powershell_invocation(words: any): string
 		table.insert(batch, cmd_escape(cmd_escape(argument)))
 	end
 	local arguments = powershell_quote(table.concat(native, " "))
+	-- A model carried in the environment (OpenCode) is set on the child's own start info, never the shell's.
+	local env_assignments = ""
+	for _, pair in ipairs(env or {}) do env_assignments ..= "$psi.EnvironmentVariables[" .. powershell_quote(pair.name) .. "]=" .. powershell_quote(pair.value) .. "; " end
 	local batch_arguments = powershell_quote(table.concat(batch, " "))
 	-- Only the final short native process carries the real child status to
 	-- Tern's shell integration. Assignment or an outer scriptblock masks it.
@@ -39,6 +42,7 @@ local function powershell_invocation(words: any): string
 		.. "if($found.Count -ne 1){throw 'Launch command did not resolve to one executable or script'}; "
 		.. "$file=$found[0].Source; $ext=[IO.Path]::GetExtension($file).ToLowerInvariant(); "
 		.. "$psi=New-Object System.Diagnostics.ProcessStartInfo; $psi.UseShellExecute=$false; $psi.WorkingDirectory=(Get-Location).ProviderPath; "
+		.. env_assignments
 		.. "if($ext -eq '.cmd' -or $ext -eq '.bat'){ "
 		.. "$psi.FileName=[IO.Path]::Combine([Environment]::GetFolderPath('System'),'cmd.exe'); "
 		.. "$psi.Arguments='/d /v:off /s /c \"'+[regex]::Replace($file,'([()\\[\\]%!^\"`<>&|;, *?])','^$1')+' '+" .. batch_arguments .. "+'\"' "
@@ -66,9 +70,10 @@ local function posix_word(word: string, command: boolean): string
 	if word ~= "" and word:match("^[%w_%-%.,/:=@+%%]+$") ~= nil and not RESERVED[word] and not (command and word:find("=", 1, true)) then return word end
 	return posix_quote(word)
 end
-local function invocation(words: any, shell: string): string
+local function invocation(words: any, shell: string, env: any?): string
 	local parts = {}
-	if shell == "powershell" then return powershell_invocation(words) end
+	if shell == "powershell" then return powershell_invocation(words, env) end
+	for _, pair in ipairs(env or {}) do table.insert(parts, pair.name .. "=" .. posix_quote(pair.value)) end
 	for index, word in words do table.insert(parts, posix_word(word, index == 1)) end
 	return table.concat(parts, " ")
 end
@@ -87,12 +92,16 @@ function Executor.render(record: any, program: string, host_os: string, initial_
 		local prompt = if initial_prompt ~= nil then initial_prompt else record.prompt
 		if nonempty(prompt) ~= nil then table.insert(resolved.arguments, prompt) end
 	end
+	local env = resolved.env
+	if env ~= nil and nonempty(record.user) ~= nil then
+		return nil, "OpenCode's model is set through its environment, which an OS-user (sudo) launch does not carry; clear the model or the OS user"
+	end
 	local selected, user_error = Resolution.select_user(resolved, shell)
 	if not selected then return nil, user_error end
 	local words = resolved.arguments
 	table.insert(words, 1, resolved.executable)
 	if record.backend == "ssh-command" then
-		local remote = invocation(words, "posix")
+		local remote = invocation(words, "posix", env)
 		local cwd = nonempty(record.cwd)
 		if cwd == "~" then remote = 'cd "$HOME" && ' .. remote
 		elseif cwd ~= nil and cwd:sub(1, 2) == "~/" then remote = 'cd "$HOME/"' .. posix_quote(cwd:sub(3)) .. " && " .. remote
@@ -102,7 +111,7 @@ function Executor.render(record: any, program: string, host_os: string, initial_
 		words = ssh
 		table.insert(words, 1, "ssh")
 	end
-	local line = invocation(words, shell)
+	local line = invocation(words, shell, if record.backend == "ssh-command" then nil else env)
 	-- Pane input is a terminal, not an argv API. Literal control keys can edit
 	-- or interrupt a quoted command before the shell parses it. Preserve LF
 	-- inside shell quotes, but refuse other terminal controls rather than

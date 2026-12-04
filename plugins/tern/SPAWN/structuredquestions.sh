@@ -20,7 +20,7 @@ set -u
 umask 077
 
 TAB=$(printf '\t')
-providers="claude codex kimi grok agy muse omp"
+providers="claude codex kimi grok agy muse omp opencode"
 
 # One Custom permission answer: the words the helper split from the typed text, checked as argv data. The words are
 # stored as a list and never pass through a shell, so the check refuses only what could be mistaken for shell text.
@@ -52,7 +52,7 @@ if [ "${1:-}" = --check-args ]; then
 		bad["("] = "a parenthesis (()"; bad[")"] = "a parenthesis ())"; bad["{"] = "a brace ({)"; bad["}"] = "a brace (})"
 		bad["*"] = "an asterisk (*)"; bad["?"] = "a question mark (?)"; bad["!"] = "an exclamation mark (!)"
 		bad["#"] = "a hash sign (#)"; bad["~"] = "a tilde (~)"
-		if (ARGC < 2 || ARGV[1] !~ /^(claude|codex|kimi|grok|agy|muse|omp)$/) fail("SPAWN knows no such CLI.")
+		if (ARGC < 2 || ARGV[1] !~ /^(claude|codex|kimi|grok|agy|muse|omp|opencode)$/) fail("SPAWN knows no such CLI.")
 		if (ARGC < 3) fail("Type at least one argument.")
 		if (ARGC - 2 > 256) fail("At most 256 arguments.")
 		out = ""
@@ -170,7 +170,7 @@ WALK='t=$(printf "\t"); nl="
 "; set -f; IFS=:; for c do for d in $PATH; do case $d in /*) ;; *) continue ;; esac; case $d in *"$t"*|*"$nl"*) continue ;; esac; d=${d%/}; f=$d/$c; if [ -f "$f" ] && [ -x "$f" ]; then dup=0; for g in $seen; do [ -n "$g" ] && [ "$f" -ef "$g" ] && dup=1; done; [ "$dup" = 1 ] && continue; seen="$seen:$f"; printf "%s\t%s\n" "$c" "$f"; fi; done; seen=""; done; :'
 cands_from() { # account kind home: reads walker output on stdin, writes CAND facts, prints the CLIs found
 	while IFS="$TAB" read -r c p; do
-		case $c in claude|codex|kimi|grok|agy|muse|omp) ;; *) continue ;; esac
+		case $c in claude|codex|kimi|grok|agy|muse|omp|opencode) ;; *) continue ;; esac
 		case $p in /*) ;; *) continue ;; esac
 		printable "$p" || continue
 		printf 'CAND\t%s\t%s\t%s\t%s\t%s\n' "$c" "$(fe "$1")" "$2" "$(fe "$p")" "$(fe "$3")" >>"$FACTS"
@@ -212,6 +212,7 @@ yolo_flag() {
 	grok) echo '--permission-mode|bypassPermissions|--permission-mode bypassPermissions' ;;
 	muse) echo '--yolo||--yolo' ;;
 	omp) echo '--approval-mode|yolo|--approval-mode yolo' ;;
+	opencode) echo '--auto||--auto' ;;
 	esac
 }
 
@@ -355,11 +356,13 @@ function parentname(p,   n, a) { n = split(p, a, "/"); return n >= 2 ? a[n - 1] 
 function pname(p) {
 	if (p == "claude") return "Claude"; if (p == "codex") return "Codex"; if (p == "kimi") return "Kimi"
 	if (p == "grok") return "Grok"; if (p == "agy") return "Agy"; if (p == "muse") return "Muse"
+	if (p == "opencode") return "OpenCode"
 	return "OMP"
 }
 function pfam(p) {
 	if (p == "claude") return "anthropic"; if (p == "codex") return "openai"; if (p == "kimi") return "moonshot"
 	if (p == "grok") return "xai"; if (p == "agy") return "google"; if (p == "muse") return "meta"
+	if (p == "opencode") return "opencode"
 	return ""
 }
 # How an agent is named to a person: its label, after the provider name unless the label already starts with it.
@@ -406,7 +409,7 @@ function chunked(qid, text, header, multi, olist, no, extra,   chunks, base, mor
 BEGIN {
 	for (i = 1; i < 32; i++) { ctl[sprintf("%c", i)] = sprintf("\\u%04x", i); ctlv[sprintf("%c", i)] = i }
 	ctl[sprintf("%c", 127)] = "\\u007f"; ctlv[sprintf("%c", 127)] = 127
-	np = split("claude codex kimi grok agy muse omp", plist, " ")
+	np = split("claude codex kimi grok agy muse omp opencode", plist, " ")
 	ncand = 0; nunav = 0; nglitch = 0; nplace = 0; nosudo = 0; pcount = 0; nans = 0; nmapo = 0; nrarg = 0; nag = 0; nmiss = 0
 	EMD = "\342\200\224"; DOT = "\302\267"
 	for (i = 0; i < 256; i++) ordv[sprintf("%c", i)] = i
@@ -457,7 +460,7 @@ function do_map(   a, v, cli, lab, n, parts, k, l, p, pi, m, i, j, c, r, suf, pa
 		v = ans[a]
 		if (index(v, "=") == 0) refuse("An --accounts answer needs the form <cli>=<label>,<label>.")
 		cli = substr(v, 1, index(v, "=") - 1); lab = substr(v, index(v, "=") + 1)
-		if (cli !~ /^(claude|codex|kimi|grok|agy|muse|omp)$/) refuse("SPAWN knows no CLI with that name.")
+		if (cli !~ /^(claude|codex|kimi|grok|agy|muse|omp|opencode)$/) refuse("SPAWN knows no CLI with that name.")
 		if (!found[cli]) refuse("No " pname(cli) " was found on this machine, so it cannot have accounts.")
 		if (cli in labels_of) refuse(pname(cli) " accounts were given twice.")
 		n = split(lab, parts, ",")
@@ -763,6 +766,7 @@ run_awk() { # mode, files...
 		yolo[\"grok\"] = \"--permission-mode|bypassPermissions|--permission-mode bypassPermissions\"; ydesc[\"grok\"] = \"Grok skips its permission checks.\"
 		yolo[\"muse\"] = \"--yolo||--yolo\"; ydesc[\"muse\"] = \"Muse runs without approval prompts.\"
 		yolo[\"omp\"] = \"--approval-mode|yolo|--approval-mode yolo\"; ydesc[\"omp\"] = \"OMP runs tools without approval.\"
+		yolo[\"opencode\"] = \"--auto||--auto\"; ydesc[\"opencode\"] = \"OpenCode runs without approval prompts.\"
 	}
 	$PROG" "$@"
 }

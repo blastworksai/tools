@@ -4,7 +4,7 @@
 local snapshot = require("./snapshot")
 local runner = {}
 local REASONS, text = snapshot.REASONS, snapshot.text
-local ALLOWED = { claude = true, openai = true, kimi = true, muse = true, antigravity = true, grok = true }
+local ALLOWED = { claude = true, openai = true, kimi = true, muse = true, antigravity = true, grok = true, opencode = true }
 local FIELDS = { "principal", "principal_kind", "label", "plan", "organization", "organization_id", "workspace", "workspace_id", "tenant", "tenant_id" }
 
 local function finite(value: any): boolean

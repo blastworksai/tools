@@ -188,7 +188,7 @@ class ProviderMetadataTests(unittest.TestCase):
                 self.assertEqual(io.commands, [])
 
     def test_providers_read_by_their_own_cli_have_no_metadata_adapter(self):
-        for provider in ("openai", "codex", "grok", "kimi", "unrecognized"):
+        for provider in ("openai", "codex", "grok", "kimi", "opencode", "unrecognized"):
             with self.subTest(provider=provider):
                 io = FakeIO()
                 self.unknown(provider, io)

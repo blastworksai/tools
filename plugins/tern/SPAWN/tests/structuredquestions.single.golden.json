@@ -2,7 +2,7 @@
  "phase1": {
   "phase": 1,
   "intro": [
-   "Found on this machine: Claude, Codex, Kimi, Grok, Agy, Muse, OMP.",
+   "Found on this machine: Claude, Codex, Kimi, Grok, Agy, Muse, OMP, OpenCode.",
    "Glitch folder detected: @FIX@/glitch."
   ],
   "prompts": [
@@ -93,6 +93,12 @@
         "description": "More than one OMP account.",
         "preselected": false,
         "value": "omp"
+       },
+       {
+        "label": "OpenCode",
+        "description": "More than one OpenCode account.",
+        "preselected": false,
+        "value": "opencode"
        }
       ],
       "when": {
@@ -237,6 +243,11 @@
     {
      "name": "OMP",
      "cli": "omp",
+     "found": true
+    },
+    {
+     "name": "OpenCode",
+     "cli": "opencode",
      "found": true
     }
    ],
@@ -514,6 +525,35 @@
        "is": "Yes"
       },
       "agent_id": "omp"
+     },
+     {
+      "id": "perm-opencode",
+      "question": "OpenCode: which permission mode?",
+      "header": "OpenCode",
+      "multiSelect": false,
+      "options": [
+       {
+        "label": "Default (no arguments)",
+        "description": "OpenCode starts with no extra arguments.",
+        "preselected": true
+       },
+       {
+        "label": "YOLO (--auto)",
+        "description": "OpenCode runs without approval prompts.",
+        "preselected": false
+       },
+       {
+        "label": "Custom (type the arguments)",
+        "description": "Type the arguments; SPAWN checks them before they are saved.",
+        "preselected": false,
+        "type": true
+       }
+      ],
+      "when": {
+       "question": "perm-gate",
+       "is": "Yes"
+      },
+      "agent_id": "opencode"
      }
     ]
    },
@@ -609,6 +649,12 @@
         "description": "Starts in Glitch.",
         "preselected": false,
         "value": "omp"
+       },
+       {
+        "label": "OpenCode",
+        "description": "Starts in Glitch.",
+        "preselected": false,
+        "value": "opencode"
        }
       ],
       "when": {
@@ -712,6 +758,11 @@
      "name": "OMP",
      "cli": "omp",
      "found": true
+    },
+    {
+     "name": "OpenCode",
+     "cli": "opencode",
+     "found": true
     }
    ],
    "accounts": [
@@ -805,6 +856,19 @@
      "home": "@FIX@/home/you",
      "install": "you#1",
      "row": "OMP — you (you) — @FIX@/home/you/.local/bin/omp"
+    },
+    {
+     "id": "opencode",
+     "provider": "OpenCode",
+     "provider_family": "opencode",
+     "account_label": "OpenCode",
+     "display": "OpenCode",
+     "account": "you",
+     "operator": true,
+     "command": "@FIX@/home/you/.local/bin/opencode",
+     "home": "@FIX@/home/you",
+     "install": "you#1",
+     "row": "OpenCode — you (you) — @FIX@/home/you/.local/bin/opencode"
     }
    ],
    "missing": [],
@@ -871,6 +935,15 @@
      "command": "@FIX@/home/you/.local/bin/omp",
      "option": "you (you) — @FIX@/home/you/.local/bin/omp",
      "used_by": "omp"
+    },
+    {
+     "key": "you#1",
+     "provider": "OpenCode",
+     "account": "you",
+     "operator": true,
+     "command": "@FIX@/home/you/.local/bin/opencode",
+     "option": "you (you) — @FIX@/home/you/.local/bin/opencode",
+     "used_by": "opencode"
     }
    ],
    "permissions": {
@@ -957,6 +1030,18 @@
       "arguments": [
        "--approval-mode",
        "yolo"
+      ]
+     }
+    ],
+    "opencode": [
+     {
+      "label": "Default (no arguments)",
+      "arguments": []
+     },
+     {
+      "label": "YOLO (--auto)",
+      "arguments": [
+       "--auto"
       ]
      }
     ]

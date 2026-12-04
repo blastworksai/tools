@@ -69,18 +69,18 @@ class RefreshTests(unittest.IsolatedAsyncioTestCase):
         return caught.exception.code
 
     async def test_all_definitions_without_enrollment_and_status_never_acquires(self):
-        kinds = ["Claude", "Codex", "Agy", "Grok", "Kimi", "Muse", "Claude", "Codex", "Agy", "Kimi", "Muse"]
+        kinds = ["Claude", "Codex", "Agy", "Grok", "Kimi", "Muse", "Claude", "Codex", "Agy", "Kimi", "Muse", "OpenCode"]
         self.save([definition(i, kind) for i, kind in enumerate(kinds)] + [definition(99, "OMP")])
         self.assertEqual(self.refresh.preferences({}), {"refresh_interval_seconds": 0})
-        self.assertEqual(len(self.refresh.results()["items"]), 11)
+        self.assertEqual(len(self.refresh.results()["items"]), 12)
         self.refresh.status()
         self.acquire.assert_not_called()
         started = self.refresh.request()
-        self.assertEqual((started["state"], started["total"]), ("running", 11))
+        self.assertEqual((started["state"], started["total"]), ("running", 12))
         await self.refresh.job
-        self.assertEqual(self.acquire.await_count, 6)
-        self.assertEqual(self.refresh.status()["completed"], 11)
-        self.assertEqual({spec["kind"] for spec in self.specs()}, {"claude", "codex", "agy", "grok", "kimi", "muse"})
+        self.assertEqual(self.acquire.await_count, 7)
+        self.assertEqual(self.refresh.status()["completed"], 12)
+        self.assertEqual({spec["kind"] for spec in self.specs()}, {"claude", "codex", "agy", "grok", "kimi", "muse", "opencode"})
         self.assertTrue(all(call.args[0] is self.store for call in self.acquire.call_args_list))
         exported = json.dumps(self.refresh.results())
         self.assertNotIn("source_uid", exported)

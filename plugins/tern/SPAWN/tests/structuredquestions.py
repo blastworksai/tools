@@ -23,7 +23,7 @@ GOLDEN_P2 = HERE / "structuredquestions.phase2.golden.json"       # phase 2, twe
 GOLDEN_SINGLE = HERE / "structuredquestions.single.golden.json"   # both phases, one user, one install each
 GOLDEN_TWO = HERE / "structuredquestions.twoinstall.golden.json"  # phase 2, one user, two Claude installs
 GOLDEN_SHORT = HERE / "structuredquestions.short.golden.json"     # phase 2, one user, three Claude accounts, one install
-PROVIDERS = ["claude", "codex", "kimi", "grok", "agy", "muse", "omp"]
+PROVIDERS = ["claude", "codex", "kimi", "grok", "agy", "muse", "omp", "opencode"]
 SEATS = ["claudework", "claudehome", "codexone", "codextwo", "kimione", "grokone",
          "agyone", "agytwo", "agythree", "agyfour", "museone", "ompone"]
 EINH = ["--accounts", "claude=Work,Home", "--accounts", "codex=One,Two", "--accounts", "agy=Four,Two,One,Three"]
@@ -206,7 +206,7 @@ class StructuredQuestions(unittest.TestCase):
         data = self.output(fx, "--glitch-root", str(fx.glitch))
         self.assertEqual(data["phase"], 1)
         # einh's wording: providers only, no counts and no account names.
-        self.assertEqual(data["intro"], ["Found on this machine: Claude, Codex, Kimi, Grok, Agy, Muse, OMP.", f"Glitch folder detected: {fx.glitch}."])
+        self.assertEqual(data["intro"], ["Found on this machine: Claude, Codex, Kimi, Grok, Agy, Muse, OMP, OpenCode.", f"Glitch folder detected: {fx.glitch}."])
         self.golden(GOLDEN, data, fx)
 
     def test_phase1_asks_the_gate_providers_count_and_labels(self):
@@ -218,7 +218,7 @@ class StructuredQuestions(unittest.TestCase):
                          ("Are there any providers for which you have more than one account?", ["No", "Yes"], [True, False]))
         picks = [q for q in questions(data) if q["id"].startswith("providers")]
         self.assertEqual([q["question"] for q in picks], ["Which providers have more than one account? (1 of 2)", "Which providers have more than one account? (2 of 2)"])
-        self.assertEqual([labels(q) for q in picks], [["Claude", "Codex", "Kimi", "Grok"], ["Agy", "Muse", "OMP"]])
+        self.assertEqual([labels(q) for q in picks], [["Claude", "Codex", "Kimi", "Grok"], ["Agy", "Muse", "OMP", "OpenCode"]])
         self.assertEqual([o["value"] for q in picks for o in q["options"]], PROVIDERS)
         self.assertTrue(all(q["multiSelect"] and q["when"] == {"question": "multi", "is": "Yes"} for q in picks))
         count = q_id(data, "count")
@@ -249,13 +249,13 @@ class StructuredQuestions(unittest.TestCase):
         data = self.output(fx)
         self.assertEqual([p["id"] for p in data["prompts"]], ["accounts", "count", "labels"])
         self.assertEqual(q_id(data, "count")["for_each"], {"items": [{"label": "Claude", "value": "claude"}]})
-        self.assertEqual(data["intro"][:2], ["Found on this machine: Claude.", "Not found: Codex, Kimi, Grok, Agy, Muse, OMP."])
+        self.assertEqual(data["intro"][:2], ["Found on this machine: Claude.", "Not found: Codex, Kimi, Grok, Agy, Muse, OMP, OpenCode."])
 
     def test_missing_providers_and_missing_glitch_are_said_plainly(self):
         fx = self.fixture(seats=["claudework", "claudehome"], operator_clis=["claude", "codex"])
         data = self.output(fx)
         self.assertEqual(data["intro"][0], "Found on this machine: Claude, Codex.")
-        self.assertEqual(data["intro"][1], "Not found: Kimi, Grok, Agy, Muse, OMP.")
+        self.assertEqual(data["intro"][1], "Not found: Kimi, Grok, Agy, Muse, OMP, OpenCode.")
         self.assertRegex(data["intro"][2], r"^Glitch folder: not found in .+no-system-glitch.+Glitch.+the launch folder and its parents\.$")
         p2 = self.output(fx, "--phase", "2")
         self.assertNotIn("folder", [p["id"] for p in p2["prompts"]], "no Glitch: the folder question is not asked")
@@ -287,7 +287,7 @@ class StructuredQuestions(unittest.TestCase):
             "claude-work": ("claudework", "Work"), "claude-home": ("claudehome", "Home"), "codex-one": ("codexone", "One"),
             "codex-two": ("codextwo", "Two"), "kimi": ("kimione", "Kimi"), "grok": ("grokone", "Grok"),
             "agy-four": ("agyfour", "Four"), "agy-two": ("agytwo", "Two"), "agy-one": ("agyone", "One"), "agy-three": ("agythree", "Three"),
-            "muse": ("museone", "Muse"), "omp": ("ompone", "OMP")})
+            "muse": ("museone", "Muse"), "omp": ("ompone", "OMP"), "opencode": ("you", "OpenCode")})
         mapping = q_id(data, "mapping")
         self.assertEqual((mapping["question"], labels(mapping)), ("Use this mapping?", ["Use it (Recommended)", "Change some"]))
         rows = lines(data, "mapping")
@@ -306,7 +306,7 @@ class StructuredQuestions(unittest.TestCase):
         self.assertEqual((mapping["question"], labels(mapping)), ("All agents run as you?", ["Yes (Recommended)", "Change some"]))
         self.assertEqual(lines(data, "mapping"), [], "the table is not shown when everything is the first install")
         self.assertEqual({a["id"]: a["account_label"] for a in data["derived"]["accounts"]},
-                         {p: n for p, n in zip(PROVIDERS, ["Claude", "Codex", "Kimi", "Grok", "Agy", "Muse", "OMP"])})
+                         {p: n for p, n in zip(PROVIDERS, ["Claude", "Codex", "Kimi", "Grok", "Agy", "Muse", "OMP", "OpenCode"])})
         self.assertTrue(all(a["operator"] and a["account"] == "you" for a in data["derived"]["accounts"]))
         # The common case reaches the review after: accounts gate, this confirm, the permission gate and the folder.
         self.assertEqual([p["id"] for p in data["prompts"]], ["mapping", "permissions", "permission-modes-1", "permission-modes-2", "folder", "folder-agents", "omp", "review"])
@@ -474,7 +474,7 @@ class StructuredQuestions(unittest.TestCase):
         self.assertNotIn("-n true", log, "root is never probed: only the per-account route")
         walks = [(acct, text) for acct, text in calls if "'spawn-walk'" in text]
         self.assertEqual(sorted(acct for acct, _ in walks), sorted([*SEATS, "plainuser"]), "one PATH walk per OS login account, named for a provider or not")
-        self.assertTrue(all(text.endswith("'spawn-walk' 'claude' 'codex' 'kimi' 'grok' 'agy' 'muse' 'omp'") for _, text in walks))
+        self.assertTrue(all(text.endswith("'spawn-walk' 'claude' 'codex' 'kimi' 'grok' 'agy' 'muse' 'omp' 'opencode'") for _, text in walks))
         for account in ("claudework", "grokone", "ompone"):
             provider = next(p for p in PROVIDERS if account.startswith(p))
             self.assertIn((account, f"exec '{fx.home}/{account}/.local/bin/{provider}' '--help'"), calls)
@@ -486,7 +486,7 @@ class StructuredQuestions(unittest.TestCase):
         gate = q_id(data, "perm-gate")
         self.assertEqual((gate["question"], labels(gate)), ("Do you want to set special permission modes to start some of these agents with?", ["No, all Default (Recommended)", "Yes"]))
         per = [q for q in questions(data) if q["id"].startswith("perm-") and q["id"] != "perm-gate"]
-        self.assertEqual(len(per), 12)
+        self.assertEqual(len(per), 13)
         self.assertTrue(all(q["when"] == {"question": "perm-gate", "is": "Yes"} for q in per))
         self.assertEqual(labels(q_id(data, "perm-claude-work")), ["Default (no arguments)", "YOLO (--dangerously-skip-permissions)", "Custom (type the arguments)"])
         self.assertEqual(labels(q_id(data, "perm-claude-home")), ["Default (no arguments)", "Custom (type the arguments)"], "YOLO is dropped where --help lacks it")
@@ -495,7 +495,7 @@ class StructuredQuestions(unittest.TestCase):
         self.assertEqual(yolo, {"claude-work": ["--dangerously-skip-permissions"], "codex-one": ["--dangerously-bypass-approvals-and-sandbox"], "codex-two": ["--dangerously-bypass-approvals-and-sandbox"],
                                 "kimi": ["--auto"], "grok": ["--permission-mode", "bypassPermissions"], "agy-four": ["--dangerously-skip-permissions"],
                                 "agy-two": ["--dangerously-skip-permissions"], "agy-one": ["--dangerously-skip-permissions"], "agy-three": ["--dangerously-skip-permissions"],
-                                "muse": ["--yolo"], "omp": ["--approval-mode", "yolo"]})
+                                "muse": ["--yolo"], "omp": ["--approval-mode", "yolo"], "opencode": ["--auto"]})
         self.assertEqual(data["derived"]["permissions"]["claude-home"], [{"label": "Default (no arguments)", "arguments": []}])
         self.assertNotIn("Ask when needed", json.dumps(data), "Kimi's --yolo choice is gone: einh's three choices")
 
@@ -538,6 +538,29 @@ class StructuredQuestions(unittest.TestCase):
         four = self.output(fx, *[a for r in roots for a in ("--glitch-root", str(r))], "--phase", "2")
         self.assertEqual(len(q_id(four, "glitch-root")["options"]), 3)
         self.assertTrue(any(line.startswith("More Glitch folders found, not listed as choices") and str(roots[3]) in line for line in lines(four, "folder")))
+
+    def test_opencode_present_is_discovered_with_its_auto_flag(self):
+        fx = self.fixture(seats=[], operator_clis=["opencode"], help_text="usage: opencode [--standalone] [--auto] [--continue]\n")
+        first = self.output(fx, "--glitch-root", str(fx.glitch))
+        self.assertEqual(first["intro"][0], "Found on this machine: OpenCode.")
+        data = self.output(fx, "--glitch-root", str(fx.glitch), "--phase", "2")
+        self.assertEqual([a["id"] for a in data["derived"]["accounts"]], ["opencode"])
+        self.assertEqual(data["derived"]["permissions"]["opencode"][-1], {"label": "YOLO (--auto)", "arguments": ["--auto"]})
+        self.assertIn("OpenCode runs without approval prompts.", json.dumps(data))
+        self.assertEqual(agents(data)["opencode"]["command"], str(fx.home / "you/.local/bin/opencode"))
+        self.assertEqual(agents(data)["opencode"]["provider_family"], "opencode")
+        # Without --auto in its own --help, YOLO is not offered for it.
+        bare = self.output(self.fixture(seats=[], operator_clis=["opencode"], help_text="usage: opencode [--continue]\n"), "--phase", "2")
+        self.assertEqual(bare["derived"]["permissions"]["opencode"], [{"label": "Default (no arguments)", "arguments": []}])
+
+    def test_opencode_absent_is_not_offered(self):
+        fx = self.fixture(seats=[], operator_clis=["claude", "codex"])
+        data = self.output(fx, "--glitch-root", str(fx.glitch))
+        self.assertEqual(data["intro"][0], "Found on this machine: Claude, Codex.")
+        self.assertTrue(data["intro"][1].startswith("Not found: ") and "OpenCode" in data["intro"][1])
+        p2 = self.output(fx, "--glitch-root", str(fx.glitch), "--phase", "2")
+        self.assertNotIn("opencode", [a["id"] for a in p2["derived"]["accounts"]])
+        self.assertNotIn("OpenCode", json.dumps(questions(p2)))
 
     def test_omp_service_per_omp_agent(self):
         fx = self.fixture(seats=["ompone"], operator_clis=["omp"], omp_family="moonshot")

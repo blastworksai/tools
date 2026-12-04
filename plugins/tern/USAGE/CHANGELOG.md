@@ -1,5 +1,9 @@
 # USAGE changelog
 
+## 2.5.10
+
+- OpenCode joins the provider list (SKILLS-362). A SPAWN account named OpenCode reads its Go plan through `opencode api experimental.usage.limits`, OpenCode's own experimental route that answers from the CLI's sign-in: 5-hour, weekly and monthly bars, each as percent used with its reset time. The read runs with OpenCode's update check turned off, takes no model turn and reads no token. A CLI that is not signed in shows a plain "login unavailable" row with no bars. The OpenCode row uses Tern's built-in `provider-opencode` icon and sorts after Grok.
+
 ## 2.5.5
 
 - A Claude account no longer shows "provider login expired" while its login is valid. Claude's saved access token lives hours and a running Claude can keep renewing it in memory while the saved copy stays stale; USAGE read that stale copy as an ended login. Now "login expired" means the login itself has ended (no refresh token, or `refreshTokenExpiresAt` has passed). A stale access token with a live login shows "login valid; usage updates when the provider's CLI saves a fresh token" (`access_token_stale`) and keeps the last known usage; USAGE still never refreshes or sends a stale token (SKILLS-217, found on Claude · BWAI, whose login runs to 9 December).

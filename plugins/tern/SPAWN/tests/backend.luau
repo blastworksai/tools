@@ -614,7 +614,7 @@ do
  local function argv_of(fields,mode) local r=assert(Resolution.resolve(record(fields),mode or "ordinary","posix"));return table.concat(r.arguments,"|") end
  local function fresh_of(fields) fields.command=fields.command or fields.provider;local r=assert(Resolution.resolve(managed(fields),"fresh","posix"));return table.concat(r.arguments,"|"),r.task_argument_index end
  -- records without the fields keep their argv byte for byte
- for _,provider in ipairs({"claude","codex","kimi","grok","agy","muse","omp"}) do
+ for _,provider in ipairs({"claude","codex","kimi","grok","agy","muse","omp","opencode"}) do
   same(argv_of({provider=provider,command=provider,arguments={"--keep","x y"}}),"--keep|x y","no model or effort adds no flag for "..provider)
  end
  same(fresh_of({provider="claude",fresh_executable="claude",fresh_arguments={"--keep"},task_argument_index=2}),"--keep","fresh argv unchanged without fields")
@@ -628,6 +628,25 @@ do
  same(argv_of({provider="agy",command="agy",model_selector=true,model="m1",effort="xhigh"}),"--model|m1|--effort|xhigh","agy model and effort")
  same(argv_of({provider="muse",command="muse",model_selector=true,model="m2",effort="ultra"}),"--model|m2|--reasoning-effort|ultra","muse model and effort")
  same(argv_of({provider="omp",command="omp",model_selector=true,model="anthropic/claude-sonnet-5-5",effort="medium"}),"--model=anthropic/claude-sonnet-5-5|--thinking=medium","omp joined model and thinking")
+ -- OpenCode: no model flag; --standalone plus the environment JSON, nothing without a model
+ same(argv_of({provider="opencode",command="opencode",model_selector=true,model="opencode-go/kimi-k3"}),"--standalone","opencode model adds only --standalone to argv")
+ same(argv_of({provider="opencode",command="opencode",arguments={"--auto"},model_selector=true,model="opencode-go/kimi-k3"}),"--auto|--standalone","opencode skip-permissions row keeps --auto and adds --standalone")
+ same(argv_of({provider="opencode",command="opencode",arguments={"--standalone"},model_selector=true,model="opencode-go/kimi-k3"}),"--standalone","a hand-typed --standalone is not doubled")
+ same(Executor.render(record({provider="opencode",command="opencode",model_selector=true,model="opencode-go/kimi-k3"}),"/bin/bash","linux"),
+  "SPAWN_PROVIDER=opencode OPENCODE_CONFIG_CONTENT='{\"model\":\"opencode-go/kimi-k3\"}' opencode --standalone","opencode POSIX launch line carries the model env and --standalone")
+ same(Executor.render(record({provider="opencode",command="opencode",arguments={"--auto"}}),"/bin/bash","linux"),"SPAWN_PROVIDER=opencode opencode --auto","opencode without a model starts plain, no --standalone, no env")
+ same(Executor.render(record({provider="opencode",command="opencode",arguments={"--auto"},model_selector=true,model="opencode-go/glm-5.4"}),"/bin/bash","linux"),
+  "SPAWN_PROVIDER=opencode OPENCODE_CONFIG_CONTENT='{\"model\":\"opencode-go/glm-5.4\"}' opencode --auto --standalone","opencode skip-permissions with a model")
+ local win=assert(Executor.render(record({provider="opencode",command="opencode",model_selector=true,model="opencode-go/kimi-k3"}),"pwsh.exe","windows"))
+ check(win:find("$psi.EnvironmentVariables['OPENCODE_CONFIG_CONTENT']='{\"model\":\"opencode-go/kimi-k3\"}';",1,true)~=nil and win:find("--standalone",1,true)~=nil,"opencode Windows wrapper sets the env on the child start info")
+ check(assert(Executor.render(record({provider="opencode",command="opencode"}),"pwsh.exe","windows")):find("EnvironmentVariables",1,true)==nil,"opencode Windows without a model sets no env")
+ check(Executor.render(record({provider="opencode",command="opencode",user="worker",model_selector=true,model="opencode-go/kimi-k3"}),"/bin/bash","linux")==nil,"opencode model with an OS user refuses, never drops the model")
+ for _,bad in ipairs({"kimi-k3","a/b\"c","a/b c","a/b$(x)","/x","-a/b","a/"}) do
+  check(Config.selector_identity_error(record({provider="opencode",command="opencode",model_selector=true,model=bad}))~=nil,"opencode refuses model: "..bad)
+ end
+ check(Config.selector_identity_error(record({provider="opencode",command="opencode",model_selector=true,model="opencode-go/kimi-k3"}))==nil,"opencode accepts provider/model")
+ check(Config.provider_family("opencode",nil)=="opencode","opencode family")
+ check(Resolution.resolve(managed({provider="opencode",command="opencode",fresh_executable="opencode",fresh_arguments={"--prompt"},task_argument_index=2,model_selector=true,model="opencode-go/kimi-k3"}),"fresh","posix")==nil,"managed fresh launch refuses an env-carried model")
  same(argv_of({provider="Antigravity",command="agy",model_selector=true,model="m1"}),"--model|m1","provider alias antigravity maps to agy")
  -- SKILLS-213: no fall-back to the executable name; a provider that is not one of the seven CLIs refuses selectors
  local labelled=Config.selector_identity_error(record({provider="Claude Work",command="claude",model_selector=true,model="m"}))

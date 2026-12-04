@@ -2,7 +2,7 @@
 -- Status, bar and details share account order, quota selection and freshness.
 local presentation = {}
 local snapshot = require("./snapshot")
-local PROVIDER_ORDER = { claude = 1, openai = 2, kimi = 3, muse = 4, antigravity = 5, grok = 6 }
+local PROVIDER_ORDER = { claude = 1, openai = 2, kimi = 3, muse = 4, antigravity = 5, grok = 6, opencode = 7 }
 -- Tern's StatusSegment has no width/tooltip/custom SVG API: a fixed USAGE launcher plus one
 -- segment per account the owner ticked in USAGE settings, bounded by MAX_ACCOUNT_SEGMENTS.
 presentation.LAUNCHER_TEXT = "USAGE"
@@ -14,7 +14,7 @@ presentation.MUSE_WAITING = "Awaiting usage after a turn"
 presentation.icons = {
 	claude = "provider-anthropic", openai = "provider-openai-codex",
 	kimi = "provider-kimi-code", muse = "provider-meta", antigravity = "provider-google-antigravity",
-	grok = "provider:xai", omp = "pi-mark",
+	grok = "provider:xai", opencode = "provider-opencode", omp = "pi-mark",
 }
 
 function presentation.ordered_accounts(accounts: { any }): { any }

@@ -17,7 +17,7 @@ from usage_service.protocol import ServiceError
 
 PROVIDERS = {"claude": "claude", "codex": "openai", "openai": "openai",
              "agy": "antigravity", "antigravity": "antigravity", "kimi": "kimi",
-             "muse": "muse", "grok": "grok", "omp": "omp"}
+             "muse": "muse", "grok": "grok", "opencode": "opencode", "omp": "omp"}
 LOCAL_SCOPES = {"host:local", "host:localhost"}
 # SPAWN launch/UI and provider-family declarations do not change account identity.
 # Keep all other fields, including future selectors, in the semantic definition.

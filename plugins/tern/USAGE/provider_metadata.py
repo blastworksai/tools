@@ -35,9 +35,10 @@ ENDPOINTS = frozenset({"https://www.googleapis.com/oauth2/v2/userinfo"})
 COMMANDS = frozenset({
     ("claude", "auth", "status", "--json"),
     ("muse", "usage", "--json"),
+    ("opencode", "api", "experimental.usage.limits"),
 })
-KINDS = frozenset({"kimi", "claude", "codex", "agy", "muse", "grok"})
-PROVIDERS = frozenset({"kimi", "claude", "codex", "openai", "antigravity", "muse", "grok"})
+KINDS = frozenset({"kimi", "claude", "codex", "agy", "muse", "grok", "opencode"})
+PROVIDERS = frozenset({"kimi", "claude", "codex", "openai", "antigravity", "muse", "grok", "opencode"})
 FIELDS = frozenset({"principal", "principal_kind", "label", "plan", "organization",
                     "organization_id", "workspace", "workspace_id", "tenant", "tenant_id"})
 SECRET_KEY = re.compile(r"token|secret|password|api[_-]?key|authorization|credential|^(access|refresh|key)$", re.I)
@@ -49,6 +50,7 @@ PROFILE_SELECTORS = {
     "agy": frozenset({"TZ"}),
     "muse": frozenset({"XDG_CONFIG_HOME", "TZ"}),
     "grok": frozenset({"TZ"}),
+    "opencode": frozenset({"TZ"}),
 }
 
 
@@ -188,6 +190,10 @@ class SourceIO:
             # Muse's launcher otherwise checks/downloads updates before
             # dispatching even its read-only usage command.
             execution_env = {**self.env, "MUSE_NO_AUTO_UPDATE": "1"}
+        if tuple(argv) == ("opencode", "api", "experimental.usage.limits"):
+            # OpenCode otherwise checks for an update before dispatching; the
+            # quota route reads the CLI's own sign-in and never starts a model turn.
+            execution_env = {**self.env, "OPENCODE_DISABLE_AUTOUPDATE": "1"}
         # Claude auth status is read-only: never call login or token refresh.
         try:
             value = json.loads(bounded_process([executable, *argv[1:]], execution_env))

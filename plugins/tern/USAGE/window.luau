@@ -39,7 +39,7 @@ local pushed: { [number]: string } = {}
 
 local PROVIDER_LABELS: { [string]: string } = {
 	claude = "Claude", openai = "OpenAI", kimi = "Kimi", muse = "Muse",
-	antigravity = "Antigravity", grok = "Grok",
+	antigravity = "Antigravity", grok = "Grok", opencode = "OpenCode",
 }
 local SYNC_LABELS: { [string]: string } = {
 	unpaired = "Unpaired", paired = "Paired", connected = "Connected", disconnected = "Disconnected", paused = "Paused",

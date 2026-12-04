@@ -523,6 +523,9 @@ def collect(provider, home, env, io, command=None):
             # credential cache has enough account fields for canonical identity.
             account = None
         return account, quota
+    elif provider == "opencode":
+        # OpenCode's own sign-in answers; there is no account identity to link.
+        return None, collect_usage(provider, home, env, io)
     else:
         raise Unavailable("source_profile_invalid")
     return account, {"provider": provider, "windows": windows, "observed_at_ms": observed,

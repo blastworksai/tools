@@ -23,7 +23,7 @@ local INTENT_KINDS = { record = true, setup = true, result = true, readiness = t
 local OBSOLETE_OPS = { resolve_attempt = true, resolve_lost_attempts = true }
 local OBSOLETE_NOTICE = "An old Mark-no-longer-running request was cleared; SPAWN now does this automatically"
 local MODES = { ["native-agent"] = "Native OMP", ["local-terminal"] = "Terminal", ["ssh-command"] = "SSH terminal", ["setup-default"] = "Setup default" }
-local COLORS: { [string]: string } = { claude = "orange", codex = "green", kimi = "teal", muse = "blue", agy = "red", grok = "yellow", omp = "purple" }
+local COLORS: { [string]: string } = { claude = "orange", codex = "green", kimi = "teal", muse = "blue", agy = "red", grok = "yellow", omp = "purple", opencode = "pink" }
 local ProviderIcons = require("./provider_icons")
 local ICONS: { [string]: string } = ProviderIcons.ICONS
 local icon_errors = {}

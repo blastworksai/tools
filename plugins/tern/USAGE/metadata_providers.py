@@ -201,6 +201,58 @@ def _usage_window(document, key, observed_at_ms):
     return result
 
 
+OPENCODE_UNKNOWN = "OpenCode usage unavailable for this source context"
+OPENCODE_WINDOWS = (("rolling", "five_hour", 300), ("weekly", "seven_day", 10080), ("monthly", "monthly", 43200))
+
+
+def _opencode_usage(home: Path, env: dict[str, str], io) -> dict:
+    """Project `opencode api experimental.usage.limits` (OpenCode's official, experimental route).
+
+    The CLI answers `{"data": {"go": {"rolling"|"weekly"|"monthly":
+    {"percent": int used 0-100, "limited": bool, "resetsAt": int epoch ms}}}}`;
+    `data` is null when the CLI is not signed in, which is a plain
+    local_login_unavailable state with no bars. The route uses OpenCode's own
+    sign-in: no token is read, copied or sent from here.
+    """
+    try:
+        if env.get("USAGE_SOURCE_KIND") != "opencode":
+            _unknown()
+        if env.get("HOME") and Path(env["HOME"]) != home:
+            _unknown()
+        document = _object(io.run_json(["opencode", "api", "experimental.usage.limits"], env))
+        observed = int(time.time() * 1000)
+        result = {"provider": "opencode", "windows": [], "observed_at_ms": observed}
+        data = document.get("data")
+        if data is None:
+            result["unavailable_reason"] = "local_login_unavailable"
+            return result
+        go = _object(data).get("go")
+        if go is None:
+            result["unavailable_reason"] = "unavailable"
+            return result
+        go = _object(go)
+        for field, key, minutes in OPENCODE_WINDOWS:
+            value = go.get(field)
+            if value is None:
+                continue
+            value = _object(value)
+            percent = value.get("percent")
+            if type(percent) is not int or not 0 <= percent <= 100:
+                _unknown()
+            if value.get("limited") is True:
+                percent = 100
+            entry = {"key": key, "pool": "default", "used": percent, "remaining": 100 - percent,
+                     "observed_at_ms": observed, "window_duration_mins": minutes}
+            if value.get("resetsAt") is not None:
+                entry["resets_at_ms"] = _usage_timestamp(value["resetsAt"])
+            result["windows"].append(entry)
+        if not result["windows"]:
+            result["unavailable_reason"] = "unavailable"
+        return result
+    except Exception:
+        raise ValueError(OPENCODE_UNKNOWN) from None
+
+
 def collect_usage(provider: str, home: Path, env: dict[str, str], io) -> dict:
     """Project Muse's schemaVersion=1 CLI report, not internal serde fields.
 
@@ -208,6 +260,8 @@ def collect_usage(provider: str, home: Path, env: dict[str, str], io) -> dict:
     Reading it cannot advance the measurement time. A missing allowance is not
     zero usage; obtaining one requires a real turn outside this integration.
     """
+    if provider == "opencode":
+        return _opencode_usage(home, env, io)
     try:
         if provider != "muse" or env.get("USAGE_SOURCE_KIND") != "muse":
             _unknown()

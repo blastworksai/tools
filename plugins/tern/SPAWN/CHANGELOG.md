@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.10
+
+- **OpenCode is a SPAWN provider.** It gets Tern's built-in `provider-opencode` tab icon, a `pink` tab colour, guided-setup discovery and a model list (`opencode models`). OpenCode has no model flag, so a row's model starts `opencode --standalone` with `OPENCODE_CONFIG_CONTENT={"model":"<provider/model>"}` set in the child's environment on Linux, macOS and Windows; a row without a model starts plain `opencode`. The model is refused with an OS user or a managed fresh launch instead of being dropped. An OpenCode-only pane is not watched by TODO (SKILLS-362).
+
 ## 0.7.7
 
 - **The Windows helper tightens reply validation.** After the reply binding checks pass, the helper reports `invalid_schema` for a malformed `action_id` or an assignment digest string with uppercase hex. It reports `binding_mismatch` for a startup handle or owner with a trailing line break. It reports a missing reply header field as `invalid_schema` before it compares the reply binding (SKILLS-309).

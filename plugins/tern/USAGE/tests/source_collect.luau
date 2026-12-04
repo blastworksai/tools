@@ -49,7 +49,7 @@ local function result(provider, measured)
 		items = { { scope_id = "host:other", id = "account", revision = "definition", provider = provider,
 			label = "Account", response = response } } }
 end
-for _, provider in { "claude", "openai", "antigravity", "grok", "kimi", "muse" } do
+for _, provider in { "claude", "openai", "antigravity", "grok", "kimi", "muse", "opencode" } do
 	local projected = assert(source.project(result(provider)))
 	local reading = projected.readings[1]
 	check(reading.provider == provider and reading.canonical_id ~= nil and reading.usage_source == "headless",
@@ -59,6 +59,12 @@ for _, provider in { "claude", "openai", "antigravity", "grok", "kimi", "muse" }
 	check(projected.roster.scopes[1].accounts[1].reading_ids[1] == reading.id, "every definition binds directly to its source reading without enrollment")
 	check(#projected.roster.scopes[1].consumers == 1 and #projected.readings == 1, "OMP remains a consumer not a quota account")
 end
+-- OpenCode answers with no account identity: its bars still publish, unlinked.
+local opencode_result = result("opencode")
+opencode_result.items[1].response.metadata = nil
+local opencode_reading = assert(source.project(opencode_result)).readings[1]
+check(opencode_reading.provider == "opencode" and opencode_reading.canonical_id == nil and #opencode_reading.windows == 1
+	and opencode_reading.windows[1].used == 28, "an OpenCode read without an identity still publishes its window")
 local elsewhere = result()
 elsewhere.source.device_id = "other-device"
 check(assert(source.project(elsewhere)).readings[1].id ~= assert(source.project(result())).readings[1].id,

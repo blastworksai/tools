@@ -25,7 +25,7 @@ BUNDLE = ("provider_metadata.py", "metadata_providers.py",
           "usage_service/__init__.py", "usage_service/process_supervisor.py", "usage_service/readers.py")
 # SPAWN provider -> the provider CLI whose login USAGE reads.
 KINDS = {"claude": "claude", "openai": "codex", "kimi": "kimi", "muse": "muse",
-         "antigravity": "agy", "grok": "grok"}
+         "antigravity": "agy", "grok": "grok", "opencode": "opencode"}
 # Helper error codes that pass through; anything else is reported generically.
 ERRORS = frozenset({"local_login_unavailable", "web_login_expired", "unparsed", "vendor_usage_unavailable",
                     "source_timeout", "source_usage_unavailable", "source_profile_invalid",

@@ -10,6 +10,7 @@ M.ICONS = {
 	agy = "provider-google-antigravity",
 	grok = "provider:xai",
 	omp = "pi-mark",
+	opencode = "provider-opencode",
 } :: { [string]: string }
 -- An unknown provider keeps a generic mark instead of a blank cell.
 M.FALLBACK = "sparkle"

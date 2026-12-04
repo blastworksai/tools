@@ -19,6 +19,10 @@ local CLIS = {
 		model = { flag = "--model" },
 		effort = { flag = "--reasoning-effort", also = { "--effort" }, values = { "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra" } },
 	},
+	-- OpenCode has no model flag on its interactive command (`--model` and `-m` are refused). The model travels
+	-- as the environment JSON OPENCODE_CONFIG_CONTENT, and --standalone gives the TUI its own server so the
+	-- environment reaches it (the shared background service would not see it). No model: plain `opencode`.
+	opencode = { model = { env = "OPENCODE_CONFIG_CONTENT", standalone = "--standalone" } },
 	-- OMP's help writes its options as --model=<value> and --thinking=<value>.
 	omp = {
 		model = { flag = "--model", joined = true },
@@ -29,7 +33,7 @@ local CLIS = {
 -- where the CLI's own --help documents a headless read-only listing, the argv that lists its models.
 -- Findings (18 Nov 2026, each CLI's --help and a read-only run): grok `models` lists offline; agy
 -- `models` needs a signed-in account; omp `models --json` lists the account's catalog; claude, codex,
--- kimi and muse have no model-list command (claude lists models only inside a session, codex has no
+-- opencode `models` lists bare provider/model ids offline. kimi and muse have no model-list command (claude lists models only inside a session, codex has no
 -- list subcommand, kimi `provider list` shows counts only, muse `model-profile` needs an id).
 local HELP = {
 	claude = "Passed as --model (an alias such as sonnet or a full model name); effort is --effort. Empty keeps Claude's own default.",
@@ -39,11 +43,14 @@ local HELP = {
 	agy = "Passed as --model; effort is --effort. Empty keeps Agy's own default.",
 	muse = "Passed as --model; effort is --reasoning-effort. Empty keeps Muse's own default.",
 	omp = "Passed as --model= (fuzzy, or provider/id); effort is --thinking=. Empty keeps OMP's own default.",
+	opencode = "A provider/model id such as opencode-go/kimi-k3 (run `opencode models` to list them). SPAWN starts OpenCode with --standalone and sets OPENCODE_CONFIG_CONTENT to {\"model\":\"<id>\"}. OpenCode has no effort setting here. Empty keeps OpenCode's own default (plain opencode).",
 }
 local LISTERS = {
 	grok = { "grok", "models" },
 	agy = { "agy", "models" },
 	omp = { "omp", "models", "--json", "--no-extensions" },
+	-- `opencode models` prints one bare provider/model id per line (measured, OpenCode 2.4.4).
+	opencode = { "opencode", "models" },
 }
 local ALIASES = { antigravity = "agy" }
 -- The ONE program-name normalization (also used by config.luau for ordinary launches): lower case,
@@ -112,7 +119,9 @@ function Selectors.parse_models(key: string?, output: any, decode: ((string) -> 
 	end
 	for line in string.gmatch(output, "[^\r\n]+") do
 		-- grok: "  * grok-4.6 (default)" and "  - grok-4.5": a bullet, one id, an optional note.
-		local id = string.match(line, "^%s*[%*%-]%s+([^%s]+)%s*$") or string.match(line, "^%s*[%*%-]%s+([^%s]+)%s+%b()%s*$")
+		-- opencode: a bare "provider/model" line, nothing else on it.
+		local bare = if key == "opencode" then string.match(line, "^%s*([%w%._%-]+/[^%s]+)%s*$") else nil
+		local id = bare or string.match(line, "^%s*[%*%-]%s+([^%s]+)%s*$") or string.match(line, "^%s*[%*%-]%s+([^%s]+)%s+%b()%s*$")
 		add(id)
 	end
 	return ids
@@ -142,6 +151,7 @@ function Selectors.flags(key: string?, model: any, effort: any): { string }
 	local flags = {}
 	if cli == nil then return flags end
 	local function add(entry, value)
+		if entry.env ~= nil then table.insert(flags, entry.standalone); return end
 		if entry.joined then table.insert(flags, entry.flag .. "=" .. value) else table.insert(flags, entry.flag); table.insert(flags, value) end
 	end
 	if model ~= nil then add(cli.model, model) end
@@ -149,9 +159,25 @@ function Selectors.flags(key: string?, model: any, effort: any): { string }
 	return flags
 end
 local function names(entry: any): { string }
-	local list = { entry.flag }
+	local list = {}
+	if entry.flag ~= nil then table.insert(list, entry.flag) end
 	for _, name in ipairs(entry.also or {}) do table.insert(list, name) end
 	return list
+end
+-- The environment a model needs instead of a flag (OpenCode), as { name, value } pairs, or nil. The id is
+-- validated by model_error (plus the provider/model shape for OpenCode), so it holds no quote or backslash and
+-- the JSON text can be built by concatenation.
+function Selectors.env(key: string?, model: any): { { name: string, value: string } }?
+	local cli = if key ~= nil then CLIS[key] else nil
+	if cli == nil or cli.model.env == nil or model == nil or Selectors.model_error(model) ~= nil or Selectors.model_shape_error(key, model) ~= nil then return nil end
+	return { { name = cli.model.env, value = '{"model":"' .. model .. '"}' } }
+end
+-- CLI-specific shape of a model id; OpenCode names its models provider/model.
+function Selectors.model_shape_error(key: string?, model: any): string?
+	if key == "opencode" and (type(model) ~= "string" or not string.match(model, "^[%w%._%-]+/[%w%._:/@+%-%[%]]+$")) then
+		return "OpenCode model must be a provider/model id such as opencode-go/kimi-k3"
+	end
+	return nil
 end
 -- The program's own option region: from `first` up to its own `--` (text after it is positional).
 function Selectors.region(argv: { string }, first: number?): { string }

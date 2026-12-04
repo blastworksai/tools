@@ -1,7 +1,7 @@
 {
  "phase": 1,
  "intro": [
-  "Found on this machine: Claude, Codex, Kimi, Grok, Agy, Muse, OMP.",
+  "Found on this machine: Claude, Codex, Kimi, Grok, Agy, Muse, OMP, OpenCode.",
   "Glitch folder detected: @FIX@/glitch."
  ],
  "prompts": [
@@ -92,6 +92,12 @@
        "description": "More than one OMP account.",
        "preselected": false,
        "value": "omp"
+      },
+      {
+       "label": "OpenCode",
+       "description": "More than one OpenCode account.",
+       "preselected": false,
+       "value": "opencode"
       }
      ],
      "when": {
@@ -236,6 +242,11 @@
    {
     "name": "OMP",
     "cli": "omp",
+    "found": true
+   },
+   {
+    "name": "OpenCode",
+    "cli": "opencode",
     "found": true
    }
   ],

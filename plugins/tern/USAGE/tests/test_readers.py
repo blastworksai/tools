@@ -242,7 +242,7 @@ class ParsingTests(unittest.TestCase):
         self.assertEqual([(value["key"], value["used"]) for value in windows], [("seven_day", 40)])
 
     def test_every_provider_crosses_same_bounded_projection(self):
-        for provider in ("claude", "openai", "antigravity", "grok", "kimi", "muse"):
+        for provider in ("claude", "openai", "antigravity", "grok", "kimi", "muse", "opencode"):
             raw = {"provider": provider, "observed_at_ms": AT, "windows": [readers.window(
                 "five_hour", "pool", 12, AT, duration=300)], "credential": "LOCAL_SECRET"}
             projected = helper.project_usage(raw, {"LOCAL_SECRET"})
@@ -682,6 +682,24 @@ for line in sys.stdin:
             metadata, value = readers.collect("muse", Path("/source"), {"USAGE_SOURCE_KIND": "muse"}, None)
         self.assertIsNone(metadata)
         self.assertEqual(value, quota)
+
+    def test_opencode_reads_its_own_limits_without_an_identity(self):
+        class IO:
+            commands = []
+            def run_json(self, argv, env):
+                self.commands.append(list(argv))
+                return {"data": {"go": {"rolling": {"percent": 40, "limited": False, "resetsAt": AT + 3600000},
+                                        "weekly": {"percent": 10, "limited": False, "resetsAt": AT + 86400000}}}}
+        io = IO()
+        env = {"HOME": "/source", "USAGE_SOURCE_KIND": "opencode"}
+        metadata, value = readers.collect("opencode", Path("/source"), env, io)
+        self.assertIsNone(metadata)
+        self.assertEqual(io.commands, [["opencode", "api", "experimental.usage.limits"]])
+        self.assertEqual([(w["key"], w["used"]) for w in value["windows"]], [("five_hour", 40), ("seven_day", 10)])
+        self.assertEqual(helper.project_usage(value, set())["provider"], "opencode")
+        # A reading under another kind is never an OpenCode reading.
+        with self.assertRaises(ValueError):
+            readers.collect("opencode", Path("/source"), {"HOME": "/source", "USAGE_SOURCE_KIND": "muse"}, io)
 
 
 class KeychainTests(unittest.TestCase):

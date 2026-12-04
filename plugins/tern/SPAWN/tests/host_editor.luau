@@ -695,7 +695,8 @@ local argsy=record('argsy');argsy.provider='kimi';argsy.account_label='Work';arg
 local sameLabel=record('same-label');sameLabel.provider=argsy.provider;sameLabel.account_label=argsy.account_label
 local off=record('off');off.enabled=false;off.account_label='disabled@example.invalid'
 local needs=record('needs');needs.review_required=true;needs.review_reason='Review the new command';needs.account_label='review@example.invalid'
-table.insert(roster,sameLabel);table.insert(roster,argsy);table.insert(roster,off);table.insert(roster,needs)
+local ocRow=record('oc-row');ocRow.provider='opencode';ocRow.command='opencode';ocRow.account_label='Go'
+table.insert(roster,ocRow);table.insert(roster,sameLabel);table.insert(roster,argsy);table.insert(roster,off);table.insert(roster,needs)
 check(A.edit(state.binding,snapshot().config_revision,'replace-records',{records=roster}),'seed launchable, disabled and needs-review records')
 refresh()
 definition.event(state,{ev='action',id='main',act='page',value='start'},cx)
@@ -738,6 +739,8 @@ local namesake=rows[#rows-3]
 local blocked=rows[#rows-1]
 local review=rows[#rows]
 local readyButton=available.c[3]
+local ocRow_=rows[#rows-4];local ocIcon=ocRow_.c[1]
+check(ocIcon.k=='icon' and ocIcon.p.name=='provider-opencode' and ocRow_.c[2].c[1].p.spans[1]=='opencode','an OpenCode row shows the built-in provider-opencode icon beside its provider name')
 local availableLabel=available.c[2].c[1].p.title
 local namesakeLabel=namesake.c[2].c[1].p.title
 local blockedLabel=blocked.c[2].c[1].p.title
@@ -858,8 +861,8 @@ end
 do
  local Sel=load('selectors')
  local json=runtime.json
- check(Sel.lister('grok')[2]=='models' and Sel.lister('claude')==nil and Sel.lister('codex')==nil and Sel.lister('kimi')==nil and Sel.lister('muse')==nil,'only grok, agy and omp have a documented headless listing')
- for _,cli in ipairs({'claude','codex','kimi','grok','agy','muse','omp'}) do check(type(Sel.helper(cli))=='string' and Sel.helper(cli):find('Empty keeps',1,true)~=nil,'helper text for '..cli) end
+ check(Sel.lister('grok')[2]=='models' and Sel.lister('claude')==nil and Sel.lister('codex')==nil and Sel.lister('kimi')==nil and Sel.lister('muse')==nil and Sel.lister('opencode')[2]=='models','only grok, agy, omp and opencode have a documented headless listing')
+ for _,cli in ipairs({'claude','codex','kimi','grok','agy','muse','omp','opencode'}) do check(type(Sel.helper(cli))=='string' and Sel.helper(cli):find('Empty keeps',1,true)~=nil,'helper text for '..cli) end
  check(Sel.helper('claude'):find('--model',1,true)~=nil and Sel.helper('claude'):find('--effort',1,true)~=nil and Sel.helper('muse'):find('--reasoning-effort',1,true)~=nil and Sel.helper('omp'):find('--thinking=',1,true)~=nil and Sel.helper('codex'):find('-m',1,true)~=nil,'helper text names the real flags')
  local grok_out='You are not authenticated.\n\nDefault model: grok-4.6\n\nAvailable models:\n  * grok-4.6 (default)\n  - grok-4.5\n'
  local ids=Sel.parse_models('grok',grok_out)
@@ -870,6 +873,10 @@ do
  local omp=Sel.parse_models('omp','{"models":["openai/gpt-5.2",{"id":"x-1"},{"nope":1}]}',json.decode)
  check(#omp==2 and omp[1]=='openai/gpt-5.2' and omp[2]=='x-1','omp listing accepts id strings and id tables')
  check(#Sel.parse_models('omp','not json',json.decode)==0 and #Sel.parse_models('grok',nil)==0,'garbage yields no ids')
+ local oc_out='opencode/big-pickle\nopencode-go/kimi-k3\nopencode-go/glm-5.4\nopencode-go/kimi-k3\nnot a model line\n'
+ local oids=Sel.parse_models('opencode',oc_out)
+ check(#oids==3 and oids[1]=='opencode/big-pickle' and oids[2]=='opencode-go/kimi-k3' and oids[3]=='opencode-go/glm-5.4','opencode bare provider/model lines parse to ids, duplicates and prose dropped')
+ check(#Sel.parse_models('grok','opencode-go/kimi-k3\n')==0,'a bare line is only an id for opencode')
  local g=record('listgrok');g.provider='grok';g.command='grok';g.account_label='G';g.cwd='/project'
  local c=record('listclaude');c.provider='claude';c.command='claude';c.account_label='C'
  local prior=clone(snapshot().records);local list=clone(prior);table.insert(list,g);table.insert(list,c)

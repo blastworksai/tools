@@ -38,7 +38,7 @@ end
 -- Declaration describes the underlying provider, never the running account/model.
 local PROVIDER_FAMILIES = {
 	claude = "anthropic", anthropic = "anthropic", codex = "openai", openai = "openai",
-	kimi = "moonshot", grok = "xai", agy = "google", antigravity = "google", muse = "meta",
+	kimi = "moonshot", grok = "xai", agy = "google", antigravity = "google", muse = "meta", opencode = "opencode",
 }
 function Config.provider_family(provider: any, declaration: any): (string?, string?)
 	local known = if type(provider) == "string" then PROVIDER_FAMILIES[string.lower(provider)] else nil
@@ -455,8 +455,12 @@ function Config.selector_identity_error(record: any): string?
 		if why ~= nil then return why end
 	end
 	local key = Selectors.provider_key(record.provider)
+	if record.model_selector == true and key ~= nil then
+		local shape = Selectors.model_shape_error(key, record.model)
+		if shape ~= nil then return shape end
+	end
 	if key == nil then
-		return "Model and effort need a known CLI as the provider (Claude, Codex, Kimi, Grok, Agy, Muse or OMP). The provider is " .. tostring(record.provider) .. "; clear model and effort, or set the provider to the CLI this agent runs."
+		return "Model and effort need a known CLI as the provider (Claude, Codex, Kimi, Grok, Agy, Muse, OMP or OpenCode). The provider is " .. tostring(record.provider) .. "; clear model and effort, or set the provider to the CLI this agent runs."
 	end
 	local seen = false
 	local modes, ambiguous = launch_modes(record)

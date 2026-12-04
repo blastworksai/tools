@@ -31,7 +31,7 @@ if ($Rest.Count -gt 0 -and $Rest[0] -eq '--check-args') {
     ';' = 'a semicolon (;)'; '&' = 'an ampersand (&)'; '|' = 'a vertical bar (|)'; '<' = 'a less-than sign (<)'; '>' = 'a greater-than sign (>)'
     '(' = 'a parenthesis (()'; ')' = 'a parenthesis ())'; '{' = 'a brace ({)'; '}' = 'a brace (})'; '*' = 'an asterisk (*)'; '?' = 'a question mark (?)'
     '!' = 'an exclamation mark (!)'; '#' = 'a hash sign (#)'; '~' = 'a tilde (~)' }
-  if ($Rest.Count -lt 2 -or $Rest[1] -cnotmatch '^(claude|codex|kimi|grok|agy|muse|omp)$') { Refuse 'SPAWN knows no such CLI.' }
+  if ($Rest.Count -lt 2 -or $Rest[1] -cnotmatch '^(claude|codex|kimi|grok|agy|muse|omp|opencode)$') { Refuse 'SPAWN knows no such CLI.' }
   $words = @($Rest | Select-Object -Skip 2)
   if ($words.Count -lt 1) { Refuse 'Type at least one argument.' }
   if ($words.Count -gt 256) { Refuse 'At most 256 arguments.' }
@@ -160,9 +160,9 @@ function Get-OmpFamily([string]$ConfigPath) {
 }
 $operator = [Environment]::UserName
 $userHome = $env:USERPROFILE
-$clis = @('claude', 'codex', 'kimi', 'grok', 'agy', 'muse', 'omp')
-$pname = @{ claude = 'Claude'; codex = 'Codex'; kimi = 'Kimi'; grok = 'Grok'; agy = 'Agy'; muse = 'Muse'; omp = 'OMP' }
-$pfam = @{ claude = 'anthropic'; codex = 'openai'; kimi = 'moonshot'; grok = 'xai'; agy = 'google'; muse = 'meta'; omp = '' }
+$clis = @('claude', 'codex', 'kimi', 'grok', 'agy', 'muse', 'omp', 'opencode')
+$pname = @{ claude = 'Claude'; codex = 'Codex'; kimi = 'Kimi'; grok = 'Grok'; agy = 'Agy'; muse = 'Muse'; omp = 'OMP'; opencode = 'OpenCode' }
+$pfam = @{ claude = 'anthropic'; codex = 'openai'; kimi = 'moonshot'; grok = 'xai'; agy = 'google'; muse = 'meta'; omp = ''; opencode = 'opencode' }
 # The YOLO choice per provider: the flag its installed --help must show, its value (or empty), argv, consequence.
 $yolo = @{
   claude = @('--dangerously-skip-permissions', '', '--dangerously-skip-permissions', 'Claude acts without asking first.')
@@ -172,6 +172,7 @@ $yolo = @{
   grok = @('--permission-mode', 'bypassPermissions', '--permission-mode bypassPermissions', 'Grok skips its permission checks.')
   muse = @('--yolo', '', '--yolo', 'Muse runs without approval prompts.')
   omp = @('--approval-mode', 'yolo', '--approval-mode yolo', 'OMP runs tools without approval.')
+  opencode = @('--auto', '', '--auto', 'OpenCode runs without approval prompts.')
 }
 $dash = [string][char]0x2014
 function Opt($label, $desc, $pre, $extra) {
@@ -282,7 +283,7 @@ $labelsOf = [ordered]@{}
 foreach ($v in $answers) {
   if (-not $v.Contains('=')) { Refuse 'An --accounts answer needs the form <cli>=<label>,<label>.' }
   $cli = $v.Substring(0, $v.IndexOf('=')); $lab = $v.Substring($v.IndexOf('=') + 1)
-  if ($cli -cnotmatch '^(claude|codex|kimi|grok|agy|muse|omp)$') { Refuse 'SPAWN knows no CLI with that name.' }
+  if ($cli -cnotmatch '^(claude|codex|kimi|grok|agy|muse|omp|opencode)$') { Refuse 'SPAWN knows no CLI with that name.' }
   if (-not $found[$cli]) { Refuse "No $($pname[$cli]) was found on this machine, so it cannot have accounts." }
   if ($labelsOf.Contains($cli)) { Refuse "$($pname[$cli]) accounts were given twice." }
   $parts = @($lab -split ',', 0)

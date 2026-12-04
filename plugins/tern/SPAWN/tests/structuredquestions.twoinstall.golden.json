@@ -182,6 +182,11 @@
     "name": "OMP",
     "cli": "omp",
     "found": false
+   },
+   {
+    "name": "OpenCode",
+    "cli": "opencode",
+    "found": false
    }
   ],
   "accounts": [

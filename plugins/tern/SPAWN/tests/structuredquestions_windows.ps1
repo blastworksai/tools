@@ -16,12 +16,14 @@ Shim 'kimi.cmd' @('echo usage: kimi [--yolo-extra] [--auto-approve]')           
 Shim 'grok.cmd' @('echo   --approval-mode MODE', 'echo   MODEL   pick a model (always-ask^|yolo)', 'echo   --permission-mode MODE', 'echo   MODEL   bypassPermissions')   # sibling entries, not continuations
 Shim 'omp.cmd' @('echo   --approval-mode=^<value^>   Override (always-ask^|always-ask-cached^|write^|yolo)')   # real omp layout
 Shim 'muse.cmd' @('echo   --yolo   run without prompts')
+Shim 'opencode.cmd' @('echo   --auto   auto-approve permissions')
 # A second Claude install in its own folder, as a PowerShell script: started the way SPAWN starts a .ps1.
 Set-Content -LiteralPath (Join-Path $second 'claude.ps1') -Value "Write-Output 'usage: claude [--dangerously-skip-permissions]'" -Encoding ASCII
+$searchOverride = ''
 function Run([string[]]$extra) {
   $info = New-Object System.Diagnostics.ProcessStartInfo
   $info.FileName = (Get-Process -Id $PID).Path
-  $info.Arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $Script + '" -SearchPath "' + $Dir + ';' + $second + '" -Cwd "' + $Dir + '" -TimeoutSeconds ' + $Timeout + ' ' + ($extra -join ' ')
+  $info.Arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $Script + '" -SearchPath "' + $(if ($searchOverride) { $searchOverride } else { $Dir + ';' + $second }) + '" -Cwd "' + $Dir + '" -TimeoutSeconds ' + $Timeout + ' ' + ($extra -join ' ')
   $info.UseShellExecute = $false; $info.RedirectStandardOutput = $true; $info.RedirectStandardError = $true
   $info.StandardOutputEncoding = New-Object System.Text.UTF8Encoding($false)
   $child = [System.Diagnostics.Process]::Start($info)
@@ -37,6 +39,12 @@ $p1 = Run @()
 $p2 = Run @('--phase', '2', '--accounts', 'claude=Main,acct2')
 $me = [Environment]::UserName
 $remap = Run @('--phase', '2', '--accounts', 'claude=Main,acct2', '--map', ('claude-main=' + (Join-Path $second 'claude.ps1')), '--map', ('claude-main=' + $me + '#1'))
+$bare = Join-Path $Dir 'bare'   # a folder holding only codex: OpenCode is absent
+New-Item -ItemType Directory -Path $bare -Force | Out-Null
+Set-Content -LiteralPath (Join-Path $bare 'codex.cmd') -Value @('@echo off', 'echo usage: codex [--dangerously-bypass-approvals-and-sandbox]') -Encoding ASCII
+$searchOverride = $bare
+$absent = Run @('--phase', '2')
+$searchOverride = ''
 $ok = Run @('--check-args', 'omp', '--profile', 'work')
 $no = Run @('--check-args', 'omp', '--ok', 'a;b')
 $sw.Stop()
@@ -45,7 +53,7 @@ $leftCount = $left.Count
 $left | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }   # tidy only what this test started
 if (-not $p1.raw -or -not $p2.raw) { ('{"json_parsed":false,"why":"stdout never closed or was empty","stderr":' + (($p1.err + $p2.err) | ConvertTo-Json) + ',"survivors_after_timeout":' + $leftCount + '}'); 'VERDICT FAIL'; exit 1 }
 [IO.File]::WriteAllText((Join-Path $Dir 'phase1.json'), $p1.raw); [IO.File]::WriteAllText((Join-Path $Dir 'phase2.json'), $p2.raw)
-$d1 = $p1.raw | ConvertFrom-Json; $d2 = $p2.raw | ConvertFrom-Json
+$dAbsent = $absent.raw | ConvertFrom-Json; $d1 = $p1.raw | ConvertFrom-Json; $d2 = $p2.raw | ConvertFrom-Json
 $q2 = @($d2.prompts | ForEach-Object { $_.questions })
 function Yolo($id) { [bool](@($q2 | Where-Object { $_.id -eq "perm-$id" } | ForEach-Object { $_.options } | Where-Object { $_.label -like 'YOLO*' }).Count) }
 $dash = [string][char]0x2014
@@ -54,14 +62,15 @@ $main = $accounts | Where-Object { $_.id -eq 'claude-main' }; $acct2 = $accounts
 $mapping = $q2 | Where-Object { $_.id -eq 'mapping' }
 $result = [ordered]@{
   host = $PSVersionTable.PSVersion.ToString(); seconds = [math]::Round($sw.Elapsed.TotalSeconds, 1); json_parsed = $true
-  phase1_intro = ($d1.intro[0] -eq 'Found on this machine: Claude, Codex, Kimi, Grok, Muse, OMP.')
+  phase1_intro = ($d1.intro[0] -eq 'Found on this machine: Claude, Codex, Kimi, Grok, Muse, OMP, OpenCode.')
   phase1_prompts = ((@($d1.prompts | ForEach-Object { $_.id }) -join ',') -eq 'accounts,providers,count,labels')
   phase1_no_paths = (($p1.raw -notlike ('*' + (Split-Path -Leaf $Dir) + '*claude*')) -and ($p1.raw -notlike '*acct2*'))
   two_installs_mapped = ($main.command -eq (Join-Path $Dir 'claude.cmd')) -and ($acct2.command -eq (Join-Path $second 'claude.ps1'))
   one_user_confirm = ($mapping.question -eq "All agents run as $([Environment]::UserName)?")
   utf8_rows = [bool](@($d2.prompts | Where-Object { $_.id -eq 'mapping' } | ForEach-Object { $_.lines } | Where-Object { $_ -like ('*' + $dash + '*acct2*') }).Count)
   hung_install_no_yolo = (-not (Yolo 'claude-main')); ps1_install_yolo = (Yolo 'claude-acct2'); survivors_after_timeout = $leftCount
-  codex_yolo = (Yolo 'codex'); lookalike_not_offered = (-not (Yolo 'kimi')); sibling_entry_not_offered = (-not (Yolo 'grok')); omp_listed_value_offered = (Yolo 'omp'); muse_offered = (Yolo 'muse')
+  codex_yolo = (Yolo 'codex'); lookalike_not_offered = (-not (Yolo 'kimi')); sibling_entry_not_offered = (-not (Yolo 'grok')); omp_listed_value_offered = (Yolo 'omp'); muse_offered = (Yolo 'muse'); opencode_offered = (Yolo 'opencode')
+  opencode_absent_not_offered = ($dAbsent.derived.providers | Where-Object { $_.cli -eq 'opencode' }).found -eq $false -and (@($dAbsent.derived.accounts | Where-Object { $_.provider -eq 'OpenCode' }).Count -eq 0) -and ($absent.raw -notlike '*perm-opencode*') -and ($absent.raw -like '*perm-codex*')
   per_agent_permission = [bool]($q2 | Where-Object { $_.id -eq 'perm-claude-acct2' -and $_.when.question -eq 'perm-gate' })
   last_map_wins = (($remap.raw | ConvertFrom-Json).derived.accounts | Where-Object { $_.id -eq 'claude-main' }).command -eq (Join-Path $Dir 'claude.cmd')
   check_args = ($ok.code -eq 0) -and (($ok.raw | ConvertFrom-Json).arguments -join ' ') -eq '--profile work' -and ($no.code -eq 3) -and (($no.raw | ConvertFrom-Json).why -eq 'Arguments cannot contain a semicolon (;).')
