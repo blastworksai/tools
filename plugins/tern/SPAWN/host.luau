@@ -559,14 +559,15 @@ local REVIEW_BACKEND={["local-terminal"]="Terminal",["native-agent"]="Native age
 local REVIEWABLE_FIELDS={
 	id=true,provider=true,account_label=true,enabled=true,placement=true,backend=true,command=true,
 	arguments=true,effort=true,review_required=true,review_reason=true,
+	cwd=true,model=true,model_selector=true,provider_family=true,task_argument_index=true,
 }
 local function reviewable_launch(record)
 	-- Only a bare, exact CLI name is a displayable command. Provider detection alone
 	-- also accepts paths and wrappers, and cannot establish the executable.
+	-- Every accepted field is shown on the review page; anything else blocks approval.
 	local cli=Config.record_cli(record)
 	if cli==nil or record.command~=cli or record.provider:lower()~=cli
-		or record.backend~="local-terminal" or REVIEW_PLACEMENT[record.placement]==nil
-		or next(record.arguments)~=nil then return nil end
+		or record.backend~="local-terminal" or REVIEW_PLACEMENT[record.placement]==nil then return nil end
 	for field,value in pairs(record) do
 		if not REVIEWABLE_FIELDS[field] and not (field=="fresh_native_default" and value==false) then return nil end
 	end
@@ -1381,11 +1382,13 @@ local function settings_review_sections(state,review)
 		lead="Checking approval with the execution host."
 	elseif reviewable_launch(record) then
 		table.insert(rows,fact("review-command","Command",record.command))
-		table.insert(rows,fact("review-arguments","Arguments","None saved"))
-		table.insert(rows,fact("review-directory","Working directory","Inherited launch directory"))
+		table.insert(rows,fact("review-arguments","Arguments",if next(record.arguments)~=nil then Config.render_arguments(record.arguments) else "None saved"))
+		if record.task_argument_index~=nil then table.insert(rows,fact("review-task-index","Task argument position",tostring(record.task_argument_index))) end
+		table.insert(rows,fact("review-directory","Working directory",record.cwd or "Inherited launch directory"))
 		table.insert(rows,fact("review-account","Execution account","Current account on the execution host"))
 		table.insert(rows,fact("review-placement","Placement",REVIEW_PLACEMENT[record.placement]))
-		table.insert(rows,fact("review-model","Model","CLI default"))
+		table.insert(rows,fact("review-model","Model",record.model or "CLI default"))
+		if record.provider_family~=nil then table.insert(rows,fact("review-family","Underlying AI provider",record.provider_family)) end
 		table.insert(rows,fact("review-effort","Effort",record.effort or "CLI default"))
 		lead="Account details are masked. The command uses PATH. Saving approval starts no agent."
 		table.insert(rows,action_row("settings-review-confirm","Confirm approval","prefs-action="..review.token))
@@ -1658,7 +1661,7 @@ local function request_page_context(state,entry)
 end
 -- The one list of plain fields: typed text and the saved value are shown as they are.
 -- Every field not named here keeps dots while typing and "Configured" once saved.
-local PLAIN_FIELDS={provider=true,provider_family=true,account_label=true,model=true,arguments=true,cwd=true,task_argument_index=true}
+local PLAIN_FIELDS={command=true,provider=true,provider_family=true,account_label=true,model=true,arguments=true,cwd=true,task_argument_index=true}
 local function row_field(id)
 	if type(id)~="string" then return nil end
 	return id:match("^agent:.+:([^:]+):%d+$") or id:match("^managed:(.+)$")

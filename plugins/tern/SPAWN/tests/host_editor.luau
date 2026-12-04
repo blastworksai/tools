@@ -407,6 +407,26 @@ if section=='page_navigation' then
   open_picker();press(find_row(pane(),'setup-add-opencode'))
   check(by_id('opencode-default-2')~=nil and by_id('opencode-default-2').provider=='OpenCode','a second OpenCode add gets opencode-default-2')
   check_destination('agents','settings-review:opencode-default-2')
+  -- SKILLS-373: a picker-added agent with arguments, folder and model can be reviewed and approved.
+  local records=snapshot().records
+  for _,item in ipairs(records) do if item.id=='opencode-default-2' then item.arguments={'--auto'};item.cwd='/opt/glitch';item.model='opencode-go/kimi-k3';item.model_selector=true end end
+  check(A.edit(state.binding,snapshot().config_revision,'replace-records',{records=records}),'fixture: OpenCode gets arguments, a folder and a model')
+  definition.event(state,{ev='action',id=native,act='refresh'},cx)
+  navigate('agents')
+  local reviewRow=find_row(pane(),state.prefs_keys['row:settings-review:opencode-default-2'] or 'settings-review:opencode-default-2')
+  press(reviewRow)
+  local facts,confirmRow={},nil
+  for _,section in ipairs(pane().sections) do
+   if section.id=='settings-review' then
+    for _,item in ipairs(section.rows) do
+     if item.control and item.control.value~=nil then facts[item.label]=item.control.value end
+     if item.control and item.control.label=='Confirm approval' then confirmRow=item end
+    end
+   end
+  end
+  check(facts.Command=='opencode' and facts.Arguments=='--auto' and facts['Working directory']=='/opt/glitch' and facts.Model=='opencode-go/kimi-k3' and facts['Underlying AI provider']=='opencode','the review shows the command, arguments, folder, model and underlying provider')
+  check(confirmRow~=nil,'an agent with arguments, a folder and a model can be approved')
+  definition.event(state,{ev='action',id=native,act='settings-review-cancel'},cx)
  end
  navigate('runtime')
  search_for('Reload saved settings')
@@ -452,14 +472,17 @@ if section=='page_navigation' then
   check(value_of('plain','model')=='opus-x','saved model shows its text')
   check(value_of('plain','arguments')==C.render_arguments(plain.arguments) and value_of('plain','arguments'):find('two words',1,true),'saved arguments show the text the editor shows')
   check(value_of('plain','cwd')=='/work/plain','saved working folder shows its text')
-  check(value_of('plain','command')=='Configured' and value_of('plain','user')=='Configured','saved command and user still show Configured')
+  check(value_of('plain','command')==plain.command and value_of('plain','user')=='Configured','saved command shows its text; user still shows Configured')
   -- typing
   for _,case in ipairs({{'account_label','typed-label'},{'model','typed-model'},{'arguments','--a "b c"'},{'cwd','/typed/folder'}}) do
    open('plain',case[1]);typed(case[2])
    check(props().editing and props().editing.draft==case[2],'typing in '..case[1]..' publishes the typed text')
    definition.key(state,{name='escape'},cx)
   end
-  for _,field in ipairs({'command','user'}) do
+  open('plain','command');typed('opencode')
+  check(props().editing.draft=='opencode','typing in command shows the typed program name')
+  definition.key(state,{name='escape'},cx)
+  for _,field in ipairs({'user'}) do
    open('plain',field);typed('secret-'..field)
    local draft=props().editing.draft
    check(draft==string.rep('•',#('secret-'..field)) and not draft:find('secret',1,true),'typing in '..field..' still shows dots')

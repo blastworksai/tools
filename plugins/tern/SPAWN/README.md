@@ -171,7 +171,7 @@ These routes run as the selected OS account, **not in a sandbox**. Labels, profi
 
 #### What the editor shows
 
-In the agent editor, plain fields show what you type and what is saved: provider, underlying AI provider, account label, model, arguments, working folder and task argument position. Every other field (command or executable, OS user, key path, mailbox folder, startup prompt, fresh-launch fields, SSH fields and pasted JSON) shows dots while you type and **Configured** once saved. Clicking out of a text field saves it exactly as Enter does, with the same checks and the same refusal notice; an unchanged field saves nothing, and Escape cancels.
+In the agent editor, plain fields show what you type and what is saved: command, provider, underlying AI provider, account label, model, arguments, working folder and task argument position. Every other field (OS user, key path, mailbox folder, startup prompt, fresh-launch fields, SSH fields and pasted JSON) shows dots while you type and **Configured** once saved. **Review launch settings** shows the command, arguments, working directory, model, underlying AI provider and task argument position before **Confirm approval**; a field it cannot show blocks approval. Clicking out of a text field saves it exactly as Enter does, with the same checks and the same refusal notice; an unchanged field saves nothing, and Escape cancels.
 
 #### Model and effort per CLI
 
