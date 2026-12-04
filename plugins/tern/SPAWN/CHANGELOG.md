@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.14
+
+- **The one-source roster review is always one line per agent.** In 0.7.13 the short view showed only while **Advanced** was closed. The Spawn page has no **Advanced** button, so with **Advanced** left open it showed every field of every agent and a **Confirm selected migration** button that needed one menu choice per agent. With one source the page now always shows one line per agent and **Keep all N agents**. To leave an agent out, keep all, then use **Remove agent** on its page. With more than one source the detailed review is unchanged (SKILLS-371).
+
 ## 0.7.13
 
 - **The saved-roster review has one click when there is one source.** After the one-time roster conversion, the page used to show every field of every agent and one menu per agent, even though there was only one source to choose. With exactly one source it now shows one line per agent (provider and label, no field values) and one action, **Keep all N agents**. Two deliberate clicks: the first shows **Confirm keep all N agents**, any other action disarms it. The new `review-keep-all` operation does what choosing source 1 for every agent and confirming does, in one write with one revision bump, and refuses unless exactly one source is pending. **Advanced** still shows the detailed rows, the per-agent menus (including **Omit from saved roster**) and **Confirm selected migration**. With more than one source the page is unchanged (SKILLS-369).

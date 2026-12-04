@@ -672,7 +672,7 @@ local function migration_source_label(source,index)
 end
 local function review_sections(state)
 	local review=state.snapshot.migration;local rows={};local ids={}
-	if #review.sources==1 and not state.advanced then
+	if #review.sources==1 then
 		-- One source means one real answer: a static line per agent and a single two-click action.
 		local records=review.sources[1].records;local ordered={}
 		for _,record in ipairs(records) do table.insert(ordered,record) end
@@ -683,7 +683,7 @@ local function review_sections(state)
 		end
 		local count=#ordered
 		local noun=if count==1 then "agent" else "agents"
-		table.insert(rows,action_row("review-keep-all",if state.armed=="review-keep-all" then "Confirm keep all "..tostring(count).." "..noun else "Keep all "..tostring(count).." "..noun,action(state,"review-keep-all"),"Two deliberate clicks; keeps every agent exactly as saved. Open Advanced to review fields or omit an agent."))
+		table.insert(rows,action_row("review-keep-all",if state.armed=="review-keep-all" then "Confirm keep all "..tostring(count).." "..noun else "Keep all "..tostring(count).." "..noun,action(state,"review-keep-all"),"Two deliberate clicks; keeps every agent exactly as saved. Remove an agent afterwards from its own page."))
 		return {{id="migration",page=state.page,title="Review saved sources",rows=rows}}
 	end
 	for _,source in ipairs(review.sources) do for _,record in ipairs(source.records) do ids[record.id]=true end end

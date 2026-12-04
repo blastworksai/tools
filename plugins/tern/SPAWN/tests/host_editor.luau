@@ -605,14 +605,17 @@ if section=='page_navigation' then
   check(review_rows()['review-keep-all'].control.label=='Keep all 13 agents','another action disarms it')
   keep_press();definition.event(state,{ev='action',id=native,act='advanced-open'},cx)
   check(#keepCalls==0 and state.armed==nil,'opening Advanced disarms and writes nothing')
-  local advancedRows=review_rows();local fields,advMenus=0,0
+  local advancedRows=review_rows();local fields,advMenus,advLines=0,0,0
   for id in pairs(advancedRows) do
    if id:match('^source%-') then fields+=1 end
    if id:match('^review:') then advMenus+=1 end
+   if id:match('^keep%-agent%-') then advLines+=1 end
   end
-  check(fields>0 and advMenus==13 and advancedRows['review-confirm'] and advancedRows['review-keep-all']==nil,'Advanced shows the detailed fields, per-agent menus and Confirm selected migration')
-  definition.event(state,{ev='action',id=native,act='advanced-close'},cx)
+  check(fields==0 and advMenus==0 and advLines==13 and advancedRows['review-confirm']==nil and advancedRows['review-keep-all'],'Advanced open still shows one line per agent and Keep all for one source')
+  local pageBefore=state.page;state.page='spawn'
+  check(review_rows()['review-keep-all'] and review_rows()['review-confirm']==nil,'the Spawn page, which has no Advanced toggle, shows Keep all too')
   keep_press();keep_press()
+  state.page=pageBefore;state.advanced=false
   check(#keepCalls==1 and keepCalls[1].op=='review-keep-all' and keepCalls[1].expected==reviewBefore.config_revision and state.armed==nil,'the second click sends one review-keep-all at the shown revision')
   A.edit=realEdit
   -- two sources: today's page, no Keep all
