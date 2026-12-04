@@ -93,7 +93,8 @@ function Executor.render(record: any, program: string, host_os: string, initial_
 		if nonempty(prompt) ~= nil then table.insert(resolved.arguments, prompt) end
 	end
 	local env = resolved.env
-	if env ~= nil and nonempty(record.user) ~= nil then
+	-- A literal sudo command (`sudo -u worker opencode`) drops the environment just like a configured OS user.
+	if env ~= nil and (nonempty(record.user) ~= nil or tostring(resolved.executable or ""):match("([^/\\]+)$") == "sudo") then
 		return nil, "OpenCode's model is set through its environment, which an OS-user (sudo) launch does not carry; clear the model or the OS user"
 	end
 	local selected, user_error = Resolution.select_user(resolved, shell)

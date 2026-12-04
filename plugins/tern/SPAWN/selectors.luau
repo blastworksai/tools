@@ -121,7 +121,7 @@ function Selectors.parse_models(key: string?, output: any, decode: ((string) -> 
 		-- grok: "  * grok-4.6 (default)" and "  - grok-4.5": a bullet, one id, an optional note.
 		-- opencode: a bare "provider/model" line, nothing else on it.
 		local bare = if key == "opencode" then string.match(line, "^%s*([%w%._%-]+/[^%s]+)%s*$") else nil
-		local id = bare or string.match(line, "^%s*[%*%-]%s+([^%s]+)%s*$") or string.match(line, "^%s*[%*%-]%s+([^%s]+)%s+%b()%s*$")
+		local id = if key == "opencode" then bare else (string.match(line, "^%s*[%*%-]%s+([^%s]+)%s*$") or string.match(line, "^%s*[%*%-]%s+([^%s]+)%s+%b()%s*$"))
 		add(id)
 	end
 	return ids

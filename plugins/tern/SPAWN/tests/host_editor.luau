@@ -877,6 +877,7 @@ do
  local oids=Sel.parse_models('opencode',oc_out)
  check(#oids==3 and oids[1]=='opencode/big-pickle' and oids[2]=='opencode-go/kimi-k3' and oids[3]=='opencode-go/glm-5.4','opencode bare provider/model lines parse to ids, duplicates and prose dropped')
  check(#Sel.parse_models('grok','opencode-go/kimi-k3\n')==0,'a bare line is only an id for opencode')
+ check(#Sel.parse_models('opencode','* opencode-go/kimi-k3\n- opencode-go/glm-5.4\n')==0,'opencode takes bare lines only, never bullet lines')
  local g=record('listgrok');g.provider='grok';g.command='grok';g.account_label='G';g.cwd='/project'
  local c=record('listclaude');c.provider='claude';c.command='claude';c.account_label='C'
  local prior=clone(snapshot().records);local list=clone(prior);table.insert(list,g);table.insert(list,c)

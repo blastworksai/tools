@@ -641,6 +641,7 @@ do
  check(win:find("$psi.EnvironmentVariables['OPENCODE_CONFIG_CONTENT']='{\"model\":\"opencode-go/kimi-k3\"}';",1,true)~=nil and win:find("--standalone",1,true)~=nil,"opencode Windows wrapper sets the env on the child start info")
  check(assert(Executor.render(record({provider="opencode",command="opencode"}),"pwsh.exe","windows")):find("EnvironmentVariables",1,true)==nil,"opencode Windows without a model sets no env")
  check(Executor.render(record({provider="opencode",command="opencode",user="worker",model_selector=true,model="opencode-go/kimi-k3"}),"/bin/bash","linux")==nil,"opencode model with an OS user refuses, never drops the model")
+ check(Executor.render(record({provider="opencode",command="sudo",arguments={"-u","worker","opencode"},model_selector=true,model="opencode-go/kimi-k3"}),"/bin/bash","linux")==nil,"opencode model with a literal sudo command refuses, never drops the model")
  for _,bad in ipairs({"kimi-k3","a/b\"c","a/b c","a/b$(x)","/x","-a/b","a/"}) do
   check(Config.selector_identity_error(record({provider="opencode",command="opencode",model_selector=true,model=bad}))~=nil,"opencode refuses model: "..bad)
  end
