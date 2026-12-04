@@ -1,0 +1,16 @@
+[
+  {
+    "session_id": "01a23e64-bb70-7491-950c-8728a0bee831",
+    "pid": 1677128,
+    "pid_start": 4416847,
+    "cwd": "/var/tmp/claudekk-todo-probes/grok-probeuser",
+    "opened_at": "2026-12-04T00:11:58.804494407Z"
+  },
+  {
+    "session_id": "01a23e66-552e-7062-95b1-f13e097fffeb",
+    "pid": 1680001,
+    "pid_start": 4420000,
+    "cwd": "/var/tmp/claudekk-todo-probes/grok-probeuser",
+    "opened_at": "2026-12-04T00:13:43.676475284Z"
+  }
+]

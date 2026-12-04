@@ -1,5 +1,5 @@
 --!strict
--- Window controller: select a session; native host resolves its explicit publication.
+-- Window controller: select a session; native host resolves the pane it runs in; the watcher then detects the plan.
 -- Blastworks.ai; MIT.
 local binding = require("./selected_binding")
 local attach = {}
@@ -12,11 +12,11 @@ export type AttachApi = {
     json: { encode: (value: any) -> string },
     -- Called once the view panel exists, so the window can remember which session it serves.
     bind: ((panel: number, target: number) -> ())?,
-    -- Called just before the host is asked to resolve the split: tells the view (a plain event, so it works whichever
-    -- machine the session runs on) whether to keep waiting for a plan that is not published yet.
+    -- Called just before the host is asked to resolve the split: sends the view this window's settings (a plain event,
+    -- so it works whichever machine the session runs on).
     configure: ((cx: WindowCx, panel: number, target: number, direct: boolean?) -> ())?,
     -- Called when the tab already has a plan view and the window selects a session again: the window wakes the view
-    -- if it serves that session, so a dormant view looks for the plan at once (the owner never closes it).
+    -- if it serves that session, so the view clears and reads the pane again at once.
     wake: ((cx: WindowCx, panel: number, target: number) -> ())?,
 }
 export type Controller = {
@@ -45,6 +45,24 @@ end
 local function visibleAgent(pane: PaneInfo?): boolean
     return pane ~= nil and not pane.parked and not pane.floating and pane.exited == nil and pane.error == nil
         and (pane.kind == "agent" or pane.kind == "terminal")
+end
+
+-- The TODO view panels (block `kind`) a window shows right now: in the tab of the focused pane, not parked or
+-- exited, and not hidden behind another zoomed pane. Only these get a visibility lease, so a view's host polls
+-- only while someone can see it.
+function attach.visibleViews(panes: { PaneInfo }, focused: number?, layout: TabLayout?, kind: string): { number }
+    local tab = nil
+    for _, pane in panes do if pane.pane == focused then tab = pane.tab end end
+    local out = {}
+    if tab == nil then return out end
+    for _, pane in panes do
+        if pane.block == kind and pane.tab == tab and not pane.parked and pane.exited == nil
+            and not (layout ~= nil and layout.tab == tab and layout.zoomed and layout.focus ~= pane.pane) then
+            table.insert(out, pane.pane)
+        end
+    end
+    table.sort(out)
+    return out
 end
 
 function attach.new(api: AttachApi): Controller

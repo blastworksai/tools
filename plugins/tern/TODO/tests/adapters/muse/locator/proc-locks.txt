@@ -1,0 +1,15 @@
+# /proc/locks while session 01a23e63-85a0-... was live (pid 1634603); inode 12986931 = sessions/2026/12/04/01a23e63-85a0-7f20-ae70-561b7bac7ce3/.session.lock
+2: FLOCK  ADVISORY  WRITE 1634603 fc:00:12986931 0 EOF
+9: POSIX  ADVISORY  READ 1634603 fc:00:3415042 128 128
+10: POSIX  ADVISORY  READ 1634603 fc:00:3410116 1073741826 1073742335
+72: FLOCK  ADVISORY  WRITE 1634603 fc:00:6048811 0 EOF
+73: FLOCK  ADVISORY  WRITE 1634603 fc:00:6031968 0 EOF
+74: FLOCK  ADVISORY  WRITE 1634603 fc:00:12986924 0 EOF
+# stat -c '%i %n'
+12986924 ~/.local/share/muse/sessions/2026/12/04/01a23e63-85a0-7f20-ae70-561b7bac7ce3/.session.lock
+# ls -l /proc/1634603/fd (session.lock only)
+lrwx------  1 einh einh 64 Dec  4 01:08 5 -> ~/.local/share/muse/sessions/2026/12/04/01a23e63-85a0-7f20-ae70-561b7bac7ce3/.session.lock
+lrwx------  1 einh einh 64 Dec  4 01:08 6 -> ~/.local/share/muse/sessions/2026/12/04/01a23e63-85a0-7f20-ae70-561b7bac7ce3/.session.lock
+# before /clear: inode 6161976 = sessions/2026/12/04/01a23e61-51b1-7e33-821e-7c153b34bd11/.session.lock, FLOCK WRITE pid 1634603
+16: FLOCK  ADVISORY  WRITE 1634603 fc:00:6162018 0 EOF
+98: FLOCK  ADVISORY  WRITE 1634603 fc:00:6161976 0 EOF

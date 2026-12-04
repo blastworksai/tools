@@ -1,0 +1,582 @@
+[
+  {
+    "name": "acp-child-pid-record",
+    "kind": "positive",
+    "adapter": "claude",
+    "note": "the SDK child writes ~/.claude/sessions/<pid>.json (procStart = stat f22); the node bridge is not recognised; command + skill load count once",
+    "files": [
+      {
+        "src": "sessions-1762666.json",
+        "dst": ".claude/sessions/1762666.json"
+      },
+      {
+        "src": "transcript-excerpt.jsonl",
+        "dst": ".claude/projects/-var-tmp-claudekk-todo-probes-acp-claude-claudekk/7b610e41-7c73-4842-bad5-4b3133bb6c6f.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1762535,
+        "comm": "node",
+        "argv": [
+          "node",
+          "/usr/local/bin/claude-agent-acp"
+        ],
+        "start_ticks": 4455300
+      },
+      {
+        "pid": 1762666,
+        "ppid": 1762535,
+        "comm": "claude",
+        "argv": [
+          "/usr/local/lib/node_modules/@agentclientprotocol/claude-agent-acp/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude",
+          "--output-format",
+          "stream-json",
+          "--verbose",
+          "--input-format",
+          "stream-json",
+          "--permission-prompt-tool=stdio",
+          "--disallowedTools=AskUserQuestion",
+          "--tools=default",
+          "--setting-sources=user,project,local",
+          "--permission-mode=default",
+          "--allow-dangerously-skip-permissions",
+          "--include-partial-messages",
+          "--session-id=7b610e41-7c73-4842-bad5-4b3133bb6c6f",
+          "--replay-user-messages"
+        ],
+        "start_ticks": 4455384
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1762666,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "proof": "exact",
+            "ref": "7b610e41-7c73-4842-bad5-4b3133bb6c6f",
+            "cwd": "/var/tmp/claudekk-todo-probes/acp-claude-claudekk"
+          },
+          "read": {
+            "todo_status": "none",
+            "todos": [],
+            "invocations": [
+              "/var/tmp/claudekk-todo-probes/acp-claude-claudekk/plan-probe.md"
+            ],
+            "boundary_seen": false
+          }
+        }
+      },
+      {
+        "pid": 1762535,
+        "expect": {
+          "locate": {
+            "status": "session_unknown"
+          },
+          "identify": false
+        }
+      }
+    ]
+  },
+  {
+    "name": "acp-child-argv-session-id",
+    "kind": "positive",
+    "adapter": "claude",
+    "note": "no pid record: --session-id in the child argv; transcript found by its exact file name",
+    "files": [
+      {
+        "src": "transcript-excerpt.jsonl",
+        "dst": ".claude/projects/-var-tmp-claudekk-todo-probes-acp-claude-claudekk/7b610e41-7c73-4842-bad5-4b3133bb6c6f.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1762535,
+        "comm": "node",
+        "argv": [
+          "node",
+          "/usr/local/bin/claude-agent-acp"
+        ],
+        "start_ticks": 4455300
+      },
+      {
+        "pid": 1762666,
+        "ppid": 1762535,
+        "comm": "claude",
+        "argv": [
+          "/usr/local/lib/node_modules/@agentclientprotocol/claude-agent-acp/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude",
+          "--output-format",
+          "stream-json",
+          "--verbose",
+          "--input-format",
+          "stream-json",
+          "--permission-prompt-tool=stdio",
+          "--disallowedTools=AskUserQuestion",
+          "--tools=default",
+          "--setting-sources=user,project,local",
+          "--permission-mode=default",
+          "--allow-dangerously-skip-permissions",
+          "--include-partial-messages",
+          "--session-id=7b610e41-7c73-4842-bad5-4b3133bb6c6f",
+          "--replay-user-messages"
+        ],
+        "start_ticks": 4455384
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1762666,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "proof": "exact",
+            "ref": "7b610e41-7c73-4842-bad5-4b3133bb6c6f",
+            "cwd": null
+          },
+          "read": {
+            "todo_status": "none",
+            "invocations": [
+              "/var/tmp/claudekk-todo-probes/acp-claude-claudekk/plan-probe.md"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "acp-task-field-renamed",
+    "kind": "drift",
+    "adapter": "claude",
+    "note": "a task file with title instead of subject",
+    "files": [
+      {
+        "src": "sessions-1762666.json",
+        "dst": ".claude/sessions/1762666.json"
+      },
+      {
+        "src": "transcript-excerpt.jsonl",
+        "dst": ".claude/projects/-var-tmp-claudekk-todo-probes-acp-claude-claudekk/7b610e41-7c73-4842-bad5-4b3133bb6c6f.jsonl"
+      },
+      {
+        "src": "derived/tasks-drift",
+        "dst": ".claude/tasks/7b610e41-7c73-4842-bad5-4b3133bb6c6f"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1762666,
+        "ppid": 1762535,
+        "comm": "claude",
+        "argv": [
+          "/usr/local/lib/node_modules/@agentclientprotocol/claude-agent-acp/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude",
+          "--output-format",
+          "stream-json",
+          "--verbose",
+          "--input-format",
+          "stream-json",
+          "--permission-prompt-tool=stdio",
+          "--disallowedTools=AskUserQuestion",
+          "--tools=default",
+          "--setting-sources=user,project,local",
+          "--permission-mode=default",
+          "--allow-dangerously-skip-permissions",
+          "--include-partial-messages",
+          "--session-id=7b610e41-7c73-4842-bad5-4b3133bb6c6f",
+          "--replay-user-messages"
+        ],
+        "start_ticks": 4455384
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1762666,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "proof": "exact",
+            "ref": "7b610e41-7c73-4842-bad5-4b3133bb6c6f"
+          },
+          "read": {
+            "todo_status": "format_changed",
+            "todos": []
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "acp-child-cold",
+    "kind": "cold_start",
+    "adapter": "claude",
+    "note": "session/new done, no prompt yet: no transcript, no tasks",
+    "files": [],
+    "procs": [
+      {
+        "pid": 1762535,
+        "comm": "node",
+        "argv": [
+          "node",
+          "/usr/local/bin/claude-agent-acp"
+        ],
+        "start_ticks": 4455300
+      },
+      {
+        "pid": 1762666,
+        "ppid": 1762535,
+        "comm": "claude",
+        "argv": [
+          "/usr/local/lib/node_modules/@agentclientprotocol/claude-agent-acp/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude",
+          "--output-format",
+          "stream-json",
+          "--verbose",
+          "--input-format",
+          "stream-json",
+          "--permission-prompt-tool=stdio",
+          "--disallowedTools=AskUserQuestion",
+          "--tools=default",
+          "--setting-sources=user,project,local",
+          "--permission-mode=default",
+          "--allow-dangerously-skip-permissions",
+          "--include-partial-messages",
+          "--session-id=7b610e41-7c73-4842-bad5-4b3133bb6c6f",
+          "--replay-user-messages"
+        ],
+        "start_ticks": 4455384
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1762666,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "proof": "exact",
+            "ref": "7b610e41-7c73-4842-bad5-4b3133bb6c6f"
+          },
+          "read": {
+            "todo_status": "none",
+            "todos": [],
+            "invocations": [],
+            "boundary_seen": false
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "acp-child-after-clear",
+    "kind": "after_clear",
+    "adapter": "claude",
+    "note": "the pid record names a cleared session whose transcript has a derived-from via clear after the old command",
+    "files": [
+      {
+        "src": "derived/sessions-1762666.after-clear.json",
+        "dst": ".claude/sessions/1762666.json"
+      },
+      {
+        "src": "derived/transcript-after-clear.jsonl",
+        "dst": ".claude/projects/-var-tmp-claudekk-todo-probes-acp-claude-claudekk/7b610e41-7c73-4842-bad5-000000000c1e.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1762666,
+        "ppid": 1762535,
+        "comm": "claude",
+        "argv": [
+          "/usr/local/lib/node_modules/@agentclientprotocol/claude-agent-acp/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude",
+          "--output-format",
+          "stream-json",
+          "--verbose",
+          "--input-format",
+          "stream-json",
+          "--permission-prompt-tool=stdio",
+          "--disallowedTools=AskUserQuestion",
+          "--tools=default",
+          "--setting-sources=user,project,local",
+          "--permission-mode=default",
+          "--allow-dangerously-skip-permissions",
+          "--include-partial-messages",
+          "--session-id=7b610e41-7c73-4842-bad5-4b3133bb6c6f",
+          "--replay-user-messages"
+        ],
+        "start_ticks": 4455384
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1762666,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "proof": "exact",
+            "ref": "7b610e41-7c73-4842-bad5-000000000c1e",
+            "cwd": "/var/tmp/claudekk-todo-probes/acp-claude-claudekk"
+          },
+          "read": {
+            "todo_status": "none",
+            "invocations": [],
+            "boundary_seen": true
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "acp-two-plans-model-skill",
+    "kind": "two_plans",
+    "adapter": "claude",
+    "note": "two typed /glitch-execute commands count; a model Skill tool_use and its skill-load record do not",
+    "files": [
+      {
+        "src": "sessions-1762666.json",
+        "dst": ".claude/sessions/1762666.json"
+      },
+      {
+        "src": "derived/transcript-two-plans.jsonl",
+        "dst": ".claude/projects/-var-tmp-claudekk-todo-probes-acp-claude-claudekk/7b610e41-7c73-4842-bad5-4b3133bb6c6f.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1762666,
+        "ppid": 1762535,
+        "comm": "claude",
+        "argv": [
+          "/usr/local/lib/node_modules/@agentclientprotocol/claude-agent-acp/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude",
+          "--output-format",
+          "stream-json",
+          "--verbose",
+          "--input-format",
+          "stream-json",
+          "--permission-prompt-tool=stdio",
+          "--disallowedTools=AskUserQuestion",
+          "--tools=default",
+          "--setting-sources=user,project,local",
+          "--permission-mode=default",
+          "--allow-dangerously-skip-permissions",
+          "--include-partial-messages",
+          "--session-id=7b610e41-7c73-4842-bad5-4b3133bb6c6f",
+          "--replay-user-messages"
+        ],
+        "start_ticks": 4455384
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1762666,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "proof": "exact",
+            "ref": "7b610e41-7c73-4842-bad5-4b3133bb6c6f"
+          },
+          "read": {
+            "todo_status": "none",
+            "invocations": [
+              "/var/tmp/claudekk-todo-probes/acp-claude-claudekk/plan-probe.md",
+              "/var/tmp/claudekk-todo-probes/acp-claude-claudekk/plan-probe-2.md"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "acp-pid-record-reused",
+    "kind": "stale_pid_reused",
+    "adapter": "claude",
+    "note": "pid 1762666 reused by a later SDK child: the record procStart differs, so neither record nor argv is accepted",
+    "files": [
+      {
+        "src": "sessions-1762666.json",
+        "dst": ".claude/sessions/1762666.json"
+      },
+      {
+        "src": "transcript-excerpt.jsonl",
+        "dst": ".claude/projects/-var-tmp-claudekk-todo-probes-acp-claude-claudekk/7b610e41-7c73-4842-bad5-4b3133bb6c6f.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1762666,
+        "ppid": 1762535,
+        "comm": "claude",
+        "argv": [
+          "/usr/local/lib/node_modules/@agentclientprotocol/claude-agent-acp/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude",
+          "--output-format",
+          "stream-json",
+          "--verbose",
+          "--input-format",
+          "stream-json",
+          "--permission-prompt-tool=stdio",
+          "--disallowedTools=AskUserQuestion",
+          "--tools=default",
+          "--setting-sources=user,project,local",
+          "--permission-mode=default",
+          "--allow-dangerously-skip-permissions",
+          "--include-partial-messages",
+          "--session-id=7b610e41-7c73-4842-bad5-4b3133bb6c6f",
+          "--replay-user-messages"
+        ],
+        "start_ticks": 4459999
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1762666,
+        "expect": {
+          "locate": {
+            "status": "session_unknown",
+            "proof": null
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "acp-dead-child-record",
+    "kind": "stale_pid_dead",
+    "adapter": "claude",
+    "note": "the record of dead child 1762666 remains; a new claude without --session-id or record is not given it",
+    "files": [
+      {
+        "src": "sessions-1762666.json",
+        "dst": ".claude/sessions/1762666.json"
+      },
+      {
+        "src": "transcript-excerpt.jsonl",
+        "dst": ".claude/projects/-var-tmp-claudekk-todo-probes-acp-claude-claudekk/7b610e41-7c73-4842-bad5-4b3133bb6c6f.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1762800,
+        "ppid": 1762535,
+        "comm": "claude",
+        "argv": [
+          "/usr/local/lib/node_modules/@agentclientprotocol/claude-agent-acp/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude",
+          "--output-format",
+          "stream-json",
+          "--verbose",
+          "--input-format",
+          "stream-json",
+          "--permission-prompt-tool=stdio",
+          "--disallowedTools=AskUserQuestion",
+          "--tools=default",
+          "--setting-sources=user,project,local",
+          "--permission-mode=default",
+          "--allow-dangerously-skip-permissions",
+          "--include-partial-messages",
+          "--replay-user-messages"
+        ],
+        "start_ticks": 4460000
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1762800,
+        "expect": {
+          "locate": {
+            "status": "session_unknown",
+            "proof": null,
+            "ref": null
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "acp-two-children-same-cwd",
+    "kind": "two_panes_same_cwd",
+    "adapter": "claude",
+    "note": "two bridges in one folder: each SDK child has its own --session-id",
+    "files": [
+      {
+        "src": "transcript-excerpt.jsonl",
+        "dst": ".claude/projects/-var-tmp-claudekk-todo-probes-acp-claude-claudekk/7b610e41-7c73-4842-bad5-4b3133bb6c6f.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1762666,
+        "ppid": 1762535,
+        "comm": "claude",
+        "argv": [
+          "/usr/local/lib/node_modules/@agentclientprotocol/claude-agent-acp/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude",
+          "--output-format",
+          "stream-json",
+          "--verbose",
+          "--input-format",
+          "stream-json",
+          "--permission-prompt-tool=stdio",
+          "--disallowedTools=AskUserQuestion",
+          "--tools=default",
+          "--setting-sources=user,project,local",
+          "--permission-mode=default",
+          "--allow-dangerously-skip-permissions",
+          "--include-partial-messages",
+          "--session-id=7b610e41-7c73-4842-bad5-4b3133bb6c6f",
+          "--replay-user-messages"
+        ],
+        "start_ticks": 4455384
+      },
+      {
+        "pid": 1762900,
+        "ppid": 1762890,
+        "comm": "claude",
+        "argv": [
+          "/usr/local/lib/node_modules/@agentclientprotocol/claude-agent-acp/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude",
+          "--output-format",
+          "stream-json",
+          "--verbose",
+          "--input-format",
+          "stream-json",
+          "--permission-prompt-tool=stdio",
+          "--disallowedTools=AskUserQuestion",
+          "--tools=default",
+          "--setting-sources=user,project,local",
+          "--permission-mode=default",
+          "--allow-dangerously-skip-permissions",
+          "--include-partial-messages",
+          "--session-id=7b610e41-7c73-4842-bad5-000000000b02",
+          "--replay-user-messages"
+        ],
+        "start_ticks": 4455500
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1762666,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "proof": "exact",
+            "ref": "7b610e41-7c73-4842-bad5-4b3133bb6c6f"
+          },
+          "read": {
+            "todo_status": "none",
+            "invocations": [
+              "/var/tmp/claudekk-todo-probes/acp-claude-claudekk/plan-probe.md"
+            ]
+          }
+        }
+      },
+      {
+        "pid": 1762900,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "proof": "exact",
+            "ref": "7b610e41-7c73-4842-bad5-000000000b02"
+          },
+          "read": {
+            "todo_status": "none",
+            "invocations": []
+          }
+        }
+      }
+    ]
+  }
+]

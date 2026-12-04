@@ -1,0 +1,141 @@
+[
+ {
+  "name": "codex-acp-app-server",
+  "kind": "positive",
+  "adapter": "codex",
+  "note": "codex-acp 2.5.0: the node wrappers and code-mode host are not recognised; codex app-server holds a tmp lock, a row-less thread lock and the conversation lock with a row",
+  "files": [
+   {
+    "src": "derived/state_5.sqlite",
+    "dst": ".codex/state_5.sqlite"
+   },
+   {
+    "src": "rollout-excerpt.jsonl",
+    "dst": ".codex/sessions/2026/12/04/rollout-2026-12-04T01-22-29-01a23e6e-5bfd-75a0-9408-1af19ea5bce1.jsonl"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e6e-5bfd-75a0-9408-1af19ea5bce1.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/thread-writer-locks/01a23e6e-5c6f-7070-849d-3687cab34915.lock"
+   },
+   {
+    "src": "derived/empty.lock",
+    "dst": ".codex/tmp/arg0-linux/codex-arg0nPgWpR/.lock"
+   }
+  ],
+  "procs": [
+   {
+    "pid": 1815159,
+    "ppid": 1815153,
+    "comm": "node",
+    "argv": [
+     "node",
+     "/usr/local/bin/codex-acp"
+    ],
+    "start_ticks": 4470000
+   },
+   {
+    "pid": 1815206,
+    "ppid": 1815159,
+    "comm": "node",
+    "argv": [
+     "/usr/bin/node",
+     "/usr/local/lib/node_modules/@agentclientprotocol/codex-acp/node_modules/@openai/codex/bin/codex.js",
+     "app-server"
+    ],
+    "start_ticks": 4470100
+   },
+   {
+    "pid": 1815236,
+    "ppid": 1815206,
+    "comm": "codex",
+    "argv": [
+     "/usr/local/lib/node_modules/@agentclientprotocol/codex-acp/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex",
+     "app-server"
+    ],
+    "start_ticks": 4470200
+   },
+   {
+    "pid": 1816133,
+    "ppid": 1815236,
+    "comm": "codex-code-mode",
+    "argv": [
+     "/usr/local/lib/node_modules/@agentclientprotocol/codex-acp/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex-code-mode-host"
+    ],
+    "start_ticks": 4471000
+   }
+  ],
+  "locks": [
+   {
+    "pid": 1815236,
+    "kind": "FLOCK",
+    "mode": "WRITE",
+    "path": ".codex/tmp/arg0-linux/codex-arg0nPgWpR/.lock"
+   },
+   {
+    "pid": 1815236,
+    "kind": "FLOCK",
+    "mode": "WRITE",
+    "path": ".codex/thread-writer-locks/01a23e6e-5c6f-7070-849d-3687cab34915.lock"
+   },
+   {
+    "pid": 1815236,
+    "kind": "FLOCK",
+    "mode": "WRITE",
+    "path": ".codex/thread-writer-locks/01a23e6e-5bfd-75a0-9408-1af19ea5bce1.lock"
+   }
+  ],
+  "runs": [
+   {
+    "pid": 1815159,
+    "expect": {
+     "identify": false,
+     "locate": {
+      "status": "session_unknown"
+     }
+    }
+   },
+   {
+    "pid": 1815206,
+    "expect": {
+     "identify": false,
+     "locate": {
+      "status": "session_unknown"
+     }
+    }
+   },
+   {
+    "pid": 1816133,
+    "expect": {
+     "identify": false,
+     "locate": {
+      "status": "session_unknown"
+     }
+    }
+   },
+   {
+    "pid": 1815236,
+    "expect": {
+     "identify": true,
+     "locate": {
+      "status": "ok",
+      "proof": "exact",
+      "ref": "01a23e6e-5bfd-75a0-9408-1af19ea5bce1",
+      "cwd": "/var/tmp/claudekk-todo-probes/acp-codex-codexbwai"
+     },
+     "read": {
+      "todo_status": "none",
+      "todos": [],
+      "invocations": [
+       "/var/tmp/claudekk-todo-probes/acp-codex-codexbwai/plan-probe.md"
+      ],
+      "boundary_seen": false
+     }
+    }
+   }
+  ]
+ }
+]

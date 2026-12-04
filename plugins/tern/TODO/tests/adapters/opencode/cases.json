@@ -1,0 +1,76 @@
+[
+ {
+  "name": "tui-client-two-panes-same-folder",
+  "kind": "two_panes_same_cwd",
+  "note": "captured shape: two TUI clients of the service daemon in one folder; the daemon (not in the pane tree) holds the database, the clients hold no database fd and no lock; one session row sits in that folder and is NOT guessed",
+  "files": [
+   {"src": "derived/opencode.db", "dst": ".local/share/opencode/opencode.db"}
+  ],
+  "procs": [
+   {"pid": 2001, "ppid": 1000, "comm": "opencode", "argv": ["{home}/.opencode/bin/opencode"], "start_ticks": 5000000},
+   {"pid": 2002, "ppid": 1000, "comm": "opencode", "argv": ["{home}/.opencode/bin/opencode"], "start_ticks": 5000100},
+   {"pid": 3001, "ppid": 1, "comm": "opencode", "argv": ["{home}/.opencode/bin/opencode", "serve", "--service"], "start_ticks": 100, "tty_nr": 0}
+  ],
+  "locks": [
+   {"pid": 3001, "kind": "POSIX", "mode": "READ", "path": ".local/share/opencode/opencode.db"}
+  ],
+  "fds": {
+   "2001": ["/dev/pts/45", "socket:[1001]", "socket:[1002]", "{home}/.local/share/opencode/log/opencode.log"],
+   "2002": ["/dev/pts/46", "socket:[1003]", "socket:[1004]", "{home}/.local/share/opencode/log/opencode.log"],
+   "3001": ["{home}/.local/share/opencode/opencode.db", "{home}/.local/share/opencode/opencode.db-wal", "{home}/.local/share/opencode/opencode.db-shm"]
+  },
+  "runs": [
+   {"pid": 2001, "expect": {"identify": true, "locate": {"status": "session_unknown", "proof": null, "ref": null, "cwd": null}}},
+   {"pid": 2002, "expect": {"identify": true, "locate": {"status": "session_unknown", "proof": null, "ref": null, "cwd": null}}},
+   {"pid": 3001, "expect": {"identify": false, "locate": {"status": "session_unknown"}}}
+  ]
+ },
+ {
+  "name": "tui-launch-forms-and-non-tui-subcommands",
+  "kind": "positive",
+  "note": "the TUI with a directory, session and value flags is recognised; a value that looks like a subcommand is a flag value; serve, acp, run and mini are not the TUI; a hint is never accepted",
+  "procs": [
+   {"pid": 2101, "comm": "opencode", "argv": ["opencode", "-s", "ses_probe_alpha_0001", "--log-level", "info", "/work/dir"], "start_ticks": 5100000},
+   {"pid": 2102, "comm": "opencode", "argv": ["opencode", "--session", "serve"], "start_ticks": 5100010},
+   {"pid": 2103, "comm": "opencode", "argv": ["opencode", "run", "hello"], "start_ticks": 5100020},
+   {"pid": 2104, "comm": "opencode", "argv": ["opencode", "acp"], "start_ticks": 5100030},
+   {"pid": 2105, "comm": "opencode", "argv": ["opencode", "mini"], "start_ticks": 5100040},
+   {"pid": 2106, "comm": "node", "argv": ["node", "opencode"], "start_ticks": 5100050},
+   {"pid": 2107, "comm": "opencode-x", "argv": ["/usr/local/bin/opencode", "--continue"], "start_ticks": 5100060}
+  ],
+  "runs": [
+   {"pid": 2101, "hint": "ses_probe_alpha_0001", "expect": {"identify": true, "locate": {"status": "session_unknown", "proof": null, "ref": null}}},
+   {"pid": 2102, "expect": {"identify": true, "locate": {"status": "session_unknown", "proof": null}}},
+   {"pid": 2103, "expect": {"identify": false, "locate": {"status": "session_unknown"}}},
+   {"pid": 2104, "expect": {"identify": false, "locate": {"status": "session_unknown"}}},
+   {"pid": 2105, "expect": {"identify": false, "locate": {"status": "session_unknown"}}},
+   {"pid": 2106, "expect": {"identify": false, "locate": {"status": "session_unknown"}}},
+   {"pid": 2107, "expect": {"identify": true, "locate": {"status": "session_unknown", "proof": null}}}
+  ]
+ },
+ {
+  "name": "stale-pid-reused-with-hint",
+  "kind": "stale_pid_reused",
+  "note": "a reused pid carrying an old hint is still unknown: the adapter takes no hint",
+  "files": [
+   {"src": "derived/opencode.db", "dst": ".local/share/opencode/opencode.db"}
+  ],
+  "procs": [
+   {"pid": 2201, "comm": "opencode", "argv": ["opencode"], "start_ticks": 9000000}
+  ],
+  "runs": [
+   {"pid": 2201, "hint": "ses_probe_alpha_0001", "expect": {"identify": true, "locate": {"status": "session_unknown", "proof": null, "ref": null}}}
+  ]
+ },
+ {
+  "name": "stale-pid-dead-no-evidence",
+  "kind": "stale_pid_dead",
+  "note": "no database, no socket evidence at all: unknown, not an error",
+  "procs": [
+   {"pid": 2301, "comm": "opencode", "argv": ["opencode"], "start_ticks": 9100000}
+  ],
+  "runs": [
+   {"pid": 2301, "expect": {"identify": true, "locate": {"status": "session_unknown", "proof": null}}}
+  ]
+ }
+]

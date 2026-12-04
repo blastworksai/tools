@@ -1,0 +1,7 @@
+# client(python, claudekk) -> bridge -> claude child; bridge.pid from Popen
+    PID    PPID USER     COMMAND
+1762535 1762531 claudekk node /usr/local/bin/claude-agent-acp
+1762666 1762535 claudekk /usr/local/lib/node_modules/@agentclientprotocol/claude-agent-acp/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude --output-format stream-json --verbose --input-fo
+# child exe: /usr/local/lib/node_modules/@agentclientprotocol/claude-agent-acp/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude
+# child cmdline:
+/usr/local/lib/node_modules/@agentclientprotocol/claude-agent-acp/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude --output-format stream-json --verbose --input-format stream-json --permission-prompt-tool=stdio --disallowedTools=AskUserQuestion --tools=default --setting-sources=user,project,local --permission-mode=default --allow-dangerously-skip-permissions --include-partial-messages --session-id=7b610e41-7c73-4842-bad5-4b3133bb6c6f --replay-user-messages  

@@ -1,0 +1,17 @@
+# captured 2026-12-04T00:16:26Z: daemon-backed Codex 0.173.0 TUI (plain 'codex' and 'codex resume <id>', no -c overrides)
+# client pids 1736054 (resume, then /new) and 1739830 (plain) held NO thread-writer flock; the app-server daemon did.
+## daemon process (not in the pane's process tree; parent = systemd --user of codexbwai)
+USER           PID    PPID COMMAND
+codexbwai    19724    2311 ~/.codex/packages/app-server-daemon/releases/0.173.0-x86_64-unknown-linux-musl/
+## thread-writer flocks now (pid path)
+19724 ~/.codex/thread-writer-locks/01a23e68-61a6-7112-a1b7-59734dda67e9.lock
+19724 ~/.codex/thread-writer-locks/01a2037d-e8e7-7550-b159-2e3dbdad4d5a.lock
+19724 ~/.codex/thread-writer-locks/01a23e68-23e1-7c12-859b-40b40a20f7ef.lock
+19724 ~/.codex/thread-writer-locks/01a23e68-61ee-7950-8d11-b3b8c892ac24.lock
+19724 ~/.codex/thread-writer-locks/01a23e67-eead-79a3-a65f-0f3c08673301.lock
+19724 ~/.codex/thread-writer-locks/01a23e68-23f3-7de1-afc1-228439949564.lock
+19724 ~/.codex/thread-writer-locks/01a23e66-9dc6-7bd1-a07a-b89a73db3f9f.lock
+19724 ~/.codex/thread-writer-locks/01a23bc9-79a3-7861-8a90-ca621aeb63c0.lock
+# 01a23e66-9dc6 = thread resumed by client 1736054; 01a23e68-23e1 = thread after /new in that client; 01a23e68-61a6 = thread of client 1739830.
+# All clients are dead now; the daemon still holds their locks. 01a2037d-e8e7 / 01a23bc9 belong to another live pane (not probed).
+# logs_2.sqlite: client process_uuid rows carry thread_id NULL; daemon rows carry thread_id under pid:19724 -> no client->thread link on disk.

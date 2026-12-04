@@ -8,7 +8,6 @@ import ctypes
 import errno
 import os
 from pathlib import Path
-import stat
 import struct
 import sys
 
@@ -66,71 +65,6 @@ def process(pid):
     raise ValueError('native process identity is unsupported on this OS')
 
 
-def _darwin_invocation(pid):
-    lib = ctypes.CDLL('/usr/lib/libproc.dylib', use_errno=True)
-    lib.proc_pidpath.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
-    image = ctypes.create_string_buffer(4096)
-    if lib.proc_pidpath(pid, image, len(image)) <= 0:
-        raise OSError(ctypes.get_errno(), 'cannot read native executable path')
-    libc = ctypes.CDLL(None, use_errno=True)
-    libc.sysctl.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_uint, ctypes.c_void_p,
-                            ctypes.POINTER(ctypes.c_size_t), ctypes.c_void_p, ctypes.c_size_t]
-    # KERN_PROCARGS2 returns argc, the executable path, padding, then argv.
-    mib = (ctypes.c_int * 3)(1, 49, pid)
-    buffer = ctypes.create_string_buffer(256 * 1024)
-    size = ctypes.c_size_t(len(buffer))
-    if libc.sysctl(mib, len(mib), buffer, ctypes.byref(size), None, 0) or size.value < 5:
-        raise OSError(ctypes.get_errno(), 'cannot read native process arguments')
-    raw = buffer.raw[:size.value]
-    count = struct.unpack_from('=i', raw)[0]
-    executable, separator, arguments = raw[4:].partition(b'\0')
-    words = arguments.lstrip(b'\0').split(b'\0', count)
-    if not executable or not separator or not 0 < count < len(words):
-        raise ValueError('cannot verify native process arguments')
-    return Path(os.fsdecode(image.value)), [os.fsdecode(word) for word in words[1:count]]
-
-
-def _darwin_terminal(pid):
-    lib, record = _darwin_bsd_info(pid)
-    group, _, device, foreground = struct.unpack_from('=4I', record, 100)
-    if not group or group != foreground or device == 0xFFFFFFFF:
-        return False
-    # PROC_PIDFDVNODEINFO returns proc_fileinfo followed by vinfo_stat.
-    lib.proc_pidfdinfo.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_int]
-    buffer = ctypes.create_string_buffer(512)
-    size = lib.proc_pidfdinfo(pid, 0, 1, buffer, len(buffer))
-    if size < 144:
-        return False
-    mode = struct.unpack_from('=H', buffer.raw, 28)[0]
-    stdin_device = struct.unpack_from('=I', buffer.raw, 140)[0]
-    return stat.S_ISCHR(mode) and device == stdin_device
-
-
-def invocation(pid):
-    """Return the kernel's executable path and argv without its environment."""
-    if sys.platform.startswith('linux'):
-        folder = Path('/proc') / str(pid)
-        image = (folder / 'exe').readlink()
-        with (folder / 'cmdline').open('rb') as stream:
-            raw = stream.read(64 * 1024 + 1)
-        if not raw.endswith(b'\0') or len(raw) > 64 * 1024:
-            raise ValueError('cannot verify native process arguments')
-        return image, [os.fsdecode(part) for part in raw[:-1].split(b'\0')][1:]
-    if sys.platform == 'darwin':
-        return _darwin_invocation(pid)
-    if os.name == 'nt':
-        return _windows_invocation(pid)
-    raise ValueError('native execute process verification is unavailable on this OS')
-
-
-def interactive_terminal(pid):
-    if sys.platform == 'darwin':
-        return _darwin_terminal(pid)
-    if os.name == 'nt':
-        return _windows_terminal(pid)
-    raise ValueError('native terminal verification is unavailable on this OS')
-
-
 def _windows_snapshot_parent(kernel, entry_type, pid):
     kernel.CreateToolhelp32Snapshot.argtypes = [ctypes.c_uint32, ctypes.c_uint32]
     kernel.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
@@ -182,73 +116,6 @@ def _windows_image(kernel, handle):
     if not kernel.QueryFullProcessImageNameW(handle, 0, image, ctypes.byref(length)):
         raise ctypes.WinError(ctypes.get_last_error())
     return Path(image.value)
-
-
-def _windows_invocation(pid):
-    from ctypes import wintypes as w
-
-    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
-    ntdll = ctypes.WinDLL('ntdll')
-    shell = ctypes.WinDLL('shell32', use_last_error=True)
-    kernel.OpenProcess.argtypes = [w.DWORD, w.BOOL, w.DWORD]
-    kernel.OpenProcess.restype = w.HANDLE
-    kernel.CloseHandle.argtypes = [w.HANDLE]
-    kernel.LocalFree.argtypes = [ctypes.c_void_p]
-    ntdll.NtQueryInformationProcess.argtypes = [w.HANDLE, ctypes.c_int, ctypes.c_void_p, w.ULONG,
-                                               ctypes.POINTER(w.ULONG)]
-    shell.CommandLineToArgvW.argtypes = [w.LPCWSTR, ctypes.POINTER(ctypes.c_int)]
-    shell.CommandLineToArgvW.restype = ctypes.POINTER(w.LPWSTR)
-
-    class UnicodeString(ctypes.Structure):
-        _fields_ = [('size', w.USHORT), ('capacity', w.USHORT), ('data', ctypes.c_void_p)]
-
-    handle = kernel.OpenProcess(0x1000, False, pid)
-    if not handle:
-        raise ctypes.WinError(ctypes.get_last_error())
-    try:
-        image = _windows_image(kernel, handle)
-        # ProcessCommandLineInformation returns a bounded copy, never the remote PEB.
-        buffer = ctypes.create_string_buffer(64 * 1024 + ctypes.sizeof(UnicodeString))
-        size = w.ULONG()
-        if ntdll.NtQueryInformationProcess(handle, 60, buffer, len(buffer), ctypes.byref(size)) != 0:
-            raise OSError('cannot read native process arguments')
-        command = UnicodeString.from_buffer(buffer)
-        base = ctypes.addressof(buffer)
-        if (not command.size or command.size % 2 or not command.data
-                or command.data < base or command.data + command.size > base + len(buffer)):
-            raise ValueError('cannot verify native process arguments')
-        argument_count = ctypes.c_int()
-        words = shell.CommandLineToArgvW(ctypes.wstring_at(command.data, command.size // 2),
-                                        ctypes.byref(argument_count))
-        if not words or argument_count.value < 1:
-            raise OSError('cannot parse native process arguments')
-        try:
-            return image, words[1:argument_count.value]
-        finally:
-            kernel.LocalFree(ctypes.cast(words, ctypes.c_void_p))
-    finally:
-        kernel.CloseHandle(handle)
-
-
-def _windows_terminal(pid):
-    from ctypes import wintypes as w
-
-    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
-    kernel.GetConsoleProcessList.argtypes = [ctypes.POINTER(w.DWORD), w.DWORD]
-    kernel.GetConsoleProcessList.restype = w.DWORD
-    kernel.AttachConsole.argtypes = [w.DWORD]
-    members = (w.DWORD * 256)()
-    count = kernel.GetConsoleProcessList(members, len(members))
-    if 0 < count <= len(members) and pid in members[:count]:
-        return True
-    if count and not kernel.FreeConsole():
-        return False
-    if not kernel.AttachConsole(pid):
-        return False
-    # The launcher can give command hooks their own console. Attaching to
-    # the independently verified Tern descendant proves it has a console.
-    kernel.FreeConsole()
-    return True
 
 
 def _windows_process(pid):
@@ -304,28 +171,121 @@ def _windows_process(pid):
         kernel.CloseHandle(handle)
 
 
-def ancestors(pid):
-    result, seen = [], set()
-    for _ in range(48):
-        if pid <= 0 or pid in seen:
-            break
-        seen.add(pid)
-        item = process(pid)
-        if result and os.name == 'nt' and int(item['birth'].split(':')[1]) > int(result[-1]['birth'].split(':')[1]):
-            raise ValueError('parent process identity has been reused')
-        result.append(item); pid = item['ppid']
-        if item['name'].lower().removesuffix('.exe') == 'tern':
-            return result
-    raise ValueError('the caller is not inside a verifiable native Tern process tree')
+class NotSupportedOS(Exception):
+    """The process-tree walk exists on Linux only."""
 
 
-def session_process(agent_pid):
-    """Bind the caller's explicitly identified agent, never infer it from a name."""
-    if type(agent_pid) is not int or agent_pid <= 0:
-        raise ValueError('identify this interactive agent process explicitly')
-    identity = process(os.getpid())['owner']
-    chain = ancestors(os.getpid())
-    for index, item in enumerate(chain[:-1]):
-        if item['pid'] == agent_pid and item['owner'] == identity:
-            return chain[index:]
-    raise ValueError('the declared agent must be this caller or an ancestor owned by this account')
+class TreeLimitExceeded(ValueError):
+    """The descendant tree is larger or deeper than the walk's bounds."""
+
+
+MAX_TREE_PROCESSES = 512
+MAX_TREE_DEPTH = 64
+_CMDLINE_LIMIT = 64 * 1024
+
+
+def _parse_stat(text):
+    """Parse a /proc/<pid>/stat line; comm may hold spaces and ')'."""
+    left, right = text.find('('), text.rfind(')')
+    if left < 0 or right < left:
+        raise ValueError('unparseable process status line')
+    rest = text[right+2:].split()
+    if len(rest) < 20:
+        raise ValueError('unparseable process status line')
+    return {'comm': text[left+1:right], 'state': rest[0], 'ppid': int(rest[1]),
+            'pgrp': int(rest[2]), 'tty_nr': int(rest[4]), 'tpgid': int(rest[5]),
+            'start_ticks': int(rest[19])}
+
+
+def _read_stat(pid):
+    try:
+        return _parse_stat((Path('/proc') / str(pid) / 'stat').read_text())
+    except (FileNotFoundError, ProcessLookupError):
+        raise ProcessEnded('process has ended') from None
+
+
+def _read_argv(pid):
+    try:
+        with (Path('/proc') / str(pid) / 'cmdline').open('rb') as stream:
+            raw = stream.read(_CMDLINE_LIMIT + 1)
+    except OSError:
+        return []
+    parts = raw.split(b'\0')
+    if len(raw) > _CMDLINE_LIMIT:
+        parts = parts[:-1]  # the last word was cut by the read bound
+    while parts and parts[-1] == b'':
+        parts.pop()
+    return [os.fsdecode(part) for part in parts]
+
+
+def _children(pid):
+    found = set()
+    try:
+        tasks = list((Path('/proc') / str(pid) / 'task').iterdir())
+    except (FileNotFoundError, ProcessLookupError):
+        raise ProcessEnded('process has ended') from None
+    for task in tasks:
+        try:
+            text = (task / 'children').read_text()
+        except (FileNotFoundError, ProcessLookupError):
+            continue  # the thread ended between listing and reading
+        found.update(int(word) for word in text.split())
+    return sorted(found)
+
+
+def _tree_record(pid, depth):
+    """One birth-checked process record; ProcessEnded when it is gone or reused."""
+    base = process(pid)
+    status = _read_stat(pid)
+    if 'linux:' + base['birth'].split(':', 2)[1] + ':' + str(status['start_ticks']) != base['birth']:
+        raise ProcessEnded('process id was reused during the walk')
+    argv = _read_argv(pid)
+    after = _read_stat(pid)  # the argv must belong to the process just checked
+    if after['start_ticks'] != status['start_ticks'] or after['state'] == 'Z':
+        raise ProcessEnded('process ended during the walk')
+    return {'pid': pid, 'ppid': status['ppid'], 'owner': base['owner'], 'birth': base['birth'],
+            'comm': status['comm'], 'argv': argv, 'start_ticks': status['start_ticks'],
+            'pgrp': status['pgrp'], 'tpgid': status['tpgid'], 'tty_nr': status['tty_nr'],
+            'parent_chain_depth': depth}
+
+
+def descendants(pid, max_processes=MAX_TREE_PROCESSES, max_depth=MAX_TREE_DEPTH):
+    """Return pid and every descendant as process records, parents before children.
+
+    Linux only (/proc/<pid>/task/*/children). The root comes first with
+    parent_chain_depth 0; each child carries its parent's pid as ppid and
+    depth+1. A descendant that ends or is reused mid-walk is skipped with its
+    subtree; the root ending raises ProcessEnded. A tree beyond the bounds
+    raises TreeLimitExceeded instead of returning a partial walk.
+    """
+    if not sys.platform.startswith('linux'):
+        raise NotSupportedOS('the process-tree walk is available on Linux only')
+    pid = int(pid)
+    if pid <= 0:
+        raise ValueError('invalid process id')
+    records = [_tree_record(pid, 0)]
+    seen = {pid}
+    index = 0
+    while index < len(records):
+        parent = records[index]
+        index += 1
+        try:
+            children = _children(parent['pid'])
+        except ProcessEnded:
+            continue
+        for child in children:
+            if child in seen:
+                continue
+            if parent['parent_chain_depth'] + 1 > max_depth:
+                raise TreeLimitExceeded('process tree is deeper than the walk allows')
+            if len(records) >= max_processes:
+                raise TreeLimitExceeded('process tree is larger than the walk allows')
+            try:
+                record = _tree_record(child, parent['parent_chain_depth'] + 1)
+            except ProcessEnded:
+                continue
+            if record['ppid'] != parent['pid']:
+                continue  # reparented or reused since the children list was read
+            seen.add(child)
+            records.append(record)
+    return records

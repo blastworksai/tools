@@ -1,0 +1,225 @@
+[
+  {
+    "name": "acp-fd-names-conversation",
+    "kind": "positive",
+    "adapter": "agy",
+    "note": "agy acp: no presence flock; the open conversations/<id>.db (+wal, shm) names the conversation; ACP SKILL wording variant is trusted",
+    "files": [
+      {
+        "src": "transcript-excerpt.jsonl",
+        "dst": ".gemini/antigravity-cli/brain/d0bc88c3-0d01-4ff2-b7a4-a5d050531468/.system_generated/logs/transcript.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1901133,
+        "comm": "sudo",
+        "argv": [
+          "sudo",
+          "-iu",
+          "agykk",
+          "sh",
+          "-c",
+          "cd /var/tmp/claudekk-todo-probes/acp-agy-agykk && exec agy acp"
+        ],
+        "start_ticks": 4479990
+      },
+      {
+        "pid": 1901136,
+        "ppid": 1901133,
+        "comm": "agy",
+        "argv": [
+          "agy",
+          "acp"
+        ],
+        "start_ticks": 4480000
+      }
+    ],
+    "fds": {
+      "1901136": [
+        "/dev/null",
+        "pipe:[77]",
+        "{home}/.gemini/antigravity-cli/conversations/d0bc88c3-0d01-4ff2-b7a4-a5d050531468.db-wal",
+        "{home}/.gemini/antigravity-cli/conversations/d0bc88c3-0d01-4ff2-b7a4-a5d050531468.db",
+        "{home}/.gemini/antigravity-cli/conversations/d0bc88c3-0d01-4ff2-b7a4-a5d050531468.db-shm"
+      ]
+    },
+    "locks": [
+      {
+        "pid": 1901136,
+        "kind": "POSIX",
+        "mode": "READ",
+        "dev": "fc:00",
+        "inode": 793999
+      }
+    ],
+    "runs": [
+      {
+        "pid": 1901136,
+        "expect": {
+          "identify": true,
+          "locate": {
+            "status": "ok",
+            "proof": "exact",
+            "ref": "d0bc88c3-0d01-4ff2-b7a4-a5d050531468",
+            "cwd": null
+          },
+          "read": {
+            "todo_status": "ok",
+            "todos": [
+              {
+                "text": "probe alpha",
+                "state": "done"
+              },
+              {
+                "text": "probe beta",
+                "state": "pending"
+              },
+              {
+                "text": "probe gamma",
+                "state": "pending"
+              }
+            ],
+            "invocations": [
+              "/var/tmp/claudekk-todo-probes/acp-agy-agykk/plan-probe.md"
+            ],
+            "boundary_seen": false
+          }
+        }
+      },
+      {
+        "pid": 1901133,
+        "expect": {
+          "identify": false,
+          "locate": {
+            "status": "session_unknown"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "acp-no-conversation-yet",
+    "kind": "cold_start",
+    "adapter": "agy",
+    "note": "agy acp holding no conversation db: session_unknown, never a leftover transcript",
+    "files": [
+      {
+        "src": "transcript-excerpt.jsonl",
+        "dst": ".gemini/antigravity-cli/brain/d0bc88c3-0d01-4ff2-b7a4-a5d050531468/.system_generated/logs/transcript.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1901136,
+        "ppid": 1901133,
+        "comm": "agy",
+        "argv": [
+          "agy",
+          "acp"
+        ],
+        "start_ticks": 4480000
+      }
+    ],
+    "fds": {
+      "1901136": [
+        "/dev/null"
+      ]
+    },
+    "runs": [
+      {
+        "pid": 1901136,
+        "expect": {
+          "locate": {
+            "status": "session_unknown",
+            "proof": null,
+            "ref": null
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "acp-two-conversations-open",
+    "kind": "after_clear",
+    "adapter": "agy",
+    "note": "two conversation dbs open at once: ambiguous",
+    "files": [
+      {
+        "src": "transcript-excerpt.jsonl",
+        "dst": ".gemini/antigravity-cli/brain/d0bc88c3-0d01-4ff2-b7a4-a5d050531468/.system_generated/logs/transcript.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1901136,
+        "ppid": 1901133,
+        "comm": "agy",
+        "argv": [
+          "agy",
+          "acp"
+        ],
+        "start_ticks": 4480000
+      }
+    ],
+    "fds": {
+      "1901136": [
+        "{home}/.gemini/antigravity-cli/conversations/d0bc88c3-0d01-4ff2-b7a4-a5d050531468.db",
+        "{home}/.gemini/antigravity-cli/conversations/eff32d8e-6a10-49ae-b777-37237f6876b3.db"
+      ]
+    },
+    "runs": [
+      {
+        "pid": 1901136,
+        "expect": {
+          "locate": {
+            "status": "ambiguous",
+            "proof": null,
+            "ref": null
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "acp-db-outside-home",
+    "kind": "stale_pid_dead",
+    "adapter": "agy",
+    "note": "a conversation db open from another folder is not this account's session",
+    "files": [
+      {
+        "src": "transcript-excerpt.jsonl",
+        "dst": ".gemini/antigravity-cli/brain/d0bc88c3-0d01-4ff2-b7a4-a5d050531468/.system_generated/logs/transcript.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1901136,
+        "ppid": 1901133,
+        "comm": "agy",
+        "argv": [
+          "agy",
+          "acp"
+        ],
+        "start_ticks": 4480000
+      }
+    ],
+    "fds": {
+      "1901136": [
+        "/var/tmp/elsewhere/conversations/d0bc88c3-0d01-4ff2-b7a4-a5d050531468.db"
+      ]
+    },
+    "runs": [
+      {
+        "pid": 1901136,
+        "expect": {
+          "locate": {
+            "status": "session_unknown",
+            "proof": null,
+            "ref": null
+          }
+        }
+      }
+    ]
+  }
+]

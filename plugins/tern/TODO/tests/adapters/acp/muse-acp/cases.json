@@ -1,0 +1,588 @@
+[
+  {
+    "name": "muse-acp-untrusted-workspace",
+    "kind": "positive",
+    "adapter": "muse",
+    "note": "`muse acp` holds the session lock like the TUI; todos from revision 2; the ACP prompt text is the trusted invocation",
+    "files": [
+      {
+        "src": "derived/session.lock",
+        "dst": ".local/share/muse/sessions/2026/12/04/01a23e76-e7ca-72c2-a5c9-0d714e728bc0/.session.lock"
+      },
+      {
+        "src": "session-excerpt-untrusted-workspace.jsonl",
+        "dst": ".local/share/muse/sessions/2026/12/04/01a23e76-e7ca-72c2-a5c9-0d714e728bc0/session.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1906601,
+        "comm": "sudo",
+        "argv": [
+          "sudo",
+          "-iu",
+          "einh",
+          "sh",
+          "-c",
+          "cd /var/tmp/claudekk-todo-probes/acp-muse-einh && exec muse acp"
+        ],
+        "start_ticks": 4470000
+      },
+      {
+        "pid": 1906605,
+        "comm": "muse-bin-1.4.25",
+        "argv": [
+          "/opt/agents/muse/muse-bin-1.4.25-R9361.1",
+          "acp"
+        ],
+        "start_ticks": 4470100
+      }
+    ],
+    "locks": [
+      {
+        "pid": 1906605,
+        "kind": "FLOCK",
+        "mode": "WRITE",
+        "path": ".local/share/muse/sessions/2026/12/04/01a23e76-e7ca-72c2-a5c9-0d714e728bc0/.session.lock"
+      }
+    ],
+    "fds": {
+      "1906605": [
+        "{home}/.local/share/muse/sessions/2026/12/04/01a23e76-e7ca-72c2-a5c9-0d714e728bc0/.session.lock",
+        "{home}/.local/share/muse/sessions/2026/12/04/01a23e76-e7ca-72c2-a5c9-0d714e728bc0/.session.lock",
+        "{home}/.local/share/muse/sessions/2026/12/04/01a23e76-e7ca-72c2-a5c9-0d714e728bc0/session.jsonl"
+      ]
+    },
+    "runs": [
+      {
+        "pid": 1906605,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "proof": "exact",
+            "ref": "01a23e76-e7ca-72c2-a5c9-0d714e728bc0",
+            "cwd": null
+          },
+          "read": {
+            "todo_status": "ok",
+            "todos": [
+              {
+                "text": "probe alpha",
+                "state": "done"
+              },
+              {
+                "text": "probe beta",
+                "state": "pending"
+              },
+              {
+                "text": "probe gamma",
+                "state": "pending"
+              }
+            ],
+            "invocations": [
+              "/var/tmp/claudekk-todo-probes/acp-muse-einh/plan-probe.md"
+            ],
+            "boundary_seen": false
+          }
+        }
+      },
+      {
+        "pid": 1906601,
+        "expect": {
+          "locate": {
+            "status": "session_unknown"
+          },
+          "identify": false
+        }
+      }
+    ]
+  },
+  {
+    "name": "muse-acp-trusted-workspace-prompt",
+    "kind": "positive",
+    "adapter": "muse",
+    "note": "second ACP session: started.prompt carries the user /glitch-execute; no todo snapshot yet",
+    "files": [
+      {
+        "src": "derived/session.lock",
+        "dst": ".local/share/muse/sessions/2026/12/04/01a23e78-6f42-72e3-bf6b-6f211d15ef2d/.session.lock"
+      },
+      {
+        "src": "session-excerpt-trusted-workspace.jsonl",
+        "dst": ".local/share/muse/sessions/2026/12/04/01a23e78-6f42-72e3-bf6b-6f211d15ef2d/session.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1906605,
+        "comm": "muse-bin-1.4.25",
+        "argv": [
+          "/opt/agents/muse/muse-bin-1.4.25-R9361.1",
+          "acp"
+        ],
+        "start_ticks": 4470100
+      }
+    ],
+    "locks": [
+      {
+        "pid": 1906605,
+        "kind": "FLOCK",
+        "mode": "WRITE",
+        "path": ".local/share/muse/sessions/2026/12/04/01a23e78-6f42-72e3-bf6b-6f211d15ef2d/.session.lock"
+      }
+    ],
+    "fds": {
+      "1906605": [
+        "{home}/.local/share/muse/sessions/2026/12/04/01a23e78-6f42-72e3-bf6b-6f211d15ef2d/.session.lock",
+        "{home}/.local/share/muse/sessions/2026/12/04/01a23e78-6f42-72e3-bf6b-6f211d15ef2d/.session.lock",
+        "{home}/.local/share/muse/sessions/2026/12/04/01a23e78-6f42-72e3-bf6b-6f211d15ef2d/session.jsonl"
+      ]
+    },
+    "runs": [
+      {
+        "pid": 1906605,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "proof": "exact",
+            "ref": "01a23e78-6f42-72e3-bf6b-6f211d15ef2d"
+          },
+          "read": {
+            "todo_status": "ok_empty",
+            "todos": [],
+            "invocations": [
+              "/var/tmp/claudekk-todo-probes/muse-einh/plan-probe.md"
+            ],
+            "boundary_seen": false
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "muse-acp-model-read-skill-not-trusted",
+    "kind": "two_plans",
+    "adapter": "muse",
+    "note": "after the typed plan the model calls read_skill for another plan and skill_read_observed follows: only the typed plan counts",
+    "files": [
+      {
+        "src": "derived/session.lock",
+        "dst": ".local/share/muse/sessions/2026/12/04/01a23e78-6f42-72e3-bf6b-6f211d15ef2d/.session.lock"
+      },
+      {
+        "src": "derived/session-trusted-model-read-skill.jsonl",
+        "dst": ".local/share/muse/sessions/2026/12/04/01a23e78-6f42-72e3-bf6b-6f211d15ef2d/session.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1906605,
+        "comm": "muse-bin-1.4.25",
+        "argv": [
+          "/opt/agents/muse/muse-bin-1.4.25-R9361.1",
+          "acp"
+        ],
+        "start_ticks": 4470100
+      }
+    ],
+    "locks": [
+      {
+        "pid": 1906605,
+        "kind": "FLOCK",
+        "mode": "WRITE",
+        "path": ".local/share/muse/sessions/2026/12/04/01a23e78-6f42-72e3-bf6b-6f211d15ef2d/.session.lock"
+      }
+    ],
+    "fds": {
+      "1906605": [
+        "{home}/.local/share/muse/sessions/2026/12/04/01a23e78-6f42-72e3-bf6b-6f211d15ef2d/.session.lock",
+        "{home}/.local/share/muse/sessions/2026/12/04/01a23e78-6f42-72e3-bf6b-6f211d15ef2d/.session.lock",
+        "{home}/.local/share/muse/sessions/2026/12/04/01a23e78-6f42-72e3-bf6b-6f211d15ef2d/session.jsonl"
+      ]
+    },
+    "runs": [
+      {
+        "pid": 1906605,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "proof": "exact",
+            "ref": "01a23e78-6f42-72e3-bf6b-6f211d15ef2d"
+          },
+          "read": {
+            "todo_status": "ok_empty",
+            "invocations": [
+              "/var/tmp/claudekk-todo-probes/muse-einh/plan-probe.md"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "muse-acp-snapshot-status-renamed",
+    "kind": "drift",
+    "adapter": "muse",
+    "note": "latest snapshot items carry state instead of status",
+    "files": [
+      {
+        "src": "derived/session.lock",
+        "dst": ".local/share/muse/sessions/2026/12/04/01a23e76-e7ca-72c2-a5c9-0d714e728bc0/.session.lock"
+      },
+      {
+        "src": "derived/session-untrusted-drift.jsonl",
+        "dst": ".local/share/muse/sessions/2026/12/04/01a23e76-e7ca-72c2-a5c9-0d714e728bc0/session.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1906605,
+        "comm": "muse-bin-1.4.25",
+        "argv": [
+          "/opt/agents/muse/muse-bin-1.4.25-R9361.1",
+          "acp"
+        ],
+        "start_ticks": 4470100
+      }
+    ],
+    "locks": [
+      {
+        "pid": 1906605,
+        "kind": "FLOCK",
+        "mode": "WRITE",
+        "path": ".local/share/muse/sessions/2026/12/04/01a23e76-e7ca-72c2-a5c9-0d714e728bc0/.session.lock"
+      }
+    ],
+    "fds": {
+      "1906605": [
+        "{home}/.local/share/muse/sessions/2026/12/04/01a23e76-e7ca-72c2-a5c9-0d714e728bc0/.session.lock",
+        "{home}/.local/share/muse/sessions/2026/12/04/01a23e76-e7ca-72c2-a5c9-0d714e728bc0/.session.lock",
+        "{home}/.local/share/muse/sessions/2026/12/04/01a23e76-e7ca-72c2-a5c9-0d714e728bc0/session.jsonl"
+      ]
+    },
+    "runs": [
+      {
+        "pid": 1906605,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "proof": "exact",
+            "ref": "01a23e76-e7ca-72c2-a5c9-0d714e728bc0"
+          },
+          "read": {
+            "todo_status": "format_changed",
+            "todos": []
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "muse-acp-cold",
+    "kind": "cold_start",
+    "adapter": "muse",
+    "note": "one intake record only",
+    "files": [
+      {
+        "src": "derived/session.lock",
+        "dst": ".local/share/muse/sessions/2026/12/04/01a23e78-6f42-72e3-bf6b-6f211d15ef2d/.session.lock"
+      },
+      {
+        "src": "derived/session-cold.jsonl",
+        "dst": ".local/share/muse/sessions/2026/12/04/01a23e78-6f42-72e3-bf6b-6f211d15ef2d/session.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1906605,
+        "comm": "muse-bin-1.4.25",
+        "argv": [
+          "/opt/agents/muse/muse-bin-1.4.25-R9361.1",
+          "acp"
+        ],
+        "start_ticks": 4470100
+      }
+    ],
+    "locks": [
+      {
+        "pid": 1906605,
+        "kind": "FLOCK",
+        "mode": "WRITE",
+        "path": ".local/share/muse/sessions/2026/12/04/01a23e78-6f42-72e3-bf6b-6f211d15ef2d/.session.lock"
+      }
+    ],
+    "fds": {
+      "1906605": [
+        "{home}/.local/share/muse/sessions/2026/12/04/01a23e78-6f42-72e3-bf6b-6f211d15ef2d/.session.lock",
+        "{home}/.local/share/muse/sessions/2026/12/04/01a23e78-6f42-72e3-bf6b-6f211d15ef2d/.session.lock",
+        "{home}/.local/share/muse/sessions/2026/12/04/01a23e78-6f42-72e3-bf6b-6f211d15ef2d/session.jsonl"
+      ]
+    },
+    "runs": [
+      {
+        "pid": 1906605,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "proof": "exact",
+            "ref": "01a23e78-6f42-72e3-bf6b-6f211d15ef2d"
+          },
+          "read": {
+            "todo_status": "ok_empty",
+            "todos": [],
+            "invocations": []
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "muse-acp-new-session",
+    "kind": "after_clear",
+    "adapter": "muse",
+    "note": "the first ACP session ended (session.end) and released its lock; the new one opens with session_start naming it",
+    "files": [
+      {
+        "src": "derived/session.lock",
+        "dst": ".local/share/muse/sessions/2026/12/04/01a23e76-e7ca-72c2-a5c9-0d714e728bc0/.session.lock"
+      },
+      {
+        "src": "derived/session-untrusted-ended.jsonl",
+        "dst": ".local/share/muse/sessions/2026/12/04/01a23e76-e7ca-72c2-a5c9-0d714e728bc0/session.jsonl"
+      },
+      {
+        "src": "derived/session.lock",
+        "dst": ".local/share/muse/sessions/2026/12/04/01a23e78-6f42-72e3-bf6b-6f211d15ef2d/.session.lock"
+      },
+      {
+        "src": "derived/session-trusted-after-new.jsonl",
+        "dst": ".local/share/muse/sessions/2026/12/04/01a23e78-6f42-72e3-bf6b-6f211d15ef2d/session.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1906605,
+        "comm": "muse-bin-1.4.25",
+        "argv": [
+          "/opt/agents/muse/muse-bin-1.4.25-R9361.1",
+          "acp"
+        ],
+        "start_ticks": 4470100
+      }
+    ],
+    "locks": [
+      {
+        "pid": 1906605,
+        "kind": "FLOCK",
+        "mode": "WRITE",
+        "path": ".local/share/muse/sessions/2026/12/04/01a23e78-6f42-72e3-bf6b-6f211d15ef2d/.session.lock"
+      }
+    ],
+    "fds": {
+      "1906605": [
+        "{home}/.local/share/muse/sessions/2026/12/04/01a23e78-6f42-72e3-bf6b-6f211d15ef2d/.session.lock",
+        "{home}/.local/share/muse/sessions/2026/12/04/01a23e78-6f42-72e3-bf6b-6f211d15ef2d/.session.lock",
+        "{home}/.local/share/muse/sessions/2026/12/04/01a23e78-6f42-72e3-bf6b-6f211d15ef2d/session.jsonl"
+      ]
+    },
+    "runs": [
+      {
+        "pid": 1906605,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "proof": "exact",
+            "ref": "01a23e78-6f42-72e3-bf6b-6f211d15ef2d",
+            "cwd": "/var/tmp/claudekk-todo-probes/acp-muse-einh"
+          },
+          "read": {
+            "todo_status": "ok_empty",
+            "todos": [],
+            "invocations": [
+              "/var/tmp/claudekk-todo-probes/muse-einh/plan-probe.md"
+            ],
+            "boundary_seen": true
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "muse-acp-dead-pid-lock-text",
+    "kind": "stale_pid_dead",
+    "adapter": "muse",
+    "note": "the .session.lock text names dead pid 1906605; a new muse acp holds no lock",
+    "files": [
+      {
+        "src": "derived/session.lock",
+        "dst": ".local/share/muse/sessions/2026/12/04/01a23e76-e7ca-72c2-a5c9-0d714e728bc0/.session.lock"
+      },
+      {
+        "src": "session-excerpt-untrusted-workspace.jsonl",
+        "dst": ".local/share/muse/sessions/2026/12/04/01a23e76-e7ca-72c2-a5c9-0d714e728bc0/session.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1906700,
+        "comm": "muse-bin-1.4.25",
+        "argv": [
+          "/opt/agents/muse/muse-bin-1.4.25-R9361.1",
+          "acp"
+        ],
+        "start_ticks": 4480000
+      }
+    ],
+    "locks": [],
+    "runs": [
+      {
+        "pid": 1906700,
+        "expect": {
+          "locate": {
+            "status": "session_unknown",
+            "proof": null,
+            "ref": null
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "muse-acp-pid-reused",
+    "kind": "stale_pid_reused",
+    "adapter": "muse",
+    "note": "pid 1906605 reused by a later muse acp that has the old lock file open but holds no lock on it",
+    "files": [
+      {
+        "src": "derived/session.lock",
+        "dst": ".local/share/muse/sessions/2026/12/04/01a23e76-e7ca-72c2-a5c9-0d714e728bc0/.session.lock"
+      },
+      {
+        "src": "session-excerpt-untrusted-workspace.jsonl",
+        "dst": ".local/share/muse/sessions/2026/12/04/01a23e76-e7ca-72c2-a5c9-0d714e728bc0/session.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1906605,
+        "comm": "muse-bin-1.4.25",
+        "argv": [
+          "/opt/agents/muse/muse-bin-1.4.25-R9361.1",
+          "acp"
+        ],
+        "start_ticks": 4490000
+      }
+    ],
+    "locks": [],
+    "fds": {
+      "1906605": [
+        "{home}/.local/share/muse/sessions/2026/12/04/01a23e76-e7ca-72c2-a5c9-0d714e728bc0/.session.lock",
+        "{home}/.local/share/muse/sessions/2026/12/04/01a23e76-e7ca-72c2-a5c9-0d714e728bc0/.session.lock",
+        "{home}/.local/share/muse/sessions/2026/12/04/01a23e76-e7ca-72c2-a5c9-0d714e728bc0/session.jsonl"
+      ]
+    },
+    "runs": [
+      {
+        "pid": 1906605,
+        "expect": {
+          "locate": {
+            "status": "session_unknown",
+            "proof": null
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "muse-acp-two-bridges-same-folder",
+    "kind": "two_panes_same_cwd",
+    "adapter": "muse",
+    "note": "two muse acp processes, each with its own session lock",
+    "files": [
+      {
+        "src": "derived/session.lock",
+        "dst": ".local/share/muse/sessions/2026/12/04/01a23e76-e7ca-72c2-a5c9-0d714e728bc0/.session.lock"
+      },
+      {
+        "src": "session-excerpt-untrusted-workspace.jsonl",
+        "dst": ".local/share/muse/sessions/2026/12/04/01a23e76-e7ca-72c2-a5c9-0d714e728bc0/session.jsonl"
+      },
+      {
+        "src": "derived/session.lock",
+        "dst": ".local/share/muse/sessions/2026/12/04/01a23e78-6f42-72e3-bf6b-6f211d15ef2d/.session.lock"
+      },
+      {
+        "src": "session-excerpt-trusted-workspace.jsonl",
+        "dst": ".local/share/muse/sessions/2026/12/04/01a23e78-6f42-72e3-bf6b-6f211d15ef2d/session.jsonl"
+      }
+    ],
+    "procs": [
+      {
+        "pid": 1906605,
+        "comm": "muse-bin-1.4.25",
+        "argv": [
+          "/opt/agents/muse/muse-bin-1.4.25-R9361.1",
+          "acp"
+        ],
+        "start_ticks": 4470100
+      },
+      {
+        "pid": 1906705,
+        "comm": "muse-bin-1.4.25",
+        "argv": [
+          "/opt/agents/muse/muse-bin-1.4.25-R9361.1",
+          "acp"
+        ],
+        "start_ticks": 4470200
+      }
+    ],
+    "locks": [
+      {
+        "pid": 1906605,
+        "kind": "FLOCK",
+        "mode": "WRITE",
+        "path": ".local/share/muse/sessions/2026/12/04/01a23e76-e7ca-72c2-a5c9-0d714e728bc0/.session.lock"
+      },
+      {
+        "pid": 1906705,
+        "kind": "FLOCK",
+        "mode": "WRITE",
+        "path": ".local/share/muse/sessions/2026/12/04/01a23e78-6f42-72e3-bf6b-6f211d15ef2d/.session.lock"
+      }
+    ],
+    "fds": {
+      "1906605": [
+        "{home}/.local/share/muse/sessions/2026/12/04/01a23e76-e7ca-72c2-a5c9-0d714e728bc0/.session.lock",
+        "{home}/.local/share/muse/sessions/2026/12/04/01a23e76-e7ca-72c2-a5c9-0d714e728bc0/.session.lock",
+        "{home}/.local/share/muse/sessions/2026/12/04/01a23e76-e7ca-72c2-a5c9-0d714e728bc0/session.jsonl"
+      ],
+      "1906705": [
+        "{home}/.local/share/muse/sessions/2026/12/04/01a23e78-6f42-72e3-bf6b-6f211d15ef2d/.session.lock",
+        "{home}/.local/share/muse/sessions/2026/12/04/01a23e78-6f42-72e3-bf6b-6f211d15ef2d/.session.lock",
+        "{home}/.local/share/muse/sessions/2026/12/04/01a23e78-6f42-72e3-bf6b-6f211d15ef2d/session.jsonl"
+      ]
+    },
+    "runs": [
+      {
+        "pid": 1906605,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "proof": "exact",
+            "ref": "01a23e76-e7ca-72c2-a5c9-0d714e728bc0"
+          }
+        }
+      },
+      {
+        "pid": 1906705,
+        "expect": {
+          "locate": {
+            "status": "ok",
+            "proof": "exact",
+            "ref": "01a23e78-6f42-72e3-bf6b-6f211d15ef2d"
+          }
+        }
+      }
+    ]
+  }
+]

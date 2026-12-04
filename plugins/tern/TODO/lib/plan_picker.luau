@@ -1,5 +1,6 @@
 --!strict
--- Choose an explicit source in the native TODO pane on the execution host.
+-- Choose an explicit source in the native TODO pane on the execution host. TODO 0.11.0: the manual fallback when
+-- the pane watcher detects no plan (lib/host_selection canBrowse); the listing is todo.py plans, the read todo.py source.
 local picker = {}
 
 export type Entry = { path: string, name: string, title: string, plan_id: string }
@@ -97,6 +98,8 @@ function picker.draw(ui: any, catalog: Catalog, sync: Node): BlockView
         end
         if catalog.truncated then table.insert(nodes, ui.text("Some plans are outside this list.")) end
     end
+    -- The TODO pane's manual fallback: leave the list without choosing.
+    table.insert(nodes, ui.el("button", { text = "Back", actions = { click = "close-plans" } }))
     table.insert(nodes, sync)
     return {
         main = ui.col(nodes),

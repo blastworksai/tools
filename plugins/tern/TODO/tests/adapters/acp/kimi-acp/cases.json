@@ -1,0 +1,42 @@
+[
+ {
+  "name": "kimi-acp-no-lease",
+  "kind": "stale_pid_dead",
+  "adapter": "kimi",
+  "note": "ruling: kimi acp (process title kimi-code) writes no session lock; the only locks are a dead pid's -> session_unknown",
+  "files": [
+   {
+    "src": "wire-excerpt.jsonl",
+    "dst": ".kimi-code/sessions/wd_acp-kimi-probeuser_1ffdc1c0be7c/session_6c8d735f-0fc4-41f0-b400-4a4c9f03f56c/agents/main/wire.jsonl"
+   },
+   {
+    "src": "derived/stale-session_98e0187a-aabb-4c27-a60f-65cf6ae882da.lock",
+    "dst": ".kimi-code/locks/sessions/session_98e0187a-aabb-4c27-a60f-65cf6ae882da.lock"
+   }
+  ],
+  "procs": [
+   {
+    "pid": 1840301,
+    "ppid": 1840298,
+    "comm": "kimi-code",
+    "argv": [
+     "kimi-code"
+    ],
+    "start_ticks": 4480000
+   }
+  ],
+  "runs": [
+   {
+    "pid": 1840301,
+    "expect": {
+     "identify": true,
+     "locate": {
+      "status": "session_unknown",
+      "proof": null,
+      "ref": null
+     }
+    }
+   }
+  ]
+ }
+]

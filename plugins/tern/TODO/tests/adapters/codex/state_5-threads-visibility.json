@@ -1,0 +1,25 @@
+{
+ "immutable=1": [],
+ "mode=ro": [
+  {
+   "id": "01a23e64-86be-75e3-89bd-487f54e99489",
+   "rollout_path": "~/.codex/sessions/2026/12/04/rollout-2026-12-04T01-11-45-01a23e64-86be-75e3-89bd-487f54e99489.jsonl",
+   "source": "cli",
+   "thread_source": "user",
+   "cli_version": "0.173.0"
+  },
+  {
+   "id": "01a23e66-9dc6-7bd1-a07a-b89a73db3f9f",
+   "rollout_path": "~/.codex/sessions/2026/12/04/rollout-2026-12-04T01-14-02-01a23e66-9dc6-7bd1-a07a-b89a73db3f9f.jsonl",
+   "source": "cli",
+   "thread_source": "user",
+   "cli_version": "0.173.0"
+  }
+ ],
+ "locked_ids": [
+  "01a23e64-86be-75e3-89bd-487f54e99489",
+  "01a23e64-8710-7ca3-bf28-d49d0f0a4172",
+  "01a23e66-9dc6-7bd1-a07a-b89a73db3f9f",
+  "01a23e66-9dce-7df0-830e-6c99a0482c99"
+ ]
+}

@@ -1,0 +1,18 @@
+# client(python, claudekk) -> sudo -iu einh -> muse acp; muse 1.4.25
+1906601 1906595 root     sudo -iu einh sh -c cd /var/tmp/claudekk-todo-probes/acp-muse-einh && exec muse acp
+1906605 1906601 einh     /opt/agents/muse/muse-bin-1.4.25-R9361.1 acp
+# exe: /opt/agents/muse/muse-bin-1.4.25-R9361.1
+# ACP session id = muse session id: 01a23e76-e7ca-72c2-a5c9-0d714e728bc0
+# runtime/muse/sessions/ registry: NO entry for this ACP session. A stale TUI entry for dead pid 1634603 (killed by SIGTERM) was still present at 01:33 and gone at this listing:
+# muse sessions --json: {"sessions":[]}
+# .session.lock content:
+pid=1906605
+host=dev-blastworks
+# /proc/locks FLOCK WRITE by pid 1906605 (inode 6181181 = sessions/2026/12/04/01a23e76-e7ca-72c2-a5c9-0d714e728bc0/.session.lock):
+30: FLOCK  ADVISORY  WRITE 1906605 fc:00:3410263 0 EOF
+99: FLOCK  ADVISORY  WRITE 1906605 fc:00:6181181 0 EOF
+# /proc/1906605/fd session links:
+4 -> ~/.local/share/muse/sessions/2026/12/04/01a23e76-e7ca-72c2-a5c9-0d714e728bc0/.session.lock
+5 -> ~/.local/share/muse/sessions/2026/12/04/01a23e76-e7ca-72c2-a5c9-0d714e728bc0/.session.lock
+7 -> ~/.local/share/muse/sessions/2026/12/04/01a23e76-e7ca-72c2-a5c9-0d714e728bc0/session.jsonl
+8 -> ~/.local/share/muse/sessions/2026/12/04/01a23e76-e7ca-72c2-a5c9-0d714e728bc0/cron.db
