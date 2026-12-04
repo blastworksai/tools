@@ -1,10 +1,12 @@
 # Test (COMMANDER-1158): which Anthropic balance a GitHub Actions run uses when it
-# logs in by workload identity federation (no stored key). Runs only on a push to
-# the ci-credits-test branch; the branch and this file are deleted after the test.
+# logs in by workload identity federation (no stored key). Runs only for the
+# ci-credits-test branch (push, or its test PR); both are deleted after the test.
 name: ci-credits-test
 on:
   push:
     branches: [ci-credits-test]
+  pull_request:
+    branches: [main]
 permissions:
   contents: read
   id-token: write
@@ -16,6 +18,7 @@ env:
   REVIEW_SHA: f44224efb
 jobs:
   claude-action:
+    if: github.event_name == 'pull_request' && github.head_ref == 'ci-credits-test'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -34,6 +37,7 @@ jobs:
             Give each finding with file:line and severity, then one line: PASS or REWORK.
             Do not edit files and do not post comments.
   plain-api:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
