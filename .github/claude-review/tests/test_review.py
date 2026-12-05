@@ -196,7 +196,7 @@ class World:
             return 0, json.dumps(items).encode(), b""
         if cmd[1].endswith("post_review.py"):
             assert cmd[2] == str(self.out_dir / "review.md")
-            assert cmd[3:] == ["--pr", "7", "--poster-login", "github-actions[bot]"]
+            assert cmd[3:] == ["--pr", "7", "--poster-login", "github-actions[bot]", "--comment-event"]
             self.posted_text = (self.out_dir / "review.md").read_text()
             if self.post_rc == 0:
                 (self.out_dir / "github_result.json").write_text(

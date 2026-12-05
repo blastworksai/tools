@@ -405,7 +405,7 @@ def run_review(env: Env, event: dict) -> int:
 
         code, _, perr = _run(
             [sys.executable, str(SKILL_DIR / "post_review.py"), str(out_dir / "review.md"),
-             "--pr", str(number), "--poster-login", POSTER_LOGIN]
+             "--pr", str(number), "--poster-login", POSTER_LOGIN, "--comment-event"]
         )
         if code != 0:
             if "head moved: restage" in _text(perr):  # moved BEFORE posting; nothing on the PR
