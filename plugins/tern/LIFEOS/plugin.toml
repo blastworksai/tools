@@ -4,6 +4,7 @@ name = "Life OS"
 version = "0.1.0"
 description = "Life OS panel, controlled by voice commands through a shared spool folder."
 host = "host.luau"
+window = "window.luau"
 
 [[blocks]]
 id = "panel"
