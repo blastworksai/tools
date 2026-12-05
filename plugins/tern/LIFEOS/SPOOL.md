@@ -62,7 +62,10 @@ A partial file is left in place and read again.
   For each file it reads the file and loads the seen-set (once per tick; if the store cannot be read the plugin stops there and leaves the file unclaimed, so the voice side's timeout remove wins).
   It then removes the file (this is the claim), checks the seen-set, stores the id (every claimed valid id is stored before any result or action, whatever the outcome), checks the slot values against the manifest, applies the action, redraws if the state changed, and writes the outbox file.
   The outbox file is written only after the redraw, and a failed redraw is reported as `failed` with `render_failed`.
-- A file that is not a complete request (partial, invalid, over 64 KiB, or not a plain file) is left where it is and never removed by the plugin.
+- A file that is not a complete request (partial, invalid, over 64 KiB, not a plain file, or without a usable `request_id`) is left where it is and never removed by the plugin, and it gets no result.
+  A usable `request_id` is 1 to 64 characters of letters, digits and `-`.
+  A request with a usable id is claimed and always answered, even when the rest of it is wrong.
+  Per tick, at least six of the eight reads go to files not read before while any remain; the other reads go to waiting files, the longest-waiting first.
   It is read again after a pause that doubles from 2 ticks up to 32, and the voice side's own timeout remove clears what it wrote.
 - When the wait for a result runs out, the voice side tries to remove the inbox file.
   If the remove succeeds, the plugin never claimed the request.

@@ -428,7 +428,8 @@ do
 	local calls, _, apply, render = recorder()
 	put_request(files, 1, "../../escape")
 	inbox.poll({}, SPOOL, apply, render)
-	check(#calls == 0 and count(files, "outbox") == 0, "unsafe id: dropped")
+	check(#calls == 0 and count(files, "outbox") == 0, "unsafe id: no action, no result")
+	check(count(files, "inbox") == 1, "unsafe id: file parked, not removed")
 end
 
 -- result encoding: no null members, empty fields left out
@@ -471,8 +472,13 @@ do
 	files[SPOOL .. "/state.json"] = '{"listening": false, "last_heard": null}'
 	st = inbox.read_state(SPOOL)
 	check(st.listening == false and st.last_heard == nil, "state: null last_heard")
-	files[SPOOL .. "/state.json"] = "[1]"
-	check(inbox.read_state(SPOOL) ~= nil, "state: array tolerated")
+	for _, bad in ipairs({ "[1]", '{"last_heard": []}', '{"last_heard": 5}', '{"last_heard": {"text": 1, "at": 2}}',
+		'{"last_heard": {"text": "x"}}', '{"listening": "yes"}', '"text"', "7" }) do
+		files[SPOOL .. "/state.json"] = bad
+		check(inbox.read_state(SPOOL) == nil, "state: invalid shape is a failed read: " .. bad)
+	end
+	files[SPOOL .. "/state.json"] = "{}"
+	check(inbox.read_state(SPOOL) ~= nil, "state: empty object is a valid read")
 end
 
 -- spool_root from kv
@@ -495,6 +501,137 @@ do
 	local got = json.decode(files[SPOOL .. "/outbox/" .. req.request_id .. ".json"])
 	local want = json.decode(tern.fs.read(root .. "/examples/result.json"))
 	check(deep_equal(got, want), "example: result equals examples/result.json")
+end
+
+-- seen-set: only a dense array of strings is history; anything else fails closed, never empty history
+do
+	local Bad: { any } = {
+		{ a = "x-0001" },
+		{ "x-0001", 7 },
+		{ [1] = "x-0001", [3] = "x-0003" },
+		{ "x-0001", y = "x-0002" },
+		{ [2] = "x-0002" },
+	}
+	for i, bad in ipairs(Bad) do
+		local inbox, _, files, _, store = make()
+		local calls, _, apply, render = recorder()
+		store["lifeos.seen"] = bad
+		put_request(files, 1, "5e5e0000-000" .. i)
+		check(inbox.poll({}, SPOOL, apply, render) == 0 and #calls == 0, "seen shape " .. i .. ": nothing applied")
+		check(count(files, "inbox") == 1 and count(files, "outbox") == 0, "seen shape " .. i .. ": unclaimed, no result")
+		check(store["lifeos.seen"] == bad, "seen shape " .. i .. ": stored value untouched")
+	end
+	local inbox, _, files, _, store = make()
+	local calls, _, apply, render = recorder()
+	store["lifeos.seen"] = { "keep-1", "keep-2" }
+	put_request(files, 1, "5e5e0000-0100")
+	check(inbox.poll({}, SPOOL, apply, render) == 1 and #calls == 1, "seen shape: a dense string array still works")
+	store["lifeos.seen"] = {}
+	put_request(files, 2, "5e5e0000-0101")
+	check(inbox.poll({}, SPOOL, apply, render) == 1, "seen shape: empty list is a fresh history")
+end
+
+-- a request without a usable id is parked before claim: not removed, no result, no seen-set read
+do
+	local inbox, _, files, kv, _, removes = make()
+	local calls, _, apply, render = recorder()
+	local gets = 0
+	local real_get = kv.get
+	kv.get = function(k: string): any gets += 1 return real_get(k) end
+	files[SPOOL .. "/inbox/" .. seq_name(1, "aaaa0000-0001")] = "{}"
+	files[SPOOL .. "/inbox/" .. seq_name(2, "aaaa0000-0002")] = '{"v": 1, "request_id": 5, "action": "next_page"}'
+	files[SPOOL .. "/inbox/" .. seq_name(3, "aaaa0000-0003")] = '{"v": 1, "request_id": "", "action": "next_page"}'
+	for _ = 1, 3 do check(inbox.poll({}, SPOOL, apply, render) == 0, "no id: not handled") end
+	check(count(files, "inbox") == 3 and #removes == 0 and count(files, "outbox") == 0, "no id: kept, no result")
+	check(#calls == 0 and gets == 0, "no id: nothing applied, store untouched")
+	-- a usable id keeps its error result
+	put_request(files, 4, "aaaa0000-0004", "show_page", { v = 3 })
+	inbox.poll({}, SPOOL, apply, render)
+	check(outbox(files, "aaaa0000-0004").error == "bad_version", "no id: a usable id still gets its error result")
+end
+
+-- 40 older invalid files cannot starve the valid request behind them
+do
+	local inbox, _, files = make()
+	local calls, _, apply, render = recorder()
+	for i = 1, 40 do
+		files[SPOOL .. "/inbox/" .. seq_name(i, string.format("40404040-%04d", i))] = "{"
+	end
+	put_request(files, 41, "40404040-0041")
+	local first = 0
+	for p = 1, 12 do
+		inbox.poll({}, SPOOL, apply, render)
+		if #calls == 1 and first == 0 then first = p end
+	end
+	check(first >= 1 and first <= 7, "starve40: valid request handled by poll 7 (got " .. first .. ")")
+end
+
+-- first attempts keep six of the eight reads; parked retries rotate, none starves
+do
+	local inbox, _, files, _, _, _, _, reads = make()
+	local calls, _, apply, render = recorder()
+	for i = 1, 30 do
+		files[SPOOL .. "/inbox/" .. seq_name(i, string.format("30303030-%04d", i))] = "{"
+	end
+	for _ = 1, 6 do inbox.poll({}, SPOOL, apply, render) end -- all 30 tried
+	for i = 1, 20 do put_request(files, 100 + i, string.format("30303031-%04d", i)) end
+	reads.n = 0
+	local handled = inbox.poll({}, SPOOL, apply, render)
+	check(reads.n == 8, "reserve: eight reads")
+	check(handled >= 6, "reserve: at least six first attempts handled while retries are due (got " .. handled .. ")")
+	check(#calls == handled, "reserve: only requests applied")
+end
+
+-- retries rotate: with nothing new, every parked file is read again, none is skipped for good
+do
+	local inbox, fs, files = make()
+	local _, _, apply, render = recorder()
+	for i = 1, 30 do
+		files[SPOOL .. "/inbox/" .. seq_name(i, string.format("30303030-%04d", i))] = "{"
+	end
+	local read_count: { [string]: number } = {}
+	local real_read = fs.read
+	fs.read = function(path: string, max: number?): string
+		read_count[path] = (read_count[path] or 0) + 1
+		return real_read(path, max)
+	end
+	for _ = 1, 80 do inbox.poll({}, SPOOL, apply, render) end
+	local least = math.huge
+	for path in pairs(files) do least = math.min(least, read_count[path] or 0) end
+	check(least >= 2, "rotate: every parked file was read at least twice in 80 polls (least " .. least .. ")")
+end
+
+-- a failed redraw puts back the page and scroll the apply changed
+do
+	local inbox, _, files = make()
+	local state: any = { page = "today", scroll = 0 }
+	local function apply(s: any, _a: string, args: any): (boolean, string?)
+		s.page, s.scroll = args.page, 1
+		return true, args.page
+	end
+	put_request(files, 1, "77770000-0001")
+	inbox.poll(state, SPOOL, apply, function() error("render failed") end)
+	check(outbox(files, "77770000-0001").error == "render_failed", "restore: render_failed")
+	check(state.page == "today" and state.scroll == 0, "restore: page and scroll put back")
+	inbox.poll(state, SPOOL, apply, function() end)
+	put_request(files, 2, "77770000-0002")
+	inbox.poll(state, SPOOL, apply, function() end)
+	check(state.page == "week" and state.scroll == 1, "restore: a good render keeps the change")
+end
+
+-- the heard tracker keeps its text and timer across an invalid state.json
+do
+	local Heard = assert(loadstring(tern.fs.read(root .. "/heard.luau"), "heard.luau"))() :: any
+	local inbox, _, files = make()
+	local h = Heard.new(15000)
+	files[SPOOL .. "/state.json"] = '{"listening": false, "last_heard": {"text": "show week", "at": 5, "matched": true}}'
+	check(h.observe(inbox.read_state(SPOOL), 0) == "show week", "heard: shown")
+	for _, bad in ipairs({ "[1]", '{"last_heard": 5}' }) do
+		files[SPOOL .. "/state.json"] = bad
+		check(h.observe(inbox.read_state(SPOOL), 5000) == "show week", "heard: kept across " .. bad)
+	end
+	files[SPOOL .. "/state.json"] = '{"listening": false, "last_heard": {"text": "show week", "at": 5, "matched": true}}'
+	check(h.observe(inbox.read_state(SPOOL), 15000) == nil, "heard: timer was not restarted")
 end
 
 print("voice_inbox_test: " .. checks .. " checks")

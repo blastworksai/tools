@@ -14,6 +14,7 @@
 local M = {}
 
 local MAX_PER_TICK = 8
+local MAX_FIRST_RESERVE = 6
 local MAX_FILE = 65536
 local SEEN_KEY = "lifeos.seen"
 local SPOOL_KEY = "lifeos.spool"
@@ -70,15 +71,23 @@ function M.new(deps: any): any
 	end
 
 	-- The stored ids, an empty list when none are stored yet, nil when the store
-	-- cannot be read: the caller then stops, so a failed read never becomes an empty history.
+	-- cannot be read or holds anything but a dense array of strings: the caller then
+	-- stops, so a failed or odd read never becomes an empty history.
 	local function load_seen(): { string }?
 		local ok, value = pcall(kv.get, SEEN_KEY)
 		if not ok then return nil end
 		local seen: { string } = {}
 		if value == nil then return seen end
 		if type(value) ~= "table" then return nil end
-		for _, id in ipairs(value) do
-			if type(id) == "string" then table.insert(seen, id) end
+		local total = 0
+		for key, id in pairs(value) do
+			if type(key) ~= "number" or type(id) ~= "string" then return nil end
+			total += 1
+		end
+		for i = 1, total do
+			local id = value[i]
+			if type(id) ~= "string" then return nil end -- a hole, or keys that are not 1..n
+			seen[i] = id
 		end
 		return seen
 	end
@@ -137,14 +146,38 @@ function M.new(deps: any): any
 			if not present[name] then parked[name] = nil end
 		end
 
+		-- First attempts keep at least six of the eight reads while any remain; parked
+		-- retries share the rest, the longest-waiting first, so none starves.
+		local untried: { string } = {}
+		local due: { string } = {}
+		for _, name in ipairs(names) do
+			if type(name) == "string" and name:match(NAME_PATTERN) then
+				local hold = parked[name]
+				if hold == nil then
+					table.insert(untried, name)
+				elseif polls >= hold.retry_at then
+					table.insert(due, name)
+				end
+			end
+		end
+		table.sort(due, function(x: string, y: string): boolean
+			local hx, hy = parked[x], parked[y]
+			if hx.retry_at ~= hy.retry_at then return hx.retry_at < hy.retry_at end
+			return x < y
+		end)
+		local retry_take = math.min(#due, MAX_PER_TICK - math.min(#untried, MAX_FIRST_RESERVE))
+		local untried_take = math.min(#untried, MAX_PER_TICK - retry_take)
+		local chosen: { [string]: boolean } = {}
+		for i = 1, retry_take do chosen[due[i]] = true end
+		for i = 1, untried_take do chosen[untried[i]] = true end
+
 		local seen: { string }? = nil
 		local handled = 0
 		local reads = 0
 
 		for _, name in ipairs(names) do
 			if reads >= MAX_PER_TICK then break end
-			local hold = if type(name) == "string" then parked[name] else nil
-			if type(name) == "string" and name:match(NAME_PATTERN) and (hold == nil or polls >= hold.retry_at) then
+			if type(name) == "string" and chosen[name] == true then
 				reads += 1 -- every read counts, whatever it returns
 				local path = inbox_dir .. "/" .. name
 				local req: any = nil
@@ -153,23 +186,22 @@ function M.new(deps: any): any
 					local ok_dec, doc = pcall(json.decode, text)
 					if ok_dec and type(doc) == "table" then req = doc end
 				end
-				if req == nil then
-					-- Partial, invalid, over the cap, not a plain file or gone: leave it where it is.
+				local id: any = if req ~= nil then req.request_id else nil
+				local id_ok = type(id) == "string" and #id >= 1 and #id <= 64 and id:match("^[%w%-]+$") ~= nil
+				if req == nil or not id_ok then
+					-- Partial, invalid, over the cap, not a plain file, gone, or no usable
+					-- request_id (nothing to answer, and an unsafe id never becomes a filename):
+					-- leave it where it is, unclaimed.
 					park(name)
 				else
 					parked[name] = nil
-					local id = req.request_id
-					local id_ok = type(id) == "string" and #id >= 1 and #id <= 64 and id:match("^[%w%-]+$") ~= nil
-					if id_ok and seen == nil then
+					if seen == nil then
 						seen = load_seen()
 						-- Fail closed: with no readable history nothing is claimed.
 						if seen == nil then break end
 					end
 					if not claim(path) then
 						-- PA took it back; nothing to answer.
-					elseif not id_ok then
-						-- Claimed but unanswerable: an unsafe id never becomes a filename.
-						handled += 1
 					else
 						handled += 1
 						local seen_list: { string } = seen :: any
@@ -199,11 +231,14 @@ function M.new(deps: any): any
 								elseif not args_ok(spec, req.args) then
 									write_outbox(root, id, "failed", nil, "bad_args")
 								else
+									local prev_page, prev_scroll = state.page, state.scroll
 									local ok_apply, changed, page = pcall(apply, state, req.action, req.args or {})
 									if not ok_apply then
 										write_outbox(root, id, "failed", nil, "apply_failed")
 									elseif changed and not pcall(render) then
-										-- The result is published only after the redraw happened.
+										-- The result is published only after the redraw happened, and the
+										-- state goes back to what is on screen.
+										state.page, state.scroll = prev_page, prev_scroll
 										write_outbox(root, id, "failed", nil, "render_failed")
 									else
 										write_outbox(root, id, "applied", page, nil)
@@ -222,10 +257,16 @@ function M.new(deps: any): any
 		local ok, text = pcall(fs.read, root .. "/state.json", MAX_FILE)
 		if not ok or type(text) ~= "string" then return nil end
 		local ok_dec, doc = pcall(json.decode, text)
-		if not ok_dec or type(doc) ~= "table" then return nil end
+		if not ok_dec or type(doc) ~= "table" or #doc > 0 then return nil end -- not an object
+		for key in pairs(doc) do
+			if type(key) ~= "string" then return nil end
+		end
+		if doc.listening ~= nil and type(doc.listening) ~= "boolean" then return nil end
 		local out: { [string]: any } = { listening = doc.listening == true }
 		local lh = doc.last_heard
-		if type(lh) == "table" and type(lh.text) == "string" and type(lh.at) == "number" then
+		if lh ~= nil then
+			-- A wrong shape is a failed read, never "nothing heard".
+			if type(lh) ~= "table" or type(lh.text) ~= "string" or type(lh.at) ~= "number" then return nil end
 			out.last_heard = { text = lh.text, at = lh.at, matched = lh.matched == true }
 		end
 		return out

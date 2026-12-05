@@ -24,6 +24,30 @@ esac
 
 refuse() { echo "refusing: $*" >&2; echo FAIL; exit 64; }
 
+# cgroup_in_scope UNIT FILE: true when one whole path component of a cgroup line equals UNIT.scope.
+# A longer name that merely starts or ends the same way does not match.
+cgroup_in_scope() {
+  awk -F: -v want="$1.scope" '
+    { p = $0; sub(/^[^:]*:[^:]*:/, "", p); n = split(p, a, "/")
+      for (i = 1; i <= n; i++) if (a[i] == want) found = 1 }
+    END { exit found ? 0 : 1 }' "$2"
+}
+cgroup_selftest() {
+  local u="lifeos-tern-00000000-0000-0000-0000-000000000000" f
+  f="$(mktemp -p "${TMPDIR:-/tmp}" lifeos-cg.XXXXXX)"
+  printf '0::/user.slice/%s.scope\n' "$u" >"$f"
+  cgroup_in_scope "$u" "$f" || { rm -f -- "$f"; refuse "cgroup self-test: exact scope not matched"; }
+  printf '0::/user.slice/x/%s.scope/sub\n' "$u" >"$f"
+  cgroup_in_scope "$u" "$f" || { rm -f -- "$f"; refuse "cgroup self-test: scope with child not matched"; }
+  for bad in "0::/user.slice/%s.scope-evil" "0::/user.slice/x-%s.scope" "0::/user.slice/%s.scopes/a" "0::/user.slice/a%s.scope"; do
+    # shellcheck disable=SC2059
+    printf "$bad\n" "$u" >"$f"
+    if cgroup_in_scope "$u" "$f"; then rm -f -- "$f"; refuse "cgroup self-test: accepted $bad"; fi
+  done
+  rm -f -- "$f"
+}
+cgroup_selftest
+
 if [ -z "${LIFEOS_WORKER_UNIT:-}" ]; then
   # ---- wrapper ----
   for v in LIFEOS_UNDER_SCOPE LIFEOS_SCRATCH LIFEOS_WORKER_NONCE; do
@@ -62,7 +86,7 @@ nonce="${LIFEOS_WORKER_NONCE:?nonce}"
 scratch="${LIFEOS_SCRATCH:?scratch directory}"
 [[ "$unit" =~ ^lifeos-tern-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] \
   || refuse "bad unit name"
-grep -qF -- "/$unit.scope" /proc/self/cgroup || refuse "not running inside scope $unit"
+cgroup_in_scope "$unit" /proc/self/cgroup || refuse "not running inside scope $unit"
 [[ "$scratch" =~ ^/var/tmp/lifeos-tern\.[A-Za-z0-9]{6}$ ]] || refuse "scratch is not a wrapper mktemp root"
 { [ -d "$scratch" ] && [ ! -L "$scratch" ] && [ -O "$scratch" ]; } || refuse "scratch is not a private directory of this user"
 [ "$(cat -- "$scratch/.nonce" 2>/dev/null || true)" = "$nonce" ] || refuse "scratch root was not made by the wrapper"
@@ -263,24 +287,43 @@ drop_command() { # SEQ UUID ACTION ARGS-JSON
   printf '{"v": 1, "request_id": "%s", "action": "%s", "args": %s, "lang": "en"}' "$2" "$3" "$4" >"$spool/inbox/.stage-$1"
   mv "$spool/inbox/.stage-$1" "$spool/inbox/$1-$2.json"
 }
-# result_is FILE STATUS PAGE: explicit checks, so no optimiser flag can turn them off.
+# result_is FILE ID STATUS PAGE: explicit checks, so no optimiser flag can turn them off.
+# `v` must be the integer 1 (not true) and request_id the exact fixture id.
 result_is() {
   python3 -I -c '
 import json, sys
-f, status, page = sys.argv[1:4]
+f, rid, status, page = sys.argv[1:5]
 try:
     d = json.load(open(f))
 except Exception as e:
     print("unparsable result:", e, file=sys.stderr); sys.exit(1)
-ok = (isinstance(d, dict) and d.get("v") == 1 and isinstance(d.get("request_id"), str)
+ok = (isinstance(d, dict) and type(d.get("v")) is int and d["v"] == 1 and d.get("request_id") == rid
       and d.get("status") == status and d.get("page", "") == page and "error" not in d)
 if not ok:
-    print("unexpected result:", d, file=sys.stderr); sys.exit(1)' "$1" "$2" "$3" 2>/dev/null
+    print("unexpected result:", d, file=sys.stderr); sys.exit(1)' "$1" "$2" "$3" "$4" 2>/dev/null
 }
+# The checker itself is proven first: a wrong id, `v: true`, `v: 1.0` or a stray error must be refused.
+result_is_selftest() {
+  local f="$scratch/selftest-result.json" rid="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" body
+  printf '{"v": 1, "request_id": "%s", "status": "applied", "page": "week"}' "$rid" >"$f"
+  result_is "$f" "$rid" applied week || fail "e2e: result checker refuses a good result"
+  for body in \
+    '{"v": 1, "request_id": "other-id", "status": "applied", "page": "week"}' \
+    '{"v": true, "request_id": "RID", "status": "applied", "page": "week"}' \
+    '{"v": 1.0, "request_id": "RID", "status": "applied", "page": "week"}' \
+    '{"v": 1, "request_id": "RID", "status": "applied", "page": "week", "error": "x"}' \
+    '{"v": 1, "request_id": "RID", "status": "failed", "page": "week"}'; do
+    printf '%s' "${body//RID/$rid}" >"$f"
+    if result_is "$f" "$rid" applied week; then fail "e2e: result checker accepted $body"; fi
+  done
+  rm -f -- "$f"
+}
+result_is_selftest
+echo "ok: result checker self-test"
 wait_outbox() { # UUID PAGE [STATUS]
   local f="$spool/outbox/$1.json" end=$((SECONDS + 10)) status="${3:-applied}"
   while [ "$SECONDS" -lt "$end" ]; do
-    if [ -s "$f" ] && result_is "$f" "$status" "$2"; then
+    if [ -s "$f" ] && result_is "$f" "$1" "$status" "$2"; then
       echo "ok: outbox $1 -> $(cat "$f")"; return 0
     fi
     sleep 0.3
@@ -293,7 +336,7 @@ wait_outbox() { # UUID PAGE [STATUS]
 python3 -I -c '
 import json, sys
 d = json.load(open(sys.argv[1]))
-if not (d.get("v") == 1 and len(d.get("commands", [])) >= 5):
+if not (type(d.get("v")) is int and d["v"] == 1 and len(d.get("commands", [])) >= 5):
     sys.exit(1)' "$spool/manifest.json" || fail "e2e: manifest.json invalid"
 echo "ok: manifest.json present ($(wc -c <"$spool/manifest.json") bytes)"
 wait_for "initial page today" 10 "Morning plan"
@@ -341,8 +384,9 @@ while [ "$SECONDS" -lt "$end" ] && [ ! -s "$spool/outbox/$id3.json" ]; do sleep 
 python3 -I -c '
 import json, sys
 d = json.load(open(sys.argv[1]))
-if not (d.get("status") == "failed" and d.get("error") == "bad_args" and "page" not in d):
-    print("unexpected result:", d, file=sys.stderr); sys.exit(1)' "$spool/outbox/$id3.json" \
+if not (type(d.get("v")) is int and d["v"] == 1 and d.get("request_id") == sys.argv[2]
+        and d.get("status") == "failed" and d.get("error") == "bad_args" and "page" not in d):
+    print("unexpected result:", d, file=sys.stderr); sys.exit(1)' "$spool/outbox/$id3.json" "$id3" \
   || fail "e2e: bad page was not refused with bad_args"
 echo "ok: outbox $id3 -> $(cat "$spool/outbox/$id3.json")"
 
