@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import subprocess
+import sys
 import urllib.error
 from pathlib import Path
 
@@ -15,7 +17,19 @@ import review
 HEAD = "a" * 40
 BASE_SHA = "b" * 40
 REPO = "blastworksai/tools"
+MERGE_BASE = "c" * 40
 FIXTURES = Path(__file__).parent / "fixtures"
+REAL_RUN = review._run
+
+SEAT_MAP = {"generated_from": "t", "seats": {
+    "claudekk@blastworks.local": {"name": "ClaudeKK", "family": "claude"},
+    "codexkk@blastworks.local": {"name": "CodexKK", "family": "openai"},
+    "grokbwai@blastworks.local": {"name": "GrokBWAI", "family": "xai"},
+    "commander@blastworks.local": {"name": "Commander_Service", "family": None},
+}}
+CLAUDE = ("ClaudeKK", "claudekk@blastworks.local")
+CODEX = ("CodexKK", "codexkk@blastworks.local")
+GROK = ("GrokBWAI", "grokbwai@blastworks.local")
 
 PASS_TEXT = """## What this change does
 It adds a small helper.
@@ -86,6 +100,7 @@ class World:
         self.tmp = tmp
         self.http: list[dict] = []
         self.commands: list[list[str]] = []
+        self.log_calls: list[list[str]] = []
         self.comments: list[str] = []
         self.posted_text: str | None = None
         self.model_text = PASS_TEXT
@@ -106,6 +121,12 @@ class World:
                          "head": {"sha": HEAD, "repo": {"full_name": REPO}},
                          "base": {"ref": "main", "sha": BASE_SHA}}
         self.out_dir = tmp / "bwcr" / HEAD[:12]
+        self.mirror = "/mirror"
+        self.merge_base = MERGE_BASE
+        self.log_rows = [CODEX + CODEX]  # fake `git log` rows: author, committer
+        self.real_git = False  # True: `git log` runs for real against self.mirror
+        (tmp / "seat-families.json").write_text(json.dumps(SEAT_MAP))
+        monkeypatch.setattr(review, "SEAT_MAP_PATH", tmp / "seat-families.json")
         monkeypatch.setattr(review, "urlopen", self.urlopen)
         monkeypatch.setattr(review, "_run", self.run)
         monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
@@ -165,14 +186,22 @@ class World:
             assert cmd[2:] == [REPO, "main", HEAD]
             self.out_dir.mkdir(parents=True, exist_ok=True)
             (self.out_dir / "meta.txt").write_text(
-                f"repo: {REPO}\nmirror: /mirror\nbase: main\nbase_sha: {BASE_SHA}\n"
-                f"head: {HEAD}\nhead_sha: {self.stage_head}\n")
+                f"repo: {REPO}\nmirror: {self.mirror}\nbase: main\nbase_sha: {BASE_SHA}\n"
+                f"merge_base: {self.merge_base}\nhead: {HEAD}\nhead_sha: {self.stage_head}\n")
             (self.out_dir / "diff.patch").write_text(self.diff)
             (self.out_dir / "files.txt").write_text(
                 "".join(f"{s}\t{p}\n" for s, p, _ in self.files))
-            return 0, f"mirror: /mirror\n{self.out_dir}\n".encode(), b""
+            return 0, f"mirror: {self.mirror}\n{self.out_dir}\n".encode(), b""
+        if cmd[0] == "git" and cmd[3] == "log":
+            self.log_calls.append(list(cmd))
+            if self.real_git:
+                return REAL_RUN(cmd, input_bytes, env_extra)
+            assert cmd[1:3] == ["-C", self.mirror]
+            assert cmd[-1] == f"{self.merge_base}..{self.stage_head}"
+            text = "".join("\0".join(r) + "\n" for r in self.log_rows)
+            return 0, text.encode(), b""
         if cmd[0] == "git":
-            assert cmd[1:4] == ["-C", "/mirror", "show"]
+            assert cmd[1:4] == ["-C", self.mirror, "show"]
             assert cmd[4].startswith(HEAD + ":")
             path = cmd[4].split(":", 1)[1]
             for _, p, body in self.files:
@@ -460,3 +489,178 @@ def test_stale_verdict_file_is_replaced_only_on_success(world, capsys):
 
 def test_usage_error():
     assert review.main(["review.py"]) == 2
+
+
+# --- review routing (COMMANDER-1185): real git repos as the staged mirror ---------------
+
+
+def make_mirror(tmp: Path, commits: list[tuple[tuple[str, str], tuple[str, str]]]):
+    """A real repo with one commit per (author, committer); returns (path, merge_base, head)."""
+    repo = tmp / "mirror.git"
+    repo.mkdir()
+    env_base = {"PATH": "/usr/bin:/bin", "HOME": str(tmp), "GIT_CONFIG_GLOBAL": "/dev/null",
+                "GIT_CONFIG_SYSTEM": "/dev/null"}
+
+    def git(*args, env=None):
+        done = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
+                              env={**env_base, **(env or {})}, check=True)
+        return done.stdout.strip()
+
+    git("init", "-q")
+    ident = {"GIT_AUTHOR_NAME": "Base", "GIT_AUTHOR_EMAIL": "base@x", "GIT_COMMITTER_NAME": "Base",
+             "GIT_COMMITTER_EMAIL": "base@x"}
+    git("commit", "-q", "--allow-empty", "-m", "base", env=ident)
+    base = git("rev-parse", "HEAD")
+    for i, (author, committer) in enumerate(commits):
+        git("commit", "-q", "--allow-empty", "-m", f"c{i}", env={
+            "GIT_AUTHOR_NAME": author[0], "GIT_AUTHOR_EMAIL": author[1],
+            "GIT_COMMITTER_NAME": committer[0], "GIT_COMMITTER_EMAIL": committer[1]})
+    return str(repo), base, git("rev-parse", "HEAD")
+
+
+def staged(world, monkeypatch, commits):
+    """Stage a real mirror; the event head and the staged head are the real head."""
+    world.mirror, world.merge_base, head = make_mirror(world.tmp, commits)
+    world.real_git = True
+    monkeypatch.setattr(sys.modules[__name__], "HEAD", head)
+    world.stage_head = head
+    world.event_pr["head"]["sha"] = head
+    world.out_dir = world.tmp / "bwcr" / head[:12]
+    world.write_event(monkeypatch)
+    return head
+
+
+def token_requested(world):
+    return any(h["url"].startswith("https://oidc.example") for h in world.http)
+
+
+def refused_without_token(world, code, want_code, text):
+    assert code == want_code
+    assert world.comments == [text]
+    assert not token_requested(world) and world.posted_text is None
+
+
+UNKNOWN = "not reviewed: unknown commit identity {} {}; refresh seat-families.json"
+CLAUDE_SKIP = "not reviewed: a Claude-family seat (ClaudeKK) wrote this PR"
+
+
+def test_claude_author_skips(world, monkeypatch, capsys):
+    staged(world, monkeypatch, [(CLAUDE, CODEX)])
+    code, _ = go(capsys)
+    refused_without_token(world, code, 0, CLAUDE_SKIP)
+
+
+def test_claude_committer_only_skips(world, monkeypatch, capsys):
+    staged(world, monkeypatch, [(CODEX, CODEX), (CODEX, CLAUDE)])
+    code, _ = go(capsys)
+    refused_without_token(world, code, 0, CLAUDE_SKIP)
+
+
+def test_unknown_email_refuses_and_names_the_pair(world, monkeypatch, capsys):
+    staged(world, monkeypatch, [(("Mallory", "m@evil.example"), CODEX)])
+    code, _ = go(capsys)
+    refused_without_token(world, code, 1, UNKNOWN.format("Mallory", "m@evil.example"))
+
+
+def test_registered_email_with_wrong_name_refuses(world, monkeypatch, capsys):
+    staged(world, monkeypatch, [(("Not Codex", CODEX[1]), CODEX)])
+    code, _ = go(capsys)
+    refused_without_token(world, code, 1, UNKNOWN.format("Not Codex", CODEX[1]))
+
+
+def test_web_flow_committer_refuses(world, monkeypatch, capsys):
+    staged(world, monkeypatch, [(CODEX, ("GitHub", "noreply@github.com"))])
+    code, _ = go(capsys)
+    refused_without_token(world, code, 1, UNKNOWN.format("GitHub", "noreply@github.com"))
+
+
+def test_seat_with_null_family_refuses(world, monkeypatch, capsys):
+    staged(world, monkeypatch, [(("Commander_Service", "commander@blastworks.local"), CODEX)])
+    code, _ = go(capsys)
+    refused_without_token(world, code, 1,
+                          UNKNOWN.format("Commander_Service", "commander@blastworks.local"))
+
+
+def test_unknown_pair_next_to_a_claude_pair_refuses(world, monkeypatch, capsys):
+    staged(world, monkeypatch, [(CLAUDE, CLAUDE), (("Mallory", "m@evil.example"), CODEX)])
+    code, _ = go(capsys)
+    refused_without_token(world, code, 1, UNKNOWN.format("Mallory", "m@evil.example"))
+
+
+def test_non_claude_seat_is_reviewed_as_today(world, monkeypatch, capsys):
+    staged(world, monkeypatch, [(CODEX, CODEX), (GROK, CODEX)])
+    world.files = []  # the real mirror holds no a.py; the review itself is not under test
+    code, _ = go(capsys)
+    assert code == 0 and world.comments == []
+    assert token_requested(world) and world.posted_text is not None
+    assert world.log_calls[0][4:6] == ["--no-use-mailmap", "--format=%an%x00%ae%x00%cn%x00%ce"]
+
+
+def test_range_of_more_than_100_commits(world, monkeypatch, capsys):
+    staged(world, monkeypatch, [(CODEX, CODEX)] * 130 + [(("Mallory", "m@evil.example"), CODEX)])
+    code, _ = go(capsys)
+    # the unknown pair is the LAST of 131 commits, so the whole range was read
+    refused_without_token(world, code, 1, UNKNOWN.format("Mallory", "m@evil.example"))
+
+
+def test_claude_commit_deep_in_a_long_range_skips(world, monkeypatch, capsys):
+    staged(world, monkeypatch, [(CLAUDE, CLAUDE)] + [(CODEX, CODEX)] * 120)
+    code, _ = go(capsys)
+    refused_without_token(world, code, 0, CLAUDE_SKIP)
+
+
+def test_unreadable_range_refuses(world, monkeypatch, capsys):
+    staged(world, monkeypatch, [(CODEX, CODEX)])
+    world.merge_base = "d" * 40  # not in the mirror
+    code, _ = go(capsys)
+    refused_without_token(world, code, 1, review.LINE_RANGE)
+
+
+def test_missing_merge_base_refuses(world, monkeypatch, capsys):
+    staged(world, monkeypatch, [(CODEX, CODEX)])
+    world.merge_base = ""
+    code, _ = go(capsys)
+    refused_without_token(world, code, 1, review.LINE_RANGE)
+
+
+def test_unreadable_seat_map_refuses(world, monkeypatch, capsys):
+    staged(world, monkeypatch, [(CODEX, CODEX)])
+    (world.tmp / "seat-families.json").write_text("{")
+    code, _ = go(capsys)
+    refused_without_token(world, code, 1, review.LINE_MAP)
+
+
+def test_staged_head_wins_when_the_event_head_moved(world, monkeypatch, capsys):
+    """Staging fetched a different head than the event named: stop as moved, route nothing."""
+    staged(world, monkeypatch, [(CODEX, CODEX)])
+    world.stage_head = "e" * 40
+    code, _ = go(capsys)
+    assert code == 0 and world.comments == [review.LINE_MOVED]
+    assert world.log_calls == [] and not token_requested(world)
+
+
+def test_routing_reads_the_staged_range_not_the_live_one(world, monkeypatch, capsys):
+    """The mirror holds a later Claude commit past the staged head; only the staged head counts."""
+    head = staged(world, monkeypatch, [(CODEX, CODEX)])
+    repo = world.mirror
+    subprocess.run(["git", "-C", repo, "commit", "-q", "--allow-empty", "-m", "later"],
+                   check=True, env={"PATH": "/usr/bin:/bin", "HOME": str(world.tmp),
+                                    "GIT_AUTHOR_NAME": CLAUDE[0], "GIT_AUTHOR_EMAIL": CLAUDE[1],
+                                    "GIT_COMMITTER_NAME": CLAUDE[0], "GIT_COMMITTER_EMAIL": CLAUDE[1]})
+    world.files = []
+    code, _ = go(capsys)
+    assert code == 0 and world.comments == [] and token_requested(world)
+    assert world.log_calls[0][-1].endswith(".." + head)
+
+
+def test_names_are_cut_to_80_printable_ascii(world, monkeypatch, capsys):
+    staged(world, monkeypatch, [(("N" * 200 + "é", "x@y"), CODEX)])
+    code, _ = go(capsys)
+    refused_without_token(world, code, 1, UNKNOWN.format("N" * 80, "x@y"))
+
+
+def test_committed_seat_map_is_well_formed():
+    data = json.loads((Path(review.__file__).parent / "seat-families.json").read_text())
+    assert data["seats"]
+    for email, seat in data["seats"].items():
+        assert "@" in email and seat["name"] and "family" in seat

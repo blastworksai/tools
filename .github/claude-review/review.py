@@ -35,6 +35,8 @@ from typing import Any, NamedTuple
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SKILL_DIR = REPO_ROOT / "skills/bw-code-review/bw-code-review"
 BRIEF_PATH = Path(__file__).resolve().parent / "brief.md"
+SEAT_MAP_PATH = Path(__file__).resolve().parent / "seat-families.json"
+CLAUDE_FAMILY = "claude"
 
 MODEL = "claude-opus-5-5"
 MAX_TOKENS = 16000
@@ -53,6 +55,8 @@ LINE_MOVED = "not reviewed: the PR head moved"
 LINE_TOO_LARGE = "not reviewed: change too large"
 LINE_CREDIT = "not reviewed: Claude Cloud credit is used up for this cycle"
 LINE_FORMAT = "not reviewed: the review text failed its format check"
+LINE_RANGE = "not reviewed: the commit range could not be read"
+LINE_MAP = "not reviewed: the seat map could not be read"
 
 # Imported as a path module: the skill folder is data, not a package.
 urlopen = urllib.request.urlopen
@@ -319,6 +323,54 @@ def decode_many(blob: str) -> list:
     return items
 
 
+def _printable(value: str) -> str:
+    """At most 80 printable ASCII characters; anything else becomes '?'."""
+    return "".join(c if " " <= c <= "~" else "?" for c in value)[:80]
+
+
+def route_by_identity(mirror: str, merge_base: str, head: str) -> None:
+    """Skip PRs a Claude-family seat wrote and refuse unknown identities, before any token.
+
+    Reads every author and committer of merge_base..head from the staged mirror (the same
+    revision the review reads) and matches each exact (name, email) pair against the map in
+    the base-branch checkout. Order: unknown pair or null family refuses, else a Claude family
+    skips, else it returns and the review goes on."""
+    sha = re.compile(r"[0-9a-f]{40}")
+    if not (mirror and sha.fullmatch(merge_base) and sha.fullmatch(head)):
+        raise Stop(LINE_RANGE, 1)
+    code, out, _ = _run(
+        ["git", "-C", mirror, "log", "--no-use-mailmap", "--format=%an%x00%ae%x00%cn%x00%ce",
+         f"{merge_base}..{head}"]
+    )
+    rows = [row for row in _text(out).split("\n") if row]
+    if code != 0 or not rows:
+        raise Stop(LINE_RANGE, 1)
+    try:
+        seats = json.loads(SEAT_MAP_PATH.read_text(encoding="utf-8"))["seats"]
+        assert isinstance(seats, dict)
+    except (OSError, ValueError, KeyError, TypeError, AssertionError):
+        raise Stop(LINE_MAP, 1) from None
+    pairs: list[tuple[str, str]] = []
+    for row in rows:
+        fields = row.split("\0")
+        if len(fields) != 4:
+            raise Stop(LINE_RANGE, 1)
+        for pair in ((fields[0], fields[1]), (fields[2], fields[3])):
+            if pair not in pairs:
+                pairs.append(pair)
+    claude: str | None = None
+    for name, email in pairs:
+        seat = seats.get(email)
+        if not isinstance(seat, dict) or seat.get("name") != name or not seat.get("family"):
+            raise Stop(
+                f"not reviewed: unknown commit identity {_printable(name)} {_printable(email)}; "
+                "refresh seat-families.json", 1)
+        if seat["family"] == CLAUDE_FAMILY and claude is None:
+            claude = name
+    if claude is not None:
+        raise Stop(f"not reviewed: a Claude-family seat ({_printable(claude)}) wrote this PR", 0)
+
+
 def run_review(env: Env, event: dict) -> int:
     pr = event.get("pull_request")
     if not isinstance(pr, dict):
@@ -352,6 +404,8 @@ def run_review(env: Env, event: dict) -> int:
                 meta.setdefault(key.strip(), value.strip())
         if meta.get("head_sha") != head:
             raise Stop(LINE_MOVED, 0)
+
+        route_by_identity(meta.get("mirror", ""), meta.get("merge_base", ""), meta["head_sha"])
 
         diff = (out_dir / "diff.patch").read_text(encoding="utf-8", errors="replace")
         paths = changed_files((out_dir / "files.txt").read_text(encoding="utf-8", errors="replace"))

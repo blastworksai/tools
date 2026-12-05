@@ -1,0 +1,65 @@
+{
+  "generated_from": "2026-12-05T14:38:27.780955+00:00",
+  "seats": {
+    "agybwai@blastworks.local": {
+      "family": "gemini",
+      "name": "AgyBWAI"
+    },
+    "agybwtv@blastworks.local": {
+      "family": "gemini",
+      "name": "AgyBWTV"
+    },
+    "agydiulej@blastworks.local": {
+      "family": "gemini",
+      "name": "AgyDIULEJ"
+    },
+    "agykk@blastworks.local": {
+      "family": "gemini",
+      "name": "AgyKK"
+    },
+    "claudebwai@blastworks.local": {
+      "family": "claude",
+      "name": "ClaudeBWAI"
+    },
+    "claudekk@blastworks.local": {
+      "family": "claude",
+      "name": "ClaudeKK"
+    },
+    "codexbwai@blastworks.local": {
+      "family": "openai",
+      "name": "CodexBWAI"
+    },
+    "codexkk@blastworks.local": {
+      "family": "openai",
+      "name": "CodexKK"
+    },
+    "commander@blastworks.local": {
+      "family": null,
+      "name": "Commander_Service"
+    },
+    "fable@blastworks.local": {
+      "family": "claude",
+      "name": "Fable"
+    },
+    "glimmer@blastworks.local": {
+      "family": "glimmer",
+      "name": "Glimmer"
+    },
+    "grokbwai@blastworks.local": {
+      "family": "xai",
+      "name": "GrokBWAI"
+    },
+    "kimibwai@blastworks.local": {
+      "family": "moonshot",
+      "name": "KimiBWAI"
+    },
+    "musekk@blastworks.local": {
+      "family": "meta",
+      "name": "MuseKK"
+    },
+    "ompkk@blastworks.local": {
+      "family": null,
+      "name": "OmpKK"
+    }
+  }
+}
