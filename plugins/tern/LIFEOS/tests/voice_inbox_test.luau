@@ -473,12 +473,20 @@ do
 	st = inbox.read_state(SPOOL)
 	check(st.listening == false and st.last_heard == nil, "state: null last_heard")
 	for _, bad in ipairs({ "[1]", '{"last_heard": []}', '{"last_heard": 5}', '{"last_heard": {"text": 1, "at": 2}}',
-		'{"last_heard": {"text": "x"}}', '{"listening": "yes"}', '"text"', "7" }) do
+		'{"last_heard": {"text": "x"}}', '{"listening": "yes"}', '"text"', "7",
+		"{}", '{"listening": false, "last_heard": {"text": "x", "at": 2}}',
+		'{"listening": false, "last_heard": {"text": "x", "at": 2.5, "matched": true}}',
+		'{"listening": false, "last_heard": {"text": "x", "at": 2, "matched": "yes"}}',
+		'{"listening": false, "last_heard": {"at": 2, "matched": true}}' }) do
 		files[SPOOL .. "/state.json"] = bad
 		check(inbox.read_state(SPOOL) == nil, "state: invalid shape is a failed read: " .. bad)
 	end
 	files[SPOOL .. "/state.json"] = "{}"
-	check(inbox.read_state(SPOOL) ~= nil, "state: empty object is a valid read")
+	check(inbox.read_state(SPOOL) == nil, "state: empty table (no listening) is a failed read")
+	files[SPOOL .. "/state.json"] = "[]"
+	check(inbox.read_state(SPOOL) == nil, "state: [] is a failed read")
+	files[SPOOL .. "/state.json"] = '{"listening": true}'
+	check(inbox.read_state(SPOOL) ~= nil, "state: listening alone is valid")
 end
 
 -- spool_root from kv
@@ -526,9 +534,17 @@ do
 	store["lifeos.seen"] = { "keep-1", "keep-2" }
 	put_request(files, 1, "5e5e0000-0100")
 	check(inbox.poll({}, SPOOL, apply, render) == 1 and #calls == 1, "seen shape: a dense string array still works")
-	store["lifeos.seen"] = {}
 	put_request(files, 2, "5e5e0000-0101")
-	check(inbox.poll({}, SPOOL, apply, render) == 1, "seen shape: empty list is a fresh history")
+	check(inbox.poll({}, SPOOL, apply, render) == 1, "seen shape: dense array extended")
+	-- absence is a fresh history; an empty table read back is not
+	local inbox2, _, files2, _, store2 = make()
+	local calls2, _, apply2, render2 = recorder()
+	put_request(files2, 1, "5e5e0000-0200")
+	check(inbox2.poll({}, SPOOL, apply2, render2) == 1 and #store2["lifeos.seen"] == 1, "seen shape: absence is a fresh history")
+	store2["lifeos.seen"] = {}
+	put_request(files2, 2, "5e5e0000-0201")
+	check(inbox2.poll({}, SPOOL, apply2, render2) == 0 and #calls2 == 1, "seen shape: empty table fails closed")
+	check(count(files2, "inbox") == 1 and next(store2["lifeos.seen"]) == nil, "seen shape: empty table unclaimed and untouched")
 end
 
 -- a request without a usable id is parked before claim: not removed, no result, no seen-set read
@@ -601,6 +617,39 @@ do
 	check(least >= 2, "rotate: every parked file was read at least twice in 80 polls (least " .. least .. ")")
 end
 
+-- retries go to the longest-waiting file: oldest last attempt first, then filename
+do
+	local inbox, fs, files = make()
+	local _, _, apply, render = recorder()
+	local order: { string } = {}
+	local real_read = fs.read
+	fs.read = function(path: string, max: number?): string
+		table.insert(order, path)
+		return real_read(path, max)
+	end
+	local function stuck(n: number): string return SPOOL .. "/inbox/" .. seq_name(n, string.format("7a7a0000-%04d", n)) end
+	-- X (sorts last) is parked at poll 1 and again at poll 3, so it is next due at poll 7.
+	files[stuck(90)] = "{"
+	inbox.poll({}, SPOOL, apply, render) -- 1
+	inbox.poll({}, SPOOL, apply, render) -- 2
+	inbox.poll({}, SPOOL, apply, render) -- 3
+	-- Four files first tried at poll 4 are due at poll 6.
+	for n = 10, 13 do files[stuck(n)] = "{" end
+	inbox.poll({}, SPOOL, apply, render) -- 4
+	inbox.poll({}, SPOOL, apply, render) -- 5
+	-- Poll 6: seven fresh files keep six reads, so only two of the four are read; two stay overdue.
+	for n = 20, 26 do files[stuck(n)] = "{" end
+	inbox.poll({}, SPOOL, apply, render) -- 6
+	-- Poll 7: X and the two overdue files are due, six untried files keep six reads, two retry slots.
+	for n = 30, 35 do files[stuck(n)] = "{" end
+	order = {}
+	inbox.poll({}, SPOOL, apply, render) -- 7
+	local read_at_7: { [string]: boolean } = {}
+	for _, path in ipairs(order) do read_at_7[path] = true end
+	check(read_at_7[stuck(90)] == true, "retry order: the file waiting since poll 3 is read at poll 7")
+	check(read_at_7[stuck(12)] == true and read_at_7[stuck(13)] ~= true, "retry order: ties by last attempt go by filename, the rest wait")
+end
+
 -- a failed redraw puts back the page and scroll the apply changed
 do
 	local inbox, _, files = make()
@@ -626,7 +675,7 @@ do
 	local h = Heard.new(15000)
 	files[SPOOL .. "/state.json"] = '{"listening": false, "last_heard": {"text": "show week", "at": 5, "matched": true}}'
 	check(h.observe(inbox.read_state(SPOOL), 0) == "show week", "heard: shown")
-	for _, bad in ipairs({ "[1]", '{"last_heard": 5}' }) do
+	for _, bad in ipairs({ "[1]", '{"last_heard": 5}', "[]", "{}" }) do
 		files[SPOOL .. "/state.json"] = bad
 		check(h.observe(inbox.read_state(SPOOL), 5000) == "show week", "heard: kept across " .. bad)
 	end

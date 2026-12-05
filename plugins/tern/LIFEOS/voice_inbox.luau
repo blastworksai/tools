@@ -70,15 +70,17 @@ function M.new(deps: any): any
 		return ok
 	end
 
-	-- The stored ids, an empty list when none are stored yet, nil when the store
-	-- cannot be read or holds anything but a dense array of strings: the caller then
-	-- stops, so a failed or odd read never becomes an empty history.
+	-- The stored ids, an empty list only when nothing was ever stored (absence), nil
+	-- when the store cannot be read or holds anything but a NON-EMPTY dense array of
+	-- strings: the caller then stops, so a failed or odd read never becomes an empty
+	-- history. The plugin writes the seen-set only after adding an id, so it never
+	-- stores an empty one; an empty table read back is damage, not history.
 	local function load_seen(): { string }?
 		local ok, value = pcall(kv.get, SEEN_KEY)
 		if not ok then return nil end
 		local seen: { string } = {}
 		if value == nil then return seen end
-		if type(value) ~= "table" then return nil end
+		if type(value) ~= "table" or next(value) == nil then return nil end
 		local total = 0
 		for key, id in pairs(value) do
 			if type(key) ~= "number" or type(id) ~= "string" then return nil end
@@ -123,13 +125,13 @@ function M.new(deps: any): any
 	-- Names whose file could not be read as a complete request: how often, and the
 	-- first poll that reads them again. A pause that grows keeps a stuck file from
 	-- eating the batch; the plugin never removes such a file (see SPOOL.md).
-	local parked: { [string]: { tries: number, retry_at: number } } = {}
+	local parked: { [string]: { tries: number, retry_at: number, last: number } } = {}
 	local polls = 0
 
 	local function park(name: string)
 		local hold = parked[name]
 		local tries = (if hold ~= nil then hold.tries else 0) + 1
-		parked[name] = { tries = tries, retry_at = polls + math.min(2 ^ tries, MAX_PAUSE) }
+		parked[name] = { tries = tries, retry_at = polls + math.min(2 ^ tries, MAX_PAUSE), last = polls }
 	end
 
 	function self.poll(state: any, root: string, apply: any, render: any): number
@@ -147,7 +149,8 @@ function M.new(deps: any): any
 		end
 
 		-- First attempts keep at least six of the eight reads while any remain; parked
-		-- retries share the rest, the longest-waiting first, so none starves.
+		-- retries share the rest, the longest-waiting first (oldest last attempt, then
+		-- filename), so none starves.
 		local untried: { string } = {}
 		local due: { string } = {}
 		for _, name in ipairs(names) do
@@ -162,7 +165,7 @@ function M.new(deps: any): any
 		end
 		table.sort(due, function(x: string, y: string): boolean
 			local hx, hy = parked[x], parked[y]
-			if hx.retry_at ~= hy.retry_at then return hx.retry_at < hy.retry_at end
+			if hx.last ~= hy.last then return hx.last < hy.last end
 			return x < y
 		end)
 		local retry_take = math.min(#due, MAX_PER_TICK - math.min(#untried, MAX_FIRST_RESERVE))
@@ -261,13 +264,18 @@ function M.new(deps: any): any
 		for key in pairs(doc) do
 			if type(key) ~= "string" then return nil end
 		end
-		if doc.listening ~= nil and type(doc.listening) ~= "boolean" then return nil end
-		local out: { [string]: any } = { listening = doc.listening == true }
+		-- The decoder maps [] and {} to the same empty table, so a missing `listening`
+		-- is a failed read. The voice side always writes it (SPOOL.md, spool.py write_state).
+		if type(doc.listening) ~= "boolean" then return nil end
+		local out: { [string]: any } = { listening = doc.listening }
 		local lh = doc.last_heard
 		if lh ~= nil then
 			-- A wrong shape is a failed read, never "nothing heard".
-			if type(lh) ~= "table" or type(lh.text) ~= "string" or type(lh.at) ~= "number" then return nil end
-			out.last_heard = { text = lh.text, at = lh.at, matched = lh.matched == true }
+			if type(lh) ~= "table" or type(lh.text) ~= "string" or type(lh.at) ~= "number"
+				or lh.at ~= math.floor(lh.at) or type(lh.matched) ~= "boolean" then
+				return nil
+			end
+			out.last_heard = { text = lh.text, at = lh.at, matched = lh.matched }
 		end
 		return out
 	end
