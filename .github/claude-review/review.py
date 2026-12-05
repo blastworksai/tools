@@ -323,18 +323,6 @@ def decode_many(blob: str) -> list:
     return items
 
 
-def _printable(value: str) -> str:
-    """Safe to print in a comment and a log: only [A-Za-z0-9 ._@+-] survive (anything else
-    becomes '?'), a run of 20 or more token-like characters is replaced by one '?' so a pasted
-    credential is never echoed, and the result is cut to 64 characters."""
-    kept = "".join(c if c.isascii() and (c.isalnum() or c in " ._@+-") else "?" for c in value)
-    return re.sub(r"[A-Za-z0-9_+.-]{20,}", "?", kept)[:64]
-
-
-def _code(value: str) -> str:
-    return f"`{_printable(value)}`"
-
-
 def route_by_identity(mirror: str, merge_base: str, head: str) -> None:
     """Skip PRs a Claude-family seat wrote and refuse unknown identities, before any token.
 
@@ -343,14 +331,16 @@ def route_by_identity(mirror: str, merge_base: str, head: str) -> None:
     the base-branch checkout. Order: unknown pair or null family refuses, else a Claude family
     skips, else it returns and the review goes on.
 
-    One SHA end to end: run_review hands stage.sh the event's exact head SHA and stops when the
-    staged head_sha differs, so this range, the diff and the review all use the same head. A
-    newer push starts its own run."""
+    One SHA end to end: run_review stages the PR's current head and passes the staged head_sha
+    here, so this range, the diff, the file reads and the review all use the same head.
+
+    No value from a commit is ever printed: a refusal names the commit by its 7-character SHA and
+    the field (author or committer); a skip names the seat by its name from the map."""
     sha = re.compile(r"[0-9a-f]{40}")
     if not (mirror and sha.fullmatch(merge_base) and sha.fullmatch(head)):
         raise Stop(LINE_RANGE, 1)
     code, out, _ = _run(
-        ["git", "-C", mirror, "log", "--no-use-mailmap", "--format=%an%x00%ae%x00%cn%x00%ce",
+        ["git", "-C", mirror, "log", "--no-use-mailmap", "--format=%H%x00%an%x00%ae%x00%cn%x00%ce",
          f"{merge_base}..{head}"]
     )
     rows = [row for row in _text(out).split("\n") if row]
@@ -361,25 +351,25 @@ def route_by_identity(mirror: str, merge_base: str, head: str) -> None:
         assert isinstance(seats, dict)
     except (OSError, ValueError, KeyError, TypeError, AssertionError):
         raise Stop(LINE_MAP, 1) from None
-    pairs: list[tuple[str, str]] = []
+    pairs: dict[tuple[str, str], tuple[str, str]] = {}  # pair -> (short sha, field) first seen
     for row in rows:
         fields = row.split("\0")
-        if len(fields) != 4:
+        if len(fields) != 5 or not sha.fullmatch(fields[0]):
             raise Stop(LINE_RANGE, 1)
-        for pair in ((fields[0], fields[1]), (fields[2], fields[3])):
-            if pair not in pairs:
-                pairs.append(pair)
+        where = fields[0][:7]
+        pairs.setdefault((fields[1], fields[2]), (where, "author"))
+        pairs.setdefault((fields[3], fields[4]), (where, "committer"))
     claude: str | None = None
-    for name, email in pairs:
+    for (name, email), (where, field) in pairs.items():
         seat = seats.get(email)
         if not isinstance(seat, dict) or seat.get("name") != name or not seat.get("family"):
             raise Stop(
-                f"not reviewed: unknown commit identity {_code(name)} {_code(email)}; "
+                f"not reviewed: unknown commit identity on {where} ({field}); "
                 "refresh seat-families.json", 1)
         if seat["family"] == CLAUDE_FAMILY and claude is None:
-            claude = name
+            claude = str(seat["name"])
     if claude is not None:
-        raise Stop(f"not reviewed: a Claude-family seat ({_code(claude)}) wrote this PR", 0)
+        raise Stop(f"not reviewed: a Claude-family seat (`{claude}`) wrote this PR", 0)
 
 
 def run_review(env: Env, event: dict) -> int:
@@ -403,7 +393,7 @@ def run_review(env: Env, event: dict) -> int:
 
         root = env.temp / "bwcr"
         code, out, err = _run(
-            ["bash", str(SKILL_DIR / "stage.sh"), env.repo, base_ref, head],
+            ["bash", str(SKILL_DIR / "stage.sh"), env.repo, base_ref, str(number)],
             env_extra={"BW_REVIEW_ROOT": str(root)},
         )
         lines = _text(out).strip().splitlines()
@@ -415,10 +405,13 @@ def run_review(env: Env, event: dict) -> int:
             key, sep, value = raw.partition(":")
             if sep:
                 meta.setdefault(key.strip(), value.strip())
-        if meta.get("head_sha") != head:
-            raise Stop(LINE_MOVED, 0)
+        # The staged head wins: stage.sh fetched the PR's current head, so every later step
+        # (routing, diff, file reads, review, publish) uses it, not the event's head.
+        head = meta.get("head_sha", "")
+        if not re.fullmatch(r"[0-9a-f]{40}", head):
+            raise Stop("not reviewed: the staged head is not a full commit SHA", 1)
 
-        route_by_identity(meta.get("mirror", ""), meta.get("merge_base", ""), meta["head_sha"])
+        route_by_identity(meta.get("mirror", ""), meta.get("merge_base", ""), head)
 
         diff = (out_dir / "diff.patch").read_text(encoding="utf-8", errors="replace")
         paths = changed_files((out_dir / "files.txt").read_text(encoding="utf-8", errors="replace"))
