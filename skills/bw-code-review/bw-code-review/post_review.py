@@ -491,15 +491,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("review", help="<OUT>/review.md; OUT also holds meta.txt and diff.patch")
     parser.add_argument("--pr", required=True, help="the pull request number")
     parser.add_argument("--dry-run", action="store_true", help="build the payload, call nothing")
-    parser.add_argument(
-        "--poster-login",
-        help="the posting login; skips GET /user (an installation token cannot answer it)",
-    )
-    parser.add_argument(
-        "--comment-event",
-        action="store_true",
-        help="always post a COMMENT review; GitHub refuses an APPROVE from a GitHub Actions token",
-    )
     return parser
 
 
@@ -554,7 +545,7 @@ def run(argv: list[str]) -> int:
         verdict = parse_verdict(text) or ""
         hunks = parse_diff(diff_path.read_text(encoding="utf-8", errors="replace"))
         payload, pinned, unpinned = prepare(
-            text, hunks, "COMMENT" if args.comment_event else choose_event(verdict, None, None), head, verdict
+            text, hunks, choose_event(verdict, None, None), head, verdict
         )
     except Refusal as exc:
         print(f"{PROG}: refused: {exc}", file=sys.stderr)
@@ -586,10 +577,7 @@ def run(argv: list[str]) -> int:
     if gh is None:
         print(f"{PROG}: gh was not found on PATH; nothing posted", file=sys.stderr)
         return 1
-    if args.poster_login:
-        code, o, e = 0, args.poster_login, ""
-    else:
-        code, o, e = run_gh(gh, ["api", "user", "--jq", ".login"])
+    code, o, e = run_gh(gh, ["api", "user", "--jq", ".login"])
     poster = o.strip()
     if code != 0 or not poster:
         print(f"{PROG}: cannot read the posting login: {_first_line(e or o)}", file=sys.stderr)
@@ -615,7 +603,7 @@ def run(argv: list[str]) -> int:
         return 1
     try:
         payload, pinned, unpinned = prepare(
-            text, hunks, "COMMENT" if args.comment_event else choose_event(verdict, author, poster), head, verdict
+            text, hunks, choose_event(verdict, author, poster), head, verdict
         )
     except Refusal as exc:
         print(f"{PROG}: refused: {exc}", file=sys.stderr)

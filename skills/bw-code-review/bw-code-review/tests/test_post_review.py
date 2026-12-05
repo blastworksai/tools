@@ -580,12 +580,12 @@ if argv[0] == "api" and "--paginate" in argv:
         sys.stderr.write("gh: connection reset\\n"); sys.exit(1)
     if mode == "found":
         p = json.load(open(os.path.join(d, "posted.json")))
-        print(json.dumps([{{"id": 1, "user": {{"login": cfg.get("reader", cfg["poster"])}}, "commit_id": p["commit_id"],
+        print(json.dumps([{{"id": 1, "user": {{"login": cfg["poster"]}}, "commit_id": p["commit_id"],
                            "body": p["body"], "html_url": "https://github.com/x/y/pull/1#pullrequestreview-7"}}]))
         sys.exit(0)
     if mode == "found_other_head":
         p = json.load(open(os.path.join(d, "posted.json")))
-        print(json.dumps([{{"id": 1, "user": {{"login": cfg.get("reader", cfg["poster"])}}, "commit_id": "f" * 40,
+        print(json.dumps([{{"id": 1, "user": {{"login": cfg["poster"]}}, "commit_id": "f" * 40,
                            "body": p["body"], "html_url": "u"}}]))
         sys.exit(0)
     print("[]"); sys.exit(0)
@@ -688,30 +688,6 @@ def test_cli_reads_user_and_pr_view_with_the_documented_arguments(rig: Rig) -> N
     calls = rig.calls()
     assert ["api", "user", "--jq", ".login"] in calls
     assert ["pr", "view", str(PR), "--repo", REPO, "--json", "author,headRefOid"] in calls
-
-
-def test_cli_poster_login_skips_get_user_and_drives_the_event(rig: Rig) -> None:
-    rig.configure(poster="wrong-login", author="Cloud-Bot")
-    proc = go(rig, None, "--poster-login", "cloud-bot")
-    assert proc.returncode == 0, proc.stderr
-    assert not any(c[:2] == ["api", "user"] for c in rig.calls())
-    assert rig.payload()["event"] == "COMMENT"
-
-
-def test_cli_poster_login_filters_the_read_back(rig: Rig) -> None:
-    rig.configure(poster="wrong-login", reader="cloud-bot", post="502", readback="found")
-    proc = go(rig, None, "--poster-login", "cloud-bot")
-    assert proc.returncode == 0, proc.stderr
-    assert len(rig.posts()) == 1 and rig.comments() == []
-    assert "pullrequestreview-7" in proc.stdout
-
-
-def test_cli_comment_event_posts_a_comment_review_for_pass_and_rework(rig: Rig) -> None:
-    for verdict in ("PASSED", "REWORK NEEDED"):
-        proc = go(rig, make_review(FINDINGS, verdict), "--poster-login", "github-actions[bot]",
-                  "--comment-event")
-        assert proc.returncode == 0, proc.stderr
-        assert rig.payload()["event"] == "COMMENT"
 
 
 def test_cli_rework_posts_request_changes(rig: Rig) -> None:
