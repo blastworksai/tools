@@ -738,8 +738,9 @@ def test_claude_skip_prints_a_plain_name_of_40_characters(world, monkeypatch, ca
         world, code, 0, f"not reviewed: a Claude-family seat (`{name}`) wrote this PR")
 
 
-def test_verdict_reports_the_staged_base_not_the_event_base(world, capsys):
+def test_verdict_reports_the_staged_base_not_the_event_base(world, monkeypatch, capsys):
     world.event_pr["base"]["sha"] = "d" * 40
+    world.write_event(monkeypatch)
     code, _ = go(capsys)
     assert code == 0
     assert json.loads(world.verdict_path.read_text())["base_sha"] == BASE_SHA
