@@ -540,8 +540,8 @@ def refused_without_token(world, code, want_code, text):
     assert not token_requested(world) and world.posted_text is None
 
 
-UNKNOWN = "not reviewed: unknown commit identity {} {}; refresh seat-families.json"
-CLAUDE_SKIP = "not reviewed: a Claude-family seat (ClaudeKK) wrote this PR"
+UNKNOWN = "not reviewed: unknown commit identity `{}` `{}`; refresh seat-families.json"
+CLAUDE_SKIP = "not reviewed: a Claude-family seat (`ClaudeKK`) wrote this PR"
 
 
 def test_claude_author_skips(world, monkeypatch, capsys):
@@ -582,7 +582,8 @@ def test_seat_with_null_family_refuses(world, monkeypatch, capsys):
 
 
 def test_unknown_pair_next_to_a_claude_pair_refuses(world, monkeypatch, capsys):
-    staged(world, monkeypatch, [(CLAUDE, CLAUDE), (("Mallory", "m@evil.example"), CODEX)])
+    # the Claude commit is the TIP, so git log visits it first; the older unknown pair must still refuse
+    staged(world, monkeypatch, [(("Mallory", "m@evil.example"), CODEX), (CLAUDE, CLAUDE)])
     code, _ = go(capsys)
     refused_without_token(world, code, 1, UNKNOWN.format("Mallory", "m@evil.example"))
 
@@ -653,10 +654,48 @@ def test_routing_reads_the_staged_range_not_the_live_one(world, monkeypatch, cap
     assert world.log_calls[0][-1].endswith(".." + head)
 
 
-def test_names_are_cut_to_80_printable_ascii(world, monkeypatch, capsys):
-    staged(world, monkeypatch, [(("N" * 200 + "é", "x@y"), CODEX)])
+def test_names_are_cut_to_64_safe_characters(world, monkeypatch, capsys):
+    name = ("Nn " * 40) + "é"
+    staged(world, monkeypatch, [((name, "x@y"), CODEX)])
     code, _ = go(capsys)
-    refused_without_token(world, code, 1, UNKNOWN.format("N" * 80, "x@y"))
+    refused_without_token(world, code, 1, UNKNOWN.format(("Nn " * 40)[:64], "x@y"))
+
+
+def test_unsafe_identity_text_never_reaches_comment_or_stdout(world, monkeypatch, capsys):
+    token = "sk-" + "ant-" + "x" * 30
+    name = f"[x](http://e.example) <img src=a onerror=b> *_~ ! {token}"
+    email = f"a|b@{token}.example"
+    staged(world, monkeypatch, [((name, email), CODEX)])
+    code, out = go(capsys)
+    assert code == 1 and not token_requested(world)
+    (comment,) = world.comments
+    for text in (comment, out.out, out.err):
+        for bad in ("[", "]", "(", ")", "<", ">", "|", "*", "~", "!", "sk-", "x" * 20):
+            assert bad not in text
+    assert comment.startswith("not reviewed: unknown commit identity `")
+    assert comment.count("`") == 4 and comment == out.out.strip()
+
+
+def test_pr_into_another_branch_is_not_reviewed(world, monkeypatch, capsys):
+    world.event_pr["base"]["ref"] = "release"
+    world.write_event(monkeypatch)
+    code, _ = go(capsys)
+    assert code == 0
+    assert world.comments == ["not reviewed: this review runs only for PRs into main"]
+    assert world.http == [] and not [c for c in world.commands if c[0] == "bash"]
+
+
+def test_one_sha_end_to_end(world, monkeypatch, capsys):
+    """stage.sh is given the event head; routing reads merge_base..that staged head; the review
+    reads the file bodies at the same head."""
+    head = staged(world, monkeypatch, [(CODEX, CODEX)])
+    code, _ = go(capsys)
+    assert code == 0 and world.comments == []
+    stage = [c for c in world.commands if c[0] == "bash"]
+    assert len(stage) == 1 and stage[0][-1] == head
+    assert world.log_calls[0][-1] == f"{world.merge_base}..{head}"
+    shows = [c for c in world.commands if c[0] == "git" and c[3] == "show"]
+    assert shows and all(c[4].startswith(head + ":") for c in shows)
 
 
 def test_committed_seat_map_is_well_formed():

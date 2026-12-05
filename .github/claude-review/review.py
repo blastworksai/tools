@@ -324,8 +324,15 @@ def decode_many(blob: str) -> list:
 
 
 def _printable(value: str) -> str:
-    """At most 80 printable ASCII characters; anything else becomes '?'."""
-    return "".join(c if " " <= c <= "~" else "?" for c in value)[:80]
+    """Safe to print in a comment and a log: only [A-Za-z0-9 ._@+-] survive (anything else
+    becomes '?'), a run of 20 or more token-like characters is replaced by one '?' so a pasted
+    credential is never echoed, and the result is cut to 64 characters."""
+    kept = "".join(c if c.isascii() and (c.isalnum() or c in " ._@+-") else "?" for c in value)
+    return re.sub(r"[A-Za-z0-9_+.-]{20,}", "?", kept)[:64]
+
+
+def _code(value: str) -> str:
+    return f"`{_printable(value)}`"
 
 
 def route_by_identity(mirror: str, merge_base: str, head: str) -> None:
@@ -334,7 +341,11 @@ def route_by_identity(mirror: str, merge_base: str, head: str) -> None:
     Reads every author and committer of merge_base..head from the staged mirror (the same
     revision the review reads) and matches each exact (name, email) pair against the map in
     the base-branch checkout. Order: unknown pair or null family refuses, else a Claude family
-    skips, else it returns and the review goes on."""
+    skips, else it returns and the review goes on.
+
+    One SHA end to end: run_review hands stage.sh the event's exact head SHA and stops when the
+    staged head_sha differs, so this range, the diff and the review all use the same head. A
+    newer push starts its own run."""
     sha = re.compile(r"[0-9a-f]{40}")
     if not (mirror and sha.fullmatch(merge_base) and sha.fullmatch(head)):
         raise Stop(LINE_RANGE, 1)
@@ -363,12 +374,12 @@ def route_by_identity(mirror: str, merge_base: str, head: str) -> None:
         seat = seats.get(email)
         if not isinstance(seat, dict) or seat.get("name") != name or not seat.get("family"):
             raise Stop(
-                f"not reviewed: unknown commit identity {_printable(name)} {_printable(email)}; "
+                f"not reviewed: unknown commit identity {_code(name)} {_code(email)}; "
                 "refresh seat-families.json", 1)
         if seat["family"] == CLAUDE_FAMILY and claude is None:
             claude = name
     if claude is not None:
-        raise Stop(f"not reviewed: a Claude-family seat ({_printable(claude)}) wrote this PR", 0)
+        raise Stop(f"not reviewed: a Claude-family seat ({_code(claude)}) wrote this PR", 0)
 
 
 def run_review(env: Env, event: dict) -> int:
@@ -385,6 +396,8 @@ def run_review(env: Env, event: dict) -> int:
     try:
         if head_repo != env.repo:
             raise Stop(LINE_FORK, 0)
+        if base_ref != "main":
+            raise Stop("not reviewed: this review runs only for PRs into main", 0)
         if not re.fullmatch(r"[0-9a-f]{40}", head):
             raise Stop("not reviewed: the event head is not a full commit SHA", 1)
 
