@@ -39,7 +39,7 @@ A full example is in `examples/request.json`.
 
 - `status` is one of `applied`, `failed`, `duplicate`, `unknown_action`.
 - `page` is optional and names the page shown after the action.
-- `error` is optional and is a short fixed code.
+- `error` is optional and is a short fixed code: `bad_version`, `bad_request`, `bad_args` (a slot value that is not a canonical id from the manifest), `store_failed`, `apply_failed` or `render_failed`.
 - Optional members are left out when empty.
   They are never sent as JSON null, because the plugin runtime decoder drops null members.
 
@@ -58,7 +58,12 @@ A partial file is left in place and read again.
 
 - The claim is the remove.
   The plugin handles a bounded batch of inbox files per tick, in sorted filename order.
-  For each file it reads the file, removes it (this is the claim), checks the seen-set, stores the id, applies the action, redraws, and writes the outbox file.
+  Each file read counts toward the batch, whatever the read returns.
+  For each file it reads the file and loads the seen-set (once per tick; if the store cannot be read the plugin stops there and leaves the file unclaimed, so the voice side's timeout remove wins).
+  It then removes the file (this is the claim), checks the seen-set, stores the id (every claimed valid id is stored before any result or action, whatever the outcome), checks the slot values against the manifest, applies the action, redraws if the state changed, and writes the outbox file.
+  The outbox file is written only after the redraw, and a failed redraw is reported as `failed` with `render_failed`.
+- A file that is not a complete request (partial, invalid, over 64 KiB, or not a plain file) is left where it is and never removed by the plugin.
+  It is read again after a pause that doubles from 2 ticks up to 32, and the voice side's own timeout remove clears what it wrote.
 - When the wait for a result runs out, the voice side tries to remove the inbox file.
   If the remove succeeds, the plugin never claimed the request.
   The voice side reports a timeout, and the request is never applied, now or later.
@@ -108,7 +113,7 @@ The matcher returns canonical ids only.
 
 Matching rules:
 
-- Normalise: lower case, delete apostrophes, turn every other punctuation mark into a space, collapse spaces, and drop a leading "hey aki" or "aki".
+- Normalise: lower case, delete apostrophes, turn every other punctuation mark into a space, collapse spaces, and drop a leading wake phrase when the deployment configures one (its value is private configuration and is not part of this contract).
 - Negation: if any token is one of `dont`, `not`, `never`, `niet`, `geen`, `nooit`, the result is `negated` and nothing is queued.
 - Score: 1.0 for an exact token-sequence match, otherwise the Jaccard score of the token sets.
 - The best score must be at least 0.75, otherwise there is no match.

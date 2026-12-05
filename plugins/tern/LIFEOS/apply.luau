@@ -11,6 +11,10 @@ export type State = {
 
 local PAGES = { "today", "week", "notes" }
 
+-- Body rows per page. host.luau builds exactly this many, so the last scroll
+-- position of a page is its row count minus one.
+local ROWS: { [string]: number } = { today = 2, week = 1, notes = 1 }
+
 local function index_of(page: string): number?
 	for i, id in ipairs(PAGES) do
 		if id == page then return i end
@@ -41,12 +45,13 @@ local function apply(state: State, action: string, args: { [string]: any }?): (b
 		return step(state, 1)
 	elseif action == "previous_page" then
 		return step(state, -1)
-	elseif action == "scroll_down" then
-		state.scroll += 1
-		return true, nil
-	elseif action == "scroll_up" then
-		if state.scroll <= 0 then return false, nil end
-		state.scroll -= 1
+	elseif action == "scroll_down" or action == "scroll_up" then
+		-- Scrolling stays inside 0..last, so Up always moves from a row that exists.
+		local last = math.max(0, (ROWS[state.page] or 1) - 1)
+		local from = math.min(math.max(state.scroll, 0), last)
+		local target = if action == "scroll_down" then math.min(from + 1, last) else math.max(from - 1, 0)
+		if target == state.scroll then return false, nil end
+		state.scroll = target
 		return true, nil
 	end
 	return false, nil
@@ -54,5 +59,6 @@ end
 
 return {
 	PAGES = PAGES,
+	ROWS = ROWS,
 	apply = apply,
 }

@@ -4,6 +4,7 @@
 local ui = tern.ui
 local Apply = require("./apply")
 local VoiceInbox = require("./voice_inbox")
+local Heard = require("./heard")
 
 type State = Apply.State
 
@@ -134,9 +135,7 @@ local inbox = VoiceInbox.new({
 })
 
 local published_root: string? = nil
--- Opaque id of the last_heard seen, and when this clock first saw it.
-local heard_id: number? = nil
-local heard_first_seen: number = 0
+local heard = Heard.new(HEARD_MS)
 
 local function publish_once(root: string)
 	if published_root == root then return end
@@ -154,8 +153,9 @@ local function tick()
 	if block == nil then return end
 	local state, cx = block.state, block.cx
 	local dirty = false
+	-- A command that changed state is drawn before its result is published.
 	inbox.poll(state, root, Apply.apply, function()
-		dirty = true
+		cx:render()
 	end)
 
 	local read = inbox.read_state(root)
@@ -165,22 +165,10 @@ local function tick()
 		dirty = true
 	end
 
-	local now = tern.now()
-	local heard = if read ~= nil then read.last_heard else nil
-	if heard ~= nil and heard.at ~= heard_id then
-		heard_id = heard.at
-		heard_first_seen = now
-		state.last_heard = heard.text
+	local shown = heard.observe(read, tern.now())
+	if state.last_heard ~= shown then
+		state.last_heard = shown
 		dirty = true
-	elseif heard ~= nil and state.last_heard ~= nil and now - heard_first_seen >= HEARD_MS then
-		state.last_heard = nil
-		dirty = true
-	elseif heard == nil and heard_id ~= nil then
-		heard_id = nil
-		if state.last_heard ~= nil then
-			state.last_heard = nil
-			dirty = true
-		end
 	end
 	if dirty then cx:render() end
 end

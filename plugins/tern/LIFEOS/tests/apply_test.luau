@@ -36,28 +36,41 @@ assert(s.page == "today", "previous twice")
 changed = apply(s, "previous_page", nil)
 assert(changed == false and s.page == "today", "previous clamps at today")
 
--- scroll
+-- scroll: stays inside the page; today has 2 rows (last position 1), week and notes 1 row (position 0)
 s = fresh()
 assert(apply(s, "scroll_up", nil) == false and s.scroll == 0, "scroll_up clamps at 0")
-assert(apply(s, "scroll_down", nil) == true and s.scroll == 1, "scroll_down step 1")
-apply(s, "scroll_down", nil)
-assert(s.scroll == 2, "scroll twice")
-assert(apply(s, "scroll_up", nil) == true and s.scroll == 1, "scroll_up")
+assert(apply(s, "scroll_down", nil) == true and s.scroll == 1, "scroll_down to the last position")
+assert(apply(s, "scroll_down", nil) == false and s.scroll == 1, "scroll_down stops at the last position")
+for _ = 1, 5 do apply(s, "scroll_down", nil) end
+assert(s.scroll == 1, "repeated Down never passes the last position")
+assert(apply(s, "scroll_up", nil) == true and s.scroll == 0, "one Up after repeated Down shows the previous row")
+s = fresh()
+s.page = "week"
+assert(apply(s, "scroll_down", nil) == false and s.scroll == 0, "a one-row page does not scroll")
+s.scroll = 5 -- a restored or corrupt offset is pulled back, and one Up still moves
+assert(apply(s, "scroll_up", nil) == true and s.scroll == 0, "out-of-range offset is clamped by Up")
+s = fresh()
+s.scroll = 9
+assert(apply(s, "scroll_down", nil) == true and s.scroll == 1, "out-of-range offset is clamped by Down")
 
 -- scroll reset on page change
-s.scroll = 3
+s = fresh()
+s.scroll = 1
 apply(s, "next_page", nil)
 assert(s.scroll == 0, "scroll resets on next_page")
-s.scroll = 2
-apply(s, "show_page", { page = "today" })
+s.scroll = 0
+s.page = "today"
+s.scroll = 1
+apply(s, "show_page", { page = "week" })
 assert(s.scroll == 0, "scroll resets on show_page")
-s.scroll = 2
+s.page = "today"
+s.scroll = 1
 apply(s, "show_page", { page = "today" })
-assert(s.scroll == 2, "no reset when the page does not change")
+assert(s.scroll == 1, "no reset when the page does not change")
 s.page = "notes"
-s.scroll = 2
+s.scroll = 0
 apply(s, "next_page", nil)
-assert(s.scroll == 2, "no reset when clamped")
+assert(s.scroll == 0 and s.page == "notes", "no reset when clamped")
 
 -- unknown action
 s = fresh()

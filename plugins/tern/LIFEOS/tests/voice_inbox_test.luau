@@ -6,24 +6,36 @@ local json = tern.json
 local VoiceInbox = assert(loadstring(tern.fs.read(root .. "/voice_inbox.luau"), "voice_inbox.luau"))()
 
 local SPOOL = "/spool"
-local KNOWN = { show_page = true, next_page = true, previous_page = true, scroll_down = true, scroll_up = true }
+local KNOWN: { [string]: any } = {
+	show_page = { page = { today = true, week = true, notes = true } },
+	next_page = true,
+	previous_page = true,
+	scroll_down = true,
+	scroll_up = true,
+}
 
 local function fake_fs()
 	local files: { [string]: string } = {}
+	local dirs: { [string]: boolean } = {}
 	local removes: { string } = {}
+	local reads = { n = 0 }
 	local fs: any = {}
 	function fs.read(path: string, max: number?): string
+		reads.n += 1
+		if dirs[path] then error("expected a regular, non-symlink file: " .. path) end
 		local text = files[path]
 		if text == nil then error("no such file: " .. path) end
 		if max ~= nil and #text > max then error("too large: " .. path) end
 		return text
 	end
 	function fs.write(path: string, text: string) files[path] = text end
-	function fs.exists(path: string): boolean return files[path] ~= nil end
+	function fs.exists(path: string): boolean return files[path] ~= nil or dirs[path] == true end
 	function fs.mkdir(_path: string) end
+	-- Like the real tern.fs.remove: it removes a directory and everything in it.
 	function fs.remove(path: string)
-		if files[path] == nil then error("no such file: " .. path) end
+		if files[path] == nil and not dirs[path] then error("no such file: " .. path) end
 		files[path] = nil
+		dirs[path] = nil
 		table.insert(removes, path)
 	end
 	function fs.list(dir: string): { string }
@@ -34,10 +46,13 @@ local function fake_fs()
 				table.insert(out, path:sub(#prefix + 1))
 			end
 		end
+		for path in pairs(dirs) do
+			if path:sub(1, #prefix) == prefix then table.insert(out, path:sub(#prefix + 1)) end
+		end
 		table.sort(out)
 		return out
 	end
-	return fs, files, removes
+	return fs, files, removes, dirs, reads
 end
 
 local function fake_kv()
@@ -49,10 +64,10 @@ local function fake_kv()
 end
 
 local function make()
-	local fs, files, removes = fake_fs()
+	local fs, files, removes, dirs, reads = fake_fs()
 	local kv, store = fake_kv()
 	local inbox = VoiceInbox.new({ fs = fs, kv = kv, json = json, known = KNOWN })
-	return inbox, fs, files, kv, store, removes
+	return inbox, fs, files, kv, store, removes, dirs, reads
 end
 
 local function seq_name(n: number, id: string): string
@@ -154,7 +169,7 @@ do
 	check(inbox2.poll({}, SPOOL, apply2, render2) == 0 and #calls2 == 0, "claim lost: raising remove")
 end
 
--- partial inbox file: left in place, retried, handled when it completes
+-- partial inbox file: left in place, read again after a pause, handled when it completes
 do
 	local inbox, _, files = make()
 	local calls, _, apply, render = recorder()
@@ -163,7 +178,9 @@ do
 	check(inbox.poll({}, SPOOL, apply, render) == 0, "partial: not handled")
 	check(files[name] ~= nil, "partial: left in place")
 	put_request(files, 1, "aaaaaaaa-0005")
-	check(inbox.poll({}, SPOOL, apply, render) == 1 and #calls == 1, "partial: handled once complete")
+	local handled = 0
+	for _ = 1, 4 do handled += inbox.poll({}, SPOOL, apply, render) end
+	check(handled == 1 and #calls == 1, "partial: handled once complete")
 end
 
 -- dot files and staging files are ignored
@@ -215,31 +232,166 @@ do
 	local calls, _, apply, render = recorder()
 	files[SPOOL .. "/inbox/" .. seq_name(1, "cccccccc-0001")] = "{"
 	for i = 2, 12 do put_request(files, i, string.format("cccccccc-%04d", i)) end
-	check(inbox.poll({}, SPOOL, apply, render) == 8 and #calls == 8, "starve: 8 behind a partial")
+	-- the partial file takes one of the eight reads, so seven requests behind it are handled
+	check(inbox.poll({}, SPOOL, apply, render) == 7 and #calls == 7, "starve: 7 behind a partial")
+	check(inbox.poll({}, SPOOL, apply, render) == 4 and #calls == 11, "starve: the rest on the next tick")
 end
 
--- oversize: removed, skipped, nothing applied
+-- oversize file: never applied, never removed by the plugin (no stat, so it cannot tell it from a directory)
 do
-	local inbox, _, files = make()
+	local inbox, _, files, _, _, removes = make()
 	local calls, _, apply, render = recorder()
 	local name = SPOOL .. "/inbox/" .. seq_name(1, "dddddddd-0001")
 	files[name] = string.rep("x", 65537)
 	check(inbox.poll({}, SPOOL, apply, render) == 0 and #calls == 0, "oversize: not handled")
-	check(files[name] == nil, "oversize: removed")
+	check(files[name] ~= nil and #removes == 0, "oversize: left alone")
 end
 
--- crash between claim and outbox: id in kv, file gone; a re-send is never applied twice
+-- a directory named like a request is never removed (tern.fs.remove would delete its contents)
 do
-	local _, _, _, kv = make()
+	local inbox, _, files, _, _, removes, dirs = make()
 	local calls, _, apply, render = recorder()
-	kv.set("lifeos.seen", { "eeeeeeee-0001" }) -- stored before apply, then the plugin died
-	-- restart: a fresh module and a fresh fs over the same kv; the outbox is empty
+	local dir = SPOOL .. "/inbox/" .. seq_name(1, "dddddddd-0002")
+	dirs[dir] = true
+	files[dir .. "/keep.txt"] = "precious"
+	for _ = 1, 40 do inbox.poll({}, SPOOL, apply, render) end
+	check(dirs[dir] == true and files[dir .. "/keep.txt"] == "precious", "directory: untouched")
+	check(#removes == 0 and #calls == 0, "directory: nothing removed or applied")
+end
+
+-- every read counts toward the batch of eight; stuck files pause so later requests progress
+do
+	local inbox, _, files, _, _, _, _, reads = make()
+	local calls, _, apply, render = recorder()
+	for i = 1, 12 do
+		files[SPOOL .. "/inbox/" .. seq_name(i, string.format("12121212-%04d", i))] = "{"
+	end
+	put_request(files, 13, "12121212-0013")
+	reads.n = 0
+	inbox.poll({}, SPOOL, apply, render)
+	check(reads.n == 8, "reads: at most 8 per tick, partials included (got " .. reads.n .. ")")
+	local handled = 0
+	for _ = 1, 4 do handled += inbox.poll({}, SPOOL, apply, render) end
+	check(handled == 1 and #calls == 1, "reads: the request behind 12 stuck files is handled within a few ticks")
+	-- the stuck files keep a bounded read rate afterwards
+	reads.n = 0
+	for _ = 1, 64 do inbox.poll({}, SPOOL, apply, render) end
+	check(reads.n < 64 * 12 / 4, "reads: stuck files are read less and less often (got " .. reads.n .. ")")
+end
+
+-- crash: the claim and the persisted id happen BEFORE apply; a restart never applies twice
+do
+	local inbox, fs, files, kv, store = make()
+	put_request(files, 1, "eeeeeeee-0001")
+	local inbox_path = SPOOL .. "/inbox/" .. seq_name(1, "eeeeeeee-0001")
+	local seen_inside, claimed_inside = false, false
+	local function crashing_apply(_state: any, _action: string, _args: any): (boolean, string?)
+		claimed_inside = files[inbox_path] == nil
+		local ids = store["lifeos.seen"]
+		seen_inside = type(ids) == "table" and table.find(ids, "eeeeeeee-0001") ~= nil
+		error("daemon died")
+	end
+	-- the plugin dies in apply: no outbox is written by this process
+	fs.write = function(_p: string, _t: string) error("process gone") end
+	inbox.poll({}, SPOOL, crashing_apply, function() end)
+	check(claimed_inside, "crash: inbox file already claimed inside apply")
+	check(seen_inside, "crash: id already persisted inside apply")
+	-- restart: a fresh module and a fresh fs over the same kv
 	local fs2, files2 = fake_fs()
 	local again = VoiceInbox.new({ fs = fs2, kv = kv, json = json, known = KNOWN })
-	put_request(files2, 1, "eeeeeeee-0001")
+	local calls, _, apply, render = recorder()
+	put_request(files2, 2, "eeeeeeee-0001")
 	again.poll({}, SPOOL, apply, render)
 	check(#calls == 0, "crash: not applied twice")
 	check(outbox(files2, "eeeeeeee-0001").status == "duplicate", "crash: answered duplicate")
+end
+
+-- a failed seen-set read fails closed: nothing is claimed, applied or written
+do
+	local inbox, _, files, kv, store = make()
+	local calls, _, apply, render = recorder()
+	store["lifeos.seen"] = { "keep-0001", "keep-0002" }
+	local good_get = kv.get
+	kv.get = function(_k: string): any error("store unreadable") end
+	put_request(files, 1, "ffff0000-0001")
+	check(inbox.poll({}, SPOOL, apply, render) == 0 and #calls == 0, "store read: nothing applied")
+	check(files[SPOOL .. "/inbox/" .. seq_name(1, "ffff0000-0001")] ~= nil, "store read: request left unclaimed")
+	check(count(files, "outbox") == 0, "store read: no result")
+	check(#store["lifeos.seen"] == 2, "store read: history not replaced")
+	kv.get = good_get
+	check(inbox.poll({}, SPOOL, apply, render) == 1 and #calls == 1, "store read: handled once readable")
+	check(#store["lifeos.seen"] == 3 and store["lifeos.seen"][1] == "keep-0001", "store read: history kept and extended")
+	-- a stored value of the wrong shape is also unreadable, not empty
+	store["lifeos.seen"] = "garbage"
+	put_request(files, 2, "ffff0000-0002")
+	check(inbox.poll({}, SPOOL, apply, render) == 0 and #calls == 1, "store shape: fails closed")
+end
+
+-- every claimed valid id is persisted before its result, bad version and bad shape included
+do
+	local inbox, _, files, _, store = make()
+	local _, _, apply, render = recorder()
+	local function stored(id: string): boolean
+		local ids = store["lifeos.seen"]
+		return type(ids) == "table" and table.find(ids, id) ~= nil
+	end
+	put_request(files, 1, "99990000-0001", "show_page", { v = 2 })
+	inbox.poll({}, SPOOL, apply, render)
+	check(stored("99990000-0001"), "persist: bad_version id stored on its own")
+	put_request(files, 2, "99990000-0002", nil, { args = "oops" })
+	inbox.poll({}, SPOOL, apply, render)
+	check(stored("99990000-0002"), "persist: bad_request id stored on its own")
+	put_request(files, 3, "99990000-0003", "launch_rockets")
+	inbox.poll({}, SPOOL, apply, render)
+	check(stored("99990000-0003"), "persist: unknown_action id stored on its own")
+	-- a re-send after a restart is a duplicate, not a second failure
+	put_request(files, 4, "99990000-0001")
+	inbox.poll({}, SPOOL, apply, render)
+	check(outbox(files, "99990000-0001").status == "duplicate", "persist: bad_version id is a duplicate")
+end
+
+-- a failed persist answers store_failed and does not apply
+do
+	local inbox, _, files, kv = make()
+	local calls, _, apply, render = recorder()
+	kv.set = function(_k: string, _v: any) error("disk full") end
+	put_request(files, 1, "77770000-0001")
+	inbox.poll({}, SPOOL, apply, render)
+	check(#calls == 0 and outbox(files, "77770000-0001").error == "store_failed", "persist: store_failed")
+end
+
+-- render runs before the result exists; a render error is a failed result
+do
+	local inbox, _, files = make()
+	local seen_result_during_render = nil
+	local function apply(_s: any, _a: string, _args: any): (boolean, string?) return true, "week" end
+	put_request(files, 1, "66660000-0001")
+	inbox.poll({}, SPOOL, apply, function()
+		seen_result_during_render = files[SPOOL .. "/outbox/66660000-0001.json"]
+	end)
+	check(seen_result_during_render == nil, "render: result not yet published during the redraw")
+	check(outbox(files, "66660000-0001").status == "applied", "render: applied afterwards")
+	put_request(files, 2, "66660000-0002")
+	inbox.poll({}, SPOOL, apply, function() error("render failed") end)
+	local out = outbox(files, "66660000-0002")
+	check(out.status == "failed" and out.error == "render_failed" and out.page == nil, "render: failure is a failed result")
+end
+
+-- a slot that is missing or not a canonical id is refused before apply
+do
+	local inbox, _, files = make()
+	local calls, _, apply, render = recorder()
+	put_request(files, 1, "55550000-0001", "show_page", { args = {} })
+	put_request(files, 2, "55550000-0002", "show_page", { args = { page = "nope" } })
+	put_request(files, 3, "55550000-0003", "show_page", { args = { page = 7 } })
+	put_request(files, 4, "55550000-0004", "show_page", { args = { page = "notes" } })
+	inbox.poll({}, SPOOL, apply, render)
+	for i = 1, 3 do
+		local out = outbox(files, "55550000-000" .. i)
+		check(out.status == "failed" and out.error == "bad_args" and out.page == nil, "slot: refused " .. i)
+	end
+	check(#calls == 1 and calls[1].args.page == "notes", "slot: only the valid page applied")
+	check(outbox(files, "55550000-0004").status == "applied", "slot: valid page applied")
 end
 
 -- seen-set keeps the last 200 ids

@@ -23,12 +23,14 @@ Keys and voice commands go through the same `apply` function in `apply.luau`.
 
 Voice commands reach the panel through a spool folder.
 `voice-commands.json` lists the actions and phrases, and `SPOOL.md` describes the file format and folder layout.
-The timer that reads the spool is added by a later change.
+A 300 ms timer in `host.luau` reads the spool through `voice_inbox.luau`.
 
 ## Tests
 
 Run `bash tests/isolated.sh` from this folder.
-It starts an isolated Tern daemon, checks the plugin list, and runs every `tests/*_test.luau` file.
+It makes its own scratch folder, starts an isolated Tern daemon inside its own systemd scope, checks the plugin list, and runs every `tests/*_test.luau` file.
+It refuses to run on an inherited `LIFEOS_UNDER_SCOPE` or `LIFEOS_SCRATCH`.
+`bash tests/isolated.sh --e2e` also opens the panel in a real window under Xvfb and drives it through a temporary spool.
 
 ## Public repository rule
 
