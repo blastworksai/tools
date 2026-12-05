@@ -1,0 +1,10 @@
+schema = 1
+id = "lifeos"
+name = "Life OS"
+version = "0.1.0"
+description = "Life OS panel, controlled by voice commands through a shared spool folder."
+host = "host.luau"
+
+[[blocks]]
+id = "panel"
+title = "Life OS"

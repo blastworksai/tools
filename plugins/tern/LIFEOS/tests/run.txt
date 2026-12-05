@@ -1,0 +1,5 @@
+# tern shot tests/run.txt — set LIFEOS_PACKAGE_DIR to this package.
+# Runs every tests/*_test.luau; each gets the package directory as its first argument.
+carly lua "local root=assert(tern.getenv('LIFEOS_PACKAGE_DIR'), 'Set LIFEOS_PACKAGE_DIR'); local n=0; for _,f in ipairs(tern.fs.list(root..'/tests')) do if string.match(f, '_test%.luau$') then n+=1; assert(loadstring(tern.fs.read(root..'/tests/'..f), f))(root) end end; assert(n>0, 'no tests found'); return 'PASS'"
+carly ok
+carly last "PASS"
