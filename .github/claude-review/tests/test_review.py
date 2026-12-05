@@ -715,6 +715,36 @@ def test_claude_skip_names_the_seat_from_the_map_not_the_commit(world, monkeypat
     assert out.out.strip() == CLAUDE_SKIP
 
 
+@pytest.mark.parametrize("name", ["Bad`Name", "ClaudeKK" + "x" * 33])
+def test_claude_skip_prints_no_unsafe_or_long_map_name(world, monkeypatch, capsys, name):
+    seats = json.loads(review.SEAT_MAP_PATH.read_text())
+    seats["seats"]["claudekk@blastworks.local"]["name"] = name
+    review.SEAT_MAP_PATH.write_text(json.dumps(seats))
+    staged(world, monkeypatch, [((name, CLAUDE[1]), (name, CLAUDE[1]))])
+    code, out = go(capsys)
+    line = "not reviewed: a Claude-family seat wrote this PR"
+    refused_without_token(world, code, 0, line)
+    assert name not in out.out and "`" not in out.out
+
+
+def test_claude_skip_prints_a_plain_name_of_40_characters(world, monkeypatch, capsys):
+    name = "A.b_c-" + "x" * 34
+    seats = json.loads(review.SEAT_MAP_PATH.read_text())
+    seats["seats"]["claudekk@blastworks.local"]["name"] = name
+    review.SEAT_MAP_PATH.write_text(json.dumps(seats))
+    staged(world, monkeypatch, [((name, CLAUDE[1]), (name, CLAUDE[1]))])
+    code, _ = go(capsys)
+    refused_without_token(
+        world, code, 0, f"not reviewed: a Claude-family seat (`{name}`) wrote this PR")
+
+
+def test_verdict_reports_the_staged_base_not_the_event_base(world, capsys):
+    world.event_pr["base"]["sha"] = "d" * 40
+    code, _ = go(capsys)
+    assert code == 0
+    assert json.loads(world.verdict_path.read_text())["base_sha"] == BASE_SHA
+
+
 def test_pr_into_another_branch_is_not_reviewed(world, monkeypatch, capsys):
     world.event_pr["base"]["ref"] = "release"
     world.write_event(monkeypatch)

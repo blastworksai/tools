@@ -335,7 +335,7 @@ def route_by_identity(mirror: str, merge_base: str, head: str) -> None:
     here, so this range, the diff, the file reads and the review all use the same head.
 
     No value from a commit is ever printed: a refusal names the commit by its 7-character SHA and
-    the field (author or committer); a skip names the seat by its name from the map."""
+    the field (author or committer); a skip names the seat by its map name only when that is plain and short."""
     sha = re.compile(r"[0-9a-f]{40}")
     if not (mirror and sha.fullmatch(merge_base) and sha.fullmatch(head)):
         raise Stop(LINE_RANGE, 1)
@@ -369,7 +369,8 @@ def route_by_identity(mirror: str, merge_base: str, head: str) -> None:
         if seat["family"] == CLAUDE_FAMILY and claude is None:
             claude = str(seat["name"])
     if claude is not None:
-        raise Stop(f"not reviewed: a Claude-family seat (`{claude}`) wrote this PR", 0)
+        shown = f" (`{claude}`)" if re.fullmatch(r"[A-Za-z0-9._-]{1,40}", claude) else ""
+        raise Stop(f"not reviewed: a Claude-family seat{shown} wrote this PR", 0)
 
 
 def run_review(env: Env, event: dict) -> int:
@@ -379,7 +380,6 @@ def run_review(env: Env, event: dict) -> int:
     number = int(pr["number"])
     head = pr["head"]["sha"]
     base_ref = pr["base"]["ref"]
-    base_sha = pr["base"]["sha"]
     head_repo = (pr["head"].get("repo") or {}).get("full_name")
     env_post = lambda line: post_comment(env, number, line)  # noqa: E731
 
@@ -410,6 +410,10 @@ def run_review(env: Env, event: dict) -> int:
         head = meta.get("head_sha", "")
         if not re.fullmatch(r"[0-9a-f]{40}", head):
             raise Stop("not reviewed: the staged head is not a full commit SHA", 1)
+
+        base_sha = meta.get("base_sha", "")  # the staged base, not the event's
+        if not re.fullmatch(r"[0-9a-f]{40}", base_sha):
+            raise Stop("not reviewed: the staged base is not a full commit SHA", 1)
 
         route_by_identity(meta.get("mirror", ""), meta.get("merge_base", ""), head)
 
