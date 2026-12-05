@@ -706,6 +706,14 @@ def test_cli_poster_login_filters_the_read_back(rig: Rig) -> None:
     assert "pullrequestreview-7" in proc.stdout
 
 
+def test_cli_comment_event_posts_a_comment_review_for_pass_and_rework(rig: Rig) -> None:
+    for verdict in ("PASSED", "REWORK NEEDED"):
+        proc = go(rig, make_review(FINDINGS, verdict), "--poster-login", "github-actions[bot]",
+                  "--comment-event")
+        assert proc.returncode == 0, proc.stderr
+        assert rig.payload()["event"] == "COMMENT"
+
+
 def test_cli_rework_posts_request_changes(rig: Rig) -> None:
     proc = go(rig, make_review(FINDINGS, "REWORK NEEDED"))
     assert proc.returncode == 0, proc.stderr

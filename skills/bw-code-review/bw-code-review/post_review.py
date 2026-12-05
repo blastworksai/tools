@@ -495,6 +495,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--poster-login",
         help="the posting login; skips GET /user (an installation token cannot answer it)",
     )
+    parser.add_argument(
+        "--comment-event",
+        action="store_true",
+        help="always post a COMMENT review; GitHub refuses an APPROVE from a GitHub Actions token",
+    )
     return parser
 
 
@@ -549,7 +554,7 @@ def run(argv: list[str]) -> int:
         verdict = parse_verdict(text) or ""
         hunks = parse_diff(diff_path.read_text(encoding="utf-8", errors="replace"))
         payload, pinned, unpinned = prepare(
-            text, hunks, choose_event(verdict, None, None), head, verdict
+            text, hunks, "COMMENT" if args.comment_event else choose_event(verdict, None, None), head, verdict
         )
     except Refusal as exc:
         print(f"{PROG}: refused: {exc}", file=sys.stderr)
@@ -610,7 +615,7 @@ def run(argv: list[str]) -> int:
         return 1
     try:
         payload, pinned, unpinned = prepare(
-            text, hunks, choose_event(verdict, author, poster), head, verdict
+            text, hunks, "COMMENT" if args.comment_event else choose_event(verdict, author, poster), head, verdict
         )
     except Refusal as exc:
         print(f"{PROG}: refused: {exc}", file=sys.stderr)
