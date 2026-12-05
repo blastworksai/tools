@@ -1,0 +1,52 @@
+{
+  "v": 1,
+  "commands": [
+    {
+      "action": "show_page",
+      "phrases": {
+        "en": ["show {page}", "open {page}", "go to {page}", "switch to {page}"],
+        "nl": ["toon {page}", "open {page}", "ga naar {page}", "laat {page} zien"]
+      },
+      "slots": {
+        "page": {
+          "today": { "en": ["today"], "nl": ["vandaag"] },
+          "week": { "en": ["week"], "nl": ["week"] },
+          "notes": { "en": ["notes"], "nl": ["notities"] }
+        }
+      },
+      "reply": { "en": "Showing the page.", "nl": "Ik toon de pagina." }
+    },
+    {
+      "action": "next_page",
+      "phrases": {
+        "en": ["next page", "next screen", "page forward"],
+        "nl": ["volgende pagina", "volgend scherm", "pagina verder"]
+      },
+      "reply": { "en": "Next page.", "nl": "Volgende pagina." }
+    },
+    {
+      "action": "previous_page",
+      "phrases": {
+        "en": ["previous page", "last page", "page back"],
+        "nl": ["vorige pagina", "terug naar vorige pagina", "pagina terug"]
+      },
+      "reply": { "en": "Previous page.", "nl": "Vorige pagina." }
+    },
+    {
+      "action": "scroll_down",
+      "phrases": {
+        "en": ["scroll down", "move down", "lower"],
+        "nl": ["scroll omlaag", "naar beneden", "omlaag"]
+      },
+      "reply": { "en": "Scrolling down.", "nl": "Ik scroll omlaag." }
+    },
+    {
+      "action": "scroll_up",
+      "phrases": {
+        "en": ["scroll up", "move up", "higher"],
+        "nl": ["scroll omhoog", "naar boven", "omhoog"]
+      },
+      "reply": { "en": "Scrolling up.", "nl": "Ik scroll omhoog." }
+    }
+  ]
+}
