@@ -86,16 +86,17 @@ python3 tests/native_probe.py pairing-code --runtime <private-runtime>
 ```
 
 Use the new `session_id`, not the start line's previous ID. Pairing code expires
-within 60 seconds, permits at most five attempts and is single-use. Enter it in
-the browser's labelled Pairing code input. A second redemption of the same code
+within 60 seconds of issue and permits at most five attempts; until then a repeat
+pairs one more tab of the same session. Enter it in
+the browser's labelled Pairing code input. A redemption of the same code after it expired
 invalidates the browser session, displays a re-pair warning and disconnects the
 agent. Recover with explicit `resume`, retrieve the newly generated code and
 pair again. Cookie survives browser reload, not service restart. No localStorage.
 
 The product's `browser-open --browser orca` opens the dedicated tab at
 `<origin>/#pair=<code>`, and the page redeems the one-time code from the
-fragment itself, so the operator types nothing. The code is single-use and
-lasts 60 seconds, and a fragment never reaches the server or a referrer.
+fragment itself, so the operator types nothing. The code pairs tabs of this one
+session and lasts 60 seconds from issue, and a fragment never reaches the server or a referrer.
 Reusable secrets never ride a URL. The manual typed road above stays the
 fallback, shown only if the operator reports the tab did not open paired.
 

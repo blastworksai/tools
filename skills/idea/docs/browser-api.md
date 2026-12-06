@@ -80,7 +80,7 @@ Tern mirrors a browser block into every window attached to its session, and each
 After the code's life, a replay of the redeemed code invalidates that browser session and outstanding
 requests; the UI displays the specific re-pair warning. Failures are 401
 `wrong_pairing_code`, `pairing_expired_or_locked`, or
-`pairing_replay_session_invalidated`. Typing a code the tab already redeemed is
+`pairing_replay_session_invalidated`. Typing a redeemed code inside its life pairs the tab again; after it, typing it is
 such a replay, which is why the fallback line is shown only on request.
 Re-pairing requires explicit initiating agent resume (`session-open --resume
 <binding_id>` issues a fresh code); no automatic retries of a rejected
