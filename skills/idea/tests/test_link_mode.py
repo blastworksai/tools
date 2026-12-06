@@ -123,7 +123,7 @@ class LinkModeTests(unittest.TestCase):
         self.assertEqual(text.count(code), 1)  # in browser.link
 
     # ---- cell 2
-    def test_link_code_pairs_once_and_replay_is_refused(self):
+    def test_link_code_pairs_each_mirrored_window_inside_its_life(self):
         res = self.link()
         code = re.search(r"#pair=([0-9a-f]{32})$", res["browser"]["link"]).group(1)
         self.assertEqual(code, res["pairing_code"])
@@ -132,9 +132,9 @@ class LinkModeTests(unittest.TestCase):
         self.assertTrue(body["ok"]); self.assertEqual(body["binding_id"], res["binding_id"])
         self.assertTrue(cookie)
         status2, body2, cookie2 = self.redeem(res, code)
-        self.assertEqual(status2, 401)
-        self.assertEqual(body2["code"], "pairing_replay_session_invalidated")
-        self.assertIsNone(cookie2)
+        self.assertEqual(status2, 200, body2)
+        self.assertEqual(body2["tab_secret"], body["tab_secret"])
+        self.assertEqual(cookie2.split(";", 1)[0], cookie.split(";", 1)[0])
 
     # ---- cell 3
     def test_resume_issues_fresh_code_and_refuses_old_one(self):

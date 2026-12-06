@@ -90,6 +90,7 @@ class PolicyRepairTests(unittest.TestCase):
         self.pair(self.policy.issue_pairing(self.bid))
         code = self.policy.repair_browser(self.bid)
         self.pair(code)
+        self.now += 60
         with self.assertRaises(BridgeError) as caught: self.pair(code)
         self.assertEqual(caught.exception.code, 'pairing_replay_session_invalidated')
 
