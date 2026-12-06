@@ -46,7 +46,7 @@ never create another session to hide an ambiguous NEW result. Capture, human
 ratings, the method choice, the actual backlog position and every acceptance
 happen in the browser. Do not invoke the legacy `rate`/`place` verbs to bypass
 browser choice. Discovery and Exploration are worked out WITH the operator in this terminal, and the assessment proposal is sent from it (see "Guided conversation" below). The operator writes any method reason themselves in the page.
-The one-time pairing code may ride the URL fragment (`#pair=<code>`); it is single-use and lasts 60 seconds, and a fragment never reaches the server or a referrer.
+The one-time pairing code may ride the URL fragment (`#pair=<code>`); it lasts 60 seconds from issue and inside that life pairs tabs of this one session only, and a fragment never reaches the server or a referrer.
 Agent credentials, the tab secret and cookies stay inside the helper and the page; never put them in argv, response files, URLs or memory.
 
 **Launch.** Run `browser-open` with `--follow <file>` (a new file for each launch) in the background, in this same pane, without waiting to be asked: the helper opens the page and starts `events --after 0` at once in the same process, so no turn of yours sits between the open and the first wait. Read the file's first line as soon as it is there: it is the open result; set `idea_session` from its `session_id`. `browser-open` opens the tab at `<origin>/#pair=<code>`, and the page redeems that one-time code itself, so the operator types nothing.

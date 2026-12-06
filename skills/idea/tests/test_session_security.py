@@ -145,6 +145,12 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(self.request('/api/v1/state',bid=self.bid)[0],200)
         self.assertEqual(self.policy.agent_credentials(self.bid)['generation'],generation)
         self.assertEqual(self.cancelled,[])
+        self.now+=1  # the code's original deadline: a successful repeat never extends it
+        status,result,headers=self.request('/api/v1/pair',{'code':code},bid=self.bid,auth=False)
+        self.assertEqual((status,result['code']),(401,'pairing_replay_session_invalidated'))
+        self.assertNotIn('Set-Cookie',headers)
+        self.assertEqual(self.request('/api/v1/state',bid=self.bid)[0],401)
+        self.assertIn((self.bid,generation),self.cancelled)
 
     def test_pair_replay_invalidates_browser_and_agent_generation(self):
         code=self.pair();generation=self.policy.agent_credentials(self.bid)['generation'];self.now+=60

@@ -44,13 +44,13 @@ not survive a new agent binding.
 
 The launcher opens the loopback origin with the one-time pairing code in the URL
 fragment: `<origin>/#pair=<code>`, where the code is exactly 32 lowercase hex
-characters. The code is single-use and lasts 60 seconds, and a fragment never
+characters. The code lasts 60 seconds from issue: inside that life it pairs tabs of this one session only (see the repeat rule below), and a fragment never
 reaches the server or a referrer. On load the page reads the fragment, strips it
 from the address bar with `history.replaceState` before anything else, and
 redeems the code through `POST /pair` itself; the operator types nothing.
 Reusable secrets (the agent token, the tab secret, the cookie) never ride a URL.
 The brief exposure of the launch URL in the browser command's argv is accepted
-because the code is one-time and short-lived; domain Markdown still contains no
+because the code is short-lived and grants only this session; domain Markdown still contains no
 secret. The returned `browser.url` stays the root-only origin, and the result
 carries `pairing_code` and a `fallback_line` for typing the code by hand. The
 initiating agent shows that line only when the operator reports the tab did not
@@ -59,8 +59,8 @@ operator opens the origin and types the code.
 
 `POST /pair` is the only unauthenticated API mutation; it requires the exact
 service Origin/Host and `Content-Type: application/json`, and accepts exactly
-`{code: string}`. The code expires within 60 seconds, allows at most five
-attempts, and can be redeemed once. Success sets the session-scoped HttpOnly
+`{code: string}`. The code expires within 60 seconds of issue, allows at most five
+attempts, and pairs tabs of one session only until it expires; a repeat never extends that deadline. Success sets the session-scoped HttpOnly
 SameSite=Strict cookie and returns
 `{ok:true,code:"ok",binding_id,session_id,csrf_token,tab_secret}`.
 `tab_secret` is a fresh random secret of the same strength as the cookie and
