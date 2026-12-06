@@ -83,9 +83,14 @@ SECURITY_HEADERS = {
 }
 
 
+PORT = r'([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])'
+# Tern loads a remote host's loopback page through a proxy on the window's own loopback port, so a page request may
+# name any literal 127.0.0.1 port. A rebinding page cannot: its Host is the attacker's name, never this literal.
+LOOPBACK_HOST = re.compile(r'127\.0\.0\.1:' + PORT)
+# Never browser pages, so never proxied: these keep the service's exact Host.
+EXACT_HOST_PATHS = CONTROL_PATHS | AGENT_PATHS | {'/api/v1/tern-claim', '/api/v1/tern-result'}
 # The one pairing-link grammar the Tern pane road accepts (identical to idea_tern.PAIR_URL_PATTERN; a test keeps them equal).
-TERN_PAIR_URL = (r'http://127\.0\.0\.1:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])'
-                 r'/(?:\?binding=binding_[0-9a-f]{32})?#pair=[0-9a-f]{32}')
+TERN_PAIR_URL = r'http://127\.0\.0\.1:' + PORT + r'/(?:\?binding=binding_[0-9a-f]{32})?#pair=[0-9a-f]{32}'
 TERN_RID = re.compile(r'[0-9a-f]{32}')
 TERN_HOW = frozenset(('above', 'beside', 'open_failed'))
 TERN_CLAIM_LIFE, TERN_RESULT_LIFE, TERN_MAX_OFFERS = 30, 60, 8
@@ -621,14 +626,17 @@ class Handler(BaseHTTPRequestHandler):
         for name in ('Host', 'Origin', 'Content-Type', 'Cookie', 'X-CSRF-Token', 'X-Idea-Binding', 'X-Idea-Tab', 'Expect', 'Authorization',
                      'X-Idea-Agent-Binding', 'X-Idea-Agent-Generation', *AGENT_ASSET_HEADERS):
             check(len(self.headers.get_all(name, [])) <= 1, 'ambiguous_headers')
-        check(self.headers.get('Host') == self.server.host, 'wrong_host', 403)
-        check(self.headers.get('Origin') in (None, self.server.origin), 'wrong_origin', 403)
+        host = self.headers.get('Host')
+        check(host is not None and LOOPBACK_HOST.fullmatch(host) is not None, 'wrong_host', 403)
+        origin = 'http://' + host
+        check(self.headers.get('Origin') in (None, origin), 'wrong_origin', 403)
         check(self.headers.get('Transfer-Encoding') is None, 'transfer_encoding_refused')
         check(self.headers.get('Expect') is None, 'expect_refused')
         check(self.path.startswith('/') and not self.path.startswith('//') and '#' not in self.path
               and '\\' not in self.path and all(32 < ord(char) < 127 for char in self.path), 'invalid_route')
         parsed = urlsplit(self.path)
         check(not parsed.scheme and not parsed.netloc, 'invalid_route')
+        check(host == self.server.host or parsed.path not in EXACT_HOST_PATHS, 'wrong_host', 403)
         if parsed.path in AGENT_PATHS or parsed.path in CONTROL_PATHS:
             check(all(self.headers.get(name) is None for name in ('Sec-Fetch-Site', 'Sec-Fetch-Mode')),
                   'private_browser_metadata_refused', 403)
@@ -648,7 +656,7 @@ class Handler(BaseHTTPRequestHandler):
             selector = self.headers.get('X-Idea-Binding')
             check(selector is None or BINDING_ID.fullmatch(selector) is not None, 'invalid_binding')
         headers = MappingProxyType({key.lower(): value for key, value in self.headers.items()})
-        return parsed, RequestInfo(self.command, parsed.path, headers, self.server.origin)
+        return parsed, RequestInfo(self.command, parsed.path, headers, origin)
 
     def _route(self, parsed):
         path = parsed.path
@@ -798,7 +806,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send(response)
             return
         if kind is not None:
-            check(request.header('Origin') == self.server.origin, 'origin_required', 403)
+            check(request.header('Origin') == request.origin, 'origin_required', 403)
         if operation == 'pair':
             payload = self._body(kind)
             check(set(payload) == {'code'} and type(payload['code']) is str and 0 < len(payload['code']) <= 128,
@@ -826,7 +834,7 @@ class Handler(BaseHTTPRequestHandler):
                     result = self.server.policy.session(binding)
                 elif operation == 'transport':
                     check(set(payload) == {'host', 'origin', 'secure_context'}
-                          and payload['host'] == self.server.host and payload['origin'] == self.server.origin
+                          and payload['origin'] == request.origin and payload['host'] == request.origin.removeprefix('http://')
                           and type(payload['secure_context']) is bool, 'transport_mismatch', 403)
                     result = self.server.policy.transport(binding, payload)
                 elif operation == 'activity':

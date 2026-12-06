@@ -24,6 +24,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote
 
+from idea_bridge import LOOPBACK_HOST
 from idea_domain import IdeaError
 
 CSP = "sandbox allow-scripts; default-src 'self' 'unsafe-inline'; frame-ancestors 'none'"
@@ -138,7 +139,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _serve(self, head):
         port = self.server.server_address[1]
-        if self.headers.get('Host') not in ('127.0.0.1:%d' % port, 'localhost:%d' % port):
+        host = self.headers.get('Host')
+        if host != 'localhost:%d' % port and (host is None or LOOPBACK_HOST.fullmatch(host) is None):
             return self._refuse(421, head)
         # The key is compared on the raw first segment, before any decoding, in constant time.
         target = self.path.split('?', 1)[0].split('#', 1)[0]

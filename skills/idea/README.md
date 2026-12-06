@@ -255,7 +255,7 @@ idea_tool=~/.codex/skills/idea/scripts/idea.py
 - Keep the `binding_id`.
   `--resume binding_ID` re-pairs the same binding and keeps its saved selection and save receipts.
   A lost or uncertain NEW result is never retried automatically, and an error carrying `resume_required` must be resumed, not replaced by a fresh session.
-- The service accepts only its exact `127.0.0.1:<port>` origin.
+- The service accepts only a literal `127.0.0.1:<port>` origin: its own port, or a loopback proxy in front of it such as Tern's link proxy, with an `Origin` that matches the `Host`. Agent, control and Tern-claim routes accept only the service's own port.
 - A prototype is served on its own port under a private link, `http://127.0.0.1:<port>/<key>/`, with a key made for each launch.
   Its port is fixed and known to every account on the machine, so the key is what keeps other accounts out: without it every address answers `not found`.
   It exits after 15 minutes without authenticated activity; saved ideas survive and the next launch needs fresh pairing.
