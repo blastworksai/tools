@@ -137,8 +137,17 @@ class SessionTests(unittest.TestCase):
         status,result,_=self.request('/api/v1/pair',{'code':code},bid=other,auth=False)
         self.assertEqual(status,200);self.assertEqual(result['session_id'],sid)
 
+    def test_repeat_inside_code_life_pairs_another_window_as_the_same_session(self):
+        code=self.pair();generation=self.policy.agent_credentials(self.bid)['generation'];self.now+=59
+        status,result,headers=self.request('/api/v1/pair',{'code':code},bid=self.bid,auth=False)
+        self.assertEqual(status,200);self.assertEqual(result['tab_secret'],self.tabs[self.bid])
+        self.assertEqual(headers['Set-Cookie'].split(';')[0],self.cookies[self.bid])
+        self.assertEqual(self.request('/api/v1/state',bid=self.bid)[0],200)
+        self.assertEqual(self.policy.agent_credentials(self.bid)['generation'],generation)
+        self.assertEqual(self.cancelled,[])
+
     def test_pair_replay_invalidates_browser_and_agent_generation(self):
-        code=self.pair();generation=self.policy.agent_credentials(self.bid)['generation']
+        code=self.pair();generation=self.policy.agent_credentials(self.bid)['generation'];self.now+=60
         status,result,_=self.request('/api/v1/pair',{'code':code},bid=self.bid)
         self.assertEqual((status,result['code']),(401,'pairing_replay_session_invalidated'))
         self.assertEqual(self.request('/api/v1/state',bid=self.bid)[0],401)
