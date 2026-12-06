@@ -141,10 +141,15 @@ The estate keeps one standing tunnel on your computer that forwards every seat's
 How that tunnel is built and undone is in the estate kit's own README, kept beside the seat configs on the remote host.
 
 **Why the same port on both ends.**
-The page checks the `Host` and `Origin` of every request, exactly.
-The link says `127.0.0.1:<port>`, so the page must be reached as `127.0.0.1:<port>`.
+The Tern plugin claims the pairing link from `127.0.0.1:<port>` on your computer, and the agent, control and claim routes accept only the service's own port.
 Each forward therefore uses the seat's port number on your computer and on the remote host.
-A different local port is refused.
+
+**Tern's link proxy.**
+Tern 0.9.43 and later load a remote host's `127.0.0.1` page through a proxy on your computer's loopback, on a port Tern picks.
+The page then runs at `http://127.0.0.1:<proxy port>`, and that is normal, not a tunnel fault.
+Page routes accept any literal `127.0.0.1:<port>` Host when `Origin` matches it.
+This trusts that a loopback forwarder serves only the idea service at its origin.
+Point a forward of your own at the idea service alone, never at several services on one port.
 
 **The click.**
 In a Tern pane, `browser-open` without `--browser` opens the page for you when `browser_mode` is unset or `"tern"` (5.3).
@@ -181,9 +186,9 @@ The plugin (`idea/tern-plugin`, version 0.2.0, window half only) goes on the Ter
 Nothing is installed on a remote host's Tern.
 
 **Same port for a remote host.**
-When the helper runs on a remote host, the idea page's port must be reachable from the window's computer under the same port number.
-The page checks Host and Origin exactly, so a different port on the window's side is refused.
+When the helper runs on a remote host, the idea page's port must be reachable from the window's computer under the same port number, because the plugin claims the link there.
 This is the same requirement link mode has: set `browser_port` and keep a standing tunnel on it (see 5.2).
+The page itself may open on Tern's own proxy port (5.2, Tern's link proxy); that is expected.
 
 **The pane title.**
 While a request is in flight, the pane's title shows `glitch-idea:1:<port>:<one-time id>` for a moment, then the fixed text `idea`.
