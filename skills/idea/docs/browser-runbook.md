@@ -131,7 +131,7 @@ A path that is not absolute, does not exist or cannot be read there, or is not a
   A looser directory fails with `runtime_not_private`.
   Keep it free of ACLs and do not place it under a group-writable or setgid parent that would hand out access.
 - A relative `--runtime-root` fails with `invalid_config`.
-- The service listens on `127.0.0.1` on an ephemeral port and accepts only that exact `http://127.0.0.1:<port>` origin.
+- The service listens on `127.0.0.1` on an ephemeral port and accepts only a literal `http://127.0.0.1:<port>` origin: its own, or that of a loopback proxy in front of it (Tern's link proxy), with `Origin` matching `Host`.
 
 ### 5.2 Tern on a remote host
 

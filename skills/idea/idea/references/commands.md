@@ -76,7 +76,7 @@ A store keeps at most eight sessions (bindings). Resume an existing binding when
 
 ## Remote browsers, Orca recovery and the planning prompt
 
-When the browser runs on a different computer from the helper, inside a Tern pane run `browser-open` with no `--browser` (the Tern pane road above); otherwise use link mode with a standing tunnel on the seat's fixed port. Either way the port is the same on both computers, and the service accepts only its exact `127.0.0.1:<port>` origin. System-browser mode opens a browser on the machine running the helper and is not a remote road.
+When the browser runs on a different computer from the helper, inside a Tern pane run `browser-open` with no `--browser` (the Tern pane road above); otherwise use link mode with a standing tunnel on the seat's fixed port. Either way the port is the same on both computers, and the service accepts only `127.0.0.1` origins (its own port, or Tern's link proxy in front of it). System-browser mode opens a browser on the machine running the helper and is not a remote road.
 
 Fixed-port and mode errors, all raised before any session exists:
 

@@ -88,8 +88,12 @@ class FixedPortTests(unittest.TestCase):
         _, body = get(self.port, '127.0.0.1:%d' % self.port)
         self.assertNotEqual(body.get('code'), 'wrong_host')
         other = free_port()
-        status, body = get(self.port, '127.0.0.1:%d' % other)
-        self.assertEqual((status, body.get('code')), (403, 'wrong_host'))
+        for host in ('localhost:%d' % self.port, 'evil.example:%d' % self.port):
+            status, body = get(self.port, host)
+            self.assertEqual((status, body.get('code')), (403, 'wrong_host'))
+        # Another loopback port is a proxy in front of this one (Tern's link proxy): a page route accepts it.
+        _, body = get(self.port, '127.0.0.1:%d' % other)
+        self.assertNotEqual(body.get('code'), 'wrong_host')
 
     # 2
     def test_quick_restart_after_server_closed_connection_binds(self):
