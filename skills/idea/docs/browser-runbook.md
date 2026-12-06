@@ -107,7 +107,7 @@ idea_tool=/absolute/path/to/skills/idea/scripts/idea.py
 "$idea_python" "$idea_tool" session-open
 ```
 
-Observed on Linux: exit 0 and a JSON object with `ok`, `origin` (`http://127.0.0.1:<port>/`), `binding_id`, `session_id`, `selected_idea_id` and a one-time `pairing_code`.
+Observed on Linux: exit 0 and a JSON object with `ok`, `origin` (`http://127.0.0.1:<port>/`), `binding_id`, `session_id`, `selected_idea_id` and a `pairing_code` that lives 60 seconds.
 The first call starts the service in the background; later calls reuse it.
 Open the origin in a browser and enter the pairing code within 60 seconds (this is the manual road; `browser-open` pairs the tab itself).
 The code pairs tabs of this one session until it expires 60 seconds after issue (a repeat never extends that), with a small attempt limit.

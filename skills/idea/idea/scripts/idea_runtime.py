@@ -863,7 +863,7 @@ class Runtime:
         return self._call('stop', discovery, credential, deadline)
 
     def open_binding(self, mode, binding_id=None, selected_idea_id=None, timeout=1, session_workspace=None):
-        """Fixed private launcher request; returns only the one-time pairing code.
+        """Fixed private launcher request; returns only the pairing code.
 
         Reusable owner/agent credentials never leave this module. A NEW ambiguous
         result must not be retried automatically: source launcher reconciles it.

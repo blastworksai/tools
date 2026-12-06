@@ -65,8 +65,8 @@ _PAIR_FRAGMENT = re.compile(r"#pair=[0-9a-f]{32}")
 
 
 def _safe_url(url: str) -> None:
-    # The one-time pairing code may ride the URL fragment only (single-use,
-    # 60 s, a replay kills the session); the brief argv exposure to `ps` while
+    # The pairing code may ride the URL fragment only (it pairs tabs of one
+    # session for 60 s from issue); the brief argv exposure to `ps` while
     # the browser command starts is accepted. Reusable secrets never ride a URL.
     try:
         base, hash_mark, rest = url.partition("#")

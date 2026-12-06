@@ -798,7 +798,7 @@ export function startApp(api = new IdeaApi()) {
     box.replaceChildren(element('h1', 'Connect this browser'));
     const message = code === 'pairing_replay_session_invalidated' ?
       'That code was already redeemed and the browser session was invalidated. Resume the initiating agent explicitly for a new code.' :
-      'Get a fresh one-time pairing code from the initiating agent pane. Enter it here; codes expire after 60 seconds.';
+      'Get a fresh pairing code from the initiating agent pane. Enter it here; codes expire after 60 seconds.';
     const lost = lostPairingLine(location, code, fromLink);
     if (lost) {
       const line = element('p', lost, 'notice');
@@ -818,7 +818,7 @@ export function startApp(api = new IdeaApi()) {
     }
     const form = element('form');
     const wrap = element('div', '', 'field');
-    const label = element('label', 'One-time pairing code');
+    const label = element('label', 'Pairing code');
     label.htmlFor = 'pairing-code';
     const input = element('input');
     input.type = 'password';

@@ -94,7 +94,7 @@ agent. Recover with explicit `resume`, retrieve the newly generated code and
 pair again. Cookie survives browser reload, not service restart. No localStorage.
 
 The product's `browser-open --browser orca` opens the dedicated tab at
-`<origin>/#pair=<code>`, and the page redeems the one-time code from the
+`<origin>/#pair=<code>`, and the page redeems the code from the
 fragment itself, so the operator types nothing. The code pairs tabs of this one
 session and lasts 60 seconds from issue, and a fragment never reaches the server or a referrer.
 Reusable secrets never ride a URL. The manual typed road above stays the

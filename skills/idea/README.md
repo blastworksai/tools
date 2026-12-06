@@ -250,7 +250,7 @@ idea_tool=~/.codex/skills/idea/scripts/idea.py
 
 - `browser-open` starts the local service if it is not running, creates a session and opens a dedicated browser tab at `http://127.0.0.1:<port>/`.
   `session-open` does the same without opening a tab and prints the `origin`.
-- Both print a one-time `pairing_code`.
+- Both print a `pairing_code` that lives 60 seconds.
   Enter it in the page within 60 seconds.
 - Keep the `binding_id`.
   `--resume binding_ID` re-pairs the same binding and keeps its saved selection and save receipts.
