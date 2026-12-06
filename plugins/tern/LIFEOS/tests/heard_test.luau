@@ -48,4 +48,19 @@ do
 	assert(h.observe(said("show week", 100), 2000) == "show week", "an id seen again after a clear is new")
 end
 
+-- two different transcripts in the same second are two utterances: the second replaces the first and restarts the clock
+do
+	local h = Heard.new(WINDOW)
+	assert(h.observe(said("show week", 100), 0) == "show week", "first shown")
+	assert(h.observe(said("show notes", 100), 10000) == "show notes", "same at, new text replaces the shown text")
+	assert(h.observe(said("show notes", 100), 24999) == "show notes", "expiry restarts from the new text's first sighting")
+	assert(h.observe(said("show notes", 100), 25000) == nil, "gone 15 s after the second text")
+	assert(h.observe(said("show notes", 100), 30000) == nil, "same at and text does not return")
+	-- the first text expired before the second arrived: the second still shows
+	local g = Heard.new(WINDOW)
+	g.observe(said("show week", 100), 0)
+	assert(g.observe(said("show week", 100), 16000) == nil, "first expired")
+	assert(g.observe(said("show notes", 100), 17000) == "show notes", "new text at the same at shows after an expiry")
+end
+
 return true

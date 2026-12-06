@@ -101,7 +101,8 @@ A partial file is left in place and read again.
 - `last_heard.matched` is a boolean.
 - The plugin never compares `at` with a clock, because its own clock is monotonic.
   It treats `at` as an opaque id.
-  It drops `last_heard` 15 seconds after it first sees a new `at` value, measured on its own clock.
+  It drops `last_heard` 15 seconds after it first sees a new `at` or `text` value, measured on its own clock.
+  Two transcripts in the same second differ in `text`, so the second replaces the first and restarts the 15 seconds.
 - The voice side sets `listening` to true when the satellite says so.
   It sets `last_heard` after transcription.
   It sets `listening` to false when the reply is sent, when the satellite reports false, or 15 seconds after true with no command, whichever comes first.
