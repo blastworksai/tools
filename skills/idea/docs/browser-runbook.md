@@ -110,7 +110,7 @@ idea_tool=/absolute/path/to/skills/idea/scripts/idea.py
 Observed on Linux: exit 0 and a JSON object with `ok`, `origin` (`http://127.0.0.1:<port>/`), `binding_id`, `session_id`, `selected_idea_id` and a one-time `pairing_code`.
 The first call starts the service in the background; later calls reuse it.
 Open the origin in a browser and enter the pairing code within 60 seconds (this is the manual road; `browser-open` pairs the tab itself).
-The code is single-use, with a small attempt limit.
+The code pairs tabs of this one session until it expires 60 seconds after issue (a repeat never extends that), with a small attempt limit.
 
 `browser-open --browser system` does the same and also opens a tab with the operating system's browser at `<origin>/#pair=<code>`; the page redeems the code from the fragment and the operator types nothing. The result carries `pairing_code` and a `fallback_line` to type the code only if the tab did not open paired; if the code expired, `session-open --resume binding_ID` issues a fresh one.
 On a machine with no usable browser it returns `system_browser_unavailable` together with the new `binding_id`, `session_id` and `resume_required: true`, but no origin; run `session-open --resume binding_ID` to get the origin and a fresh pairing code.
