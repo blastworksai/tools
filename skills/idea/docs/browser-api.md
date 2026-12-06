@@ -10,7 +10,7 @@ the service API. Native Windows/macOS/Orca qualification remains pending.
 
 All application routes are under `/api/v1/`. Reads require a browser session
 cookie and the per-tab secret in `X-Idea-Tab` (see Pairing). Writes additionally
-require exact Origin, Host and the per-session `X-CSRF-Token`. Session cookie is HttpOnly, SameSite=Strict, session-scoped;
+require a literal 127.0.0.1 Host (the service's port, or a loopback proxy's), an Origin equal to that Host, and the per-session `X-CSRF-Token`. Session cookie is HttpOnly, SameSite=Strict, session-scoped;
 Secure is required on HTTPS. No localStorage secret, bearer URL, wildcard CORS,
 browser shell execution, generic file read, editable actor or validator config.
 Agent authentication is separate and never delivered to the browser.

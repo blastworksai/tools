@@ -111,6 +111,14 @@ class ConfinementTests(Base):
         resp, _ = self.get(server, '/app.js', headers={'Host': 'evil.example'})
         self.assertEqual(resp.status, 421)
 
+    def test_a_page_through_another_loopback_port_is_served(self):
+        server = self.start()
+        resp, body = self.get(server, '/app.js', headers={'Host': '127.0.0.1:%d' % (server.server_address[1] % 65535 + 1)})
+        self.assertEqual((resp.status, body), (200, b'1'))
+        for host in ('localhost:%d' % (server.server_address[1] % 65535 + 1), '127.0.0.1:0', '127.0.0.1', '127.1:%d' % server.server_address[1]):
+            with self.subTest(host=host):
+                self.assertEqual(self.get(server, '/app.js', headers={'Host': host})[0].status, 421)
+
     def test_methods_other_than_get_head_are_405(self):
         server = self.start()
         for method in ('POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'):
