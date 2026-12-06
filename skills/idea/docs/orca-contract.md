@@ -86,9 +86,8 @@ python3 tests/native_probe.py pairing-code --runtime <private-runtime>
 ```
 
 Use the new `session_id`, not the start line's previous ID. Pairing code expires
-within 60 seconds of issue and permits at most five attempts; until then a repeat
-pairs one more tab of the same session. Enter it in
-the browser's labelled Pairing code input. A redemption of the same code after it expired
+within 60 seconds, permits at most five attempts and is single-use. Enter it in
+the browser's labelled Pairing code input. A second redemption of the same code
 invalidates the browser session, displays a re-pair warning and disconnects the
 agent. Recover with explicit `resume`, retrieve the newly generated code and
 pair again. Cookie survives browser reload, not service restart. No localStorage.
