@@ -75,7 +75,9 @@ receive the cookie; the secret is what it cannot get. A browser request whose
 comparison is constant-time and the cookie stays a second factor. A reload in the
 same tab keeps the secret; a new tab must pair again. Invalidating or re-pairing
 a session drops and rotates the secret.
-A replay of the redeemed code invalidates that browser session and outstanding
+Inside the code's 60-second life, a repeat of the redeemed code pairs one more tab of the same session: it gets the same cookie, CSRF token and tab secret, and nothing rotates.
+Tern mirrors a browser block into every window attached to its session, and each window's page redeems the same link, so this keeps /idea paired when one session is open in two windows.
+After the code's life, a replay of the redeemed code invalidates that browser session and outstanding
 requests; the UI displays the specific re-pair warning. Failures are 401
 `wrong_pairing_code`, `pairing_expired_or_locked`, or
 `pairing_replay_session_invalidated`. Typing a code the tab already redeemed is

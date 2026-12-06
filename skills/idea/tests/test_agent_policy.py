@@ -140,7 +140,7 @@ class AgentPolicyTests(unittest.TestCase):
         self.assertEqual(self.binding.application.state()['drafts']['priorities'],{'urgency':6,'importance':None})
 
     def test_pair_replay_and_full_revoke_cancel_all_access(self):
-        code=self.pair();self.pending();context=self.context()
+        code=self.pair();self.pending();context=self.context();self.now+=60
         self.code('pairing_replay_session_invalidated',lambda:self.policy.pair(self.request(),{'code':code}))
         self.assertIn((self.bid,context.generation),self.cancelled)
         self.code('browser_unauthorized',lambda:self.policy.authorize(self.browser,write=True))

@@ -467,8 +467,15 @@ class SessionPolicy(TrustedSessionPolicy):
             with self._registry:
                 check(entry.pairing_code == payload['code'], 'pairing_expired_or_locked',401)
                 if entry.redeemed:
-                    replay = True
+                    # Tern mirrors a browser block into every window of its session, and each window's page
+                    # redeems the same link: inside the code's life a repeat joins as one more tab.
+                    extra = entry.active and entry.cookie is not None and self.clock() < entry.expires
+                    replay, late, locked = not extra, False, False
+                    if extra:
+                        cookie, csrf, tab = entry.cookie, entry.csrf, entry.tab_secret
+                        entry.seen = self.clock()
                 else:
+                    extra = False
                     replay = False
                     locked = entry.attempts >= self.max_attempts or entry.agent_token is None
                     late = not locked and not self.clock() < entry.expires
@@ -485,10 +492,11 @@ class SessionPolicy(TrustedSessionPolicy):
             if replay:
                 self._invalidate(entry)
                 raise BridgeError('pairing_replay_session_invalidated',401)
-            cookie, csrf, tab = self._secret(), self._secret(), self._secret()
-            with self._registry:
-                entry.cookie, entry.csrf, entry.tab_secret = cookie, csrf, tab
-                entry.active, entry.redeemed, entry.seen = True, True, self.clock()
+            if not extra:
+                cookie, csrf, tab = self._secret(), self._secret(), self._secret()
+                with self._registry:
+                    entry.cookie, entry.csrf, entry.tab_secret = cookie, csrf, tab
+                    entry.active, entry.redeemed, entry.seen = True, True, self.clock()
             if self.agent_activity is not None:
                 # A human just paired: the agent opened for them must not idle out first.
                 self.agent_activity(entry.record['binding_id'], entry.agent_generation)
