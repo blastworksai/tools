@@ -3,7 +3,7 @@
 
 No installer, model calls, CLI imports, PID signals or arbitrary HTTP commands.
 The private child entrypoint prints only redacted failures, never pairing codes.
-Explicit initiating helpers receive a one-time code through open_session().
+Explicit initiating helpers receive a pairing code through open_session().
 """
 import argparse
 from contextlib import contextmanager
@@ -728,7 +728,7 @@ def open_browser_session(store_path,runtime_root,config=None,*,mode,orcabinding=
                           selected_idea_id=result['selected_idea_id'],resume_required=True) from None
     if mode == 'link':
         # No pane can drive the member's browser (agent on a VM, browser elsewhere), so open nothing and hand back
-        # a ready-paired link to show. The code is one-time (60 s) and the fragment never reaches the server; it
+        # a ready-paired link to show. The code lives 60 s and the fragment never reaches the server; it
         # lives only in this result field, never in a log, argv or file.
         browser = dict(mode='link',url=result['origin'],link=result['origin'].rstrip('/') + '/#pair=' + code)
         return dict(result,browser=browser,
@@ -758,7 +758,7 @@ def reconnect_browser_session(store_path,runtime_root,config=None,*,binding_id,o
 
     Orca can destroy a page's webview and reload its saved URL: the cookie survives, the tab
     secret in sessionStorage does not. Only a page that marks itself 'unpaired' is touched: the
-    service retires the browser credentials and issues a fresh one-time code for the same agent
+    service retires the browser credentials and issues a fresh pairing code for the same agent
     generation, and that code rides the fragment into the SAME page. A paired page, an unreadable
     page or an unrecorded one changes nothing.
     """

@@ -59,7 +59,7 @@ The default evidence directory is `evidence/browser-smoke/<timestamp>/`, which i
 
 The harness creates a throwaway store and owner-only runtime directory, opens a session, starts headless Chrome, and walks this journey with browser-level input: pointer events, text insertion, and per-character key events for pairing and the keyboard-only step:
 
-1. Pair the browser with the one-time code, typed as key events.
+1. Pair the browser with the pairing code, typed as key events.
 2. Capture an idea whose text is long and contains HTML-like markup; confirm it renders as text and runs nothing.
 3. Set urgency and importance.
 4. Methods, Discovery, Exploration, Visualize (skipped once as optional), Assess and Review, using the human-edit path in every step; Methods must show that memory is unavailable and claim no preference, and Discovery and Exploration, which are locked while the terminal is connected, are released by hand first.
@@ -110,7 +110,7 @@ Steps, performed by a person with a real mouse and keyboard in a visible browser
 
 1. Install and launch following the operator runbook for that system.
    Record each command, its exit status and the error code if any.
-2. Pair with the one-time code within 60 seconds.
+2. Pair with the pairing code within 60 seconds.
 3. Walk the whole journey in section 4.1 by hand: Capture with long text containing HTML-like markup, both priorities, Methods, Discovery, Exploration, Visualize skipped once, Assess, Review, Generate planning prompt.
    Screenshot each step at wide width and at 440 px.
 4. Confirm the compact navigation appears at 440 px and the eight columns appear when wide; confirm the saved mark is at the top of each saved step.

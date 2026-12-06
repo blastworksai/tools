@@ -42,7 +42,7 @@ not survive a new agent binding.
 
 ## Pairing, transport and CSRF recovery
 
-The launcher opens the loopback origin with the one-time pairing code in the URL
+The launcher opens the loopback origin with the pairing code in the URL
 fragment: `<origin>/#pair=<code>`, where the code is exactly 32 lowercase hex
 characters. The code lasts 60 seconds from issue: inside that life it pairs tabs of this one session only (see the repeat rule below), and a fragment never
 reaches the server or a referrer. On load the page reads the fragment, strips it
