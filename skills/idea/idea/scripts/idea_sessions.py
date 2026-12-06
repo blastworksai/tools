@@ -233,7 +233,7 @@ class SessionPolicy(TrustedSessionPolicy):
     def repair_browser(self, binding_id):
         """Trusted pane-only: re-pair a tab whose page was rebuilt (cookie kept, tab secret lost).
 
-        Retires the browser credentials as a resume does and issues a fresh one-time code for the
+        Retires the browser credentials as a resume does and issues a fresh pairing code for the
         SAME agent generation, so the agent keeps its token, its lease and any work in flight.
         """
         entry = self._entry(binding_id); lock = self._locked(entry)

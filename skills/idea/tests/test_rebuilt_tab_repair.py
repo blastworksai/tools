@@ -2,7 +2,7 @@
 
 Orca destroys and rebuilds a browser page's webview (hidden-worktree eviction, an SSH route
 re-prepare) and reloads the saved URL: cookies survive, sessionStorage and its tab secret do
-not. The trusted pane re-pairs that same page with a fresh one-time fragment code; the agent's
+not. The trusted pane re-pairs that same page with a fresh fragment code; the agent's
 generation is untouched and a tab that is still paired is never rotated. Fake clock and fake
 Orca throughout; never the real orca.
 """

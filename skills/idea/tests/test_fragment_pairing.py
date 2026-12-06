@@ -1,4 +1,4 @@
-"""Fragment pairing: the one-time code rides the URL fragment of the launch call only."""
+"""Fragment pairing: the pairing code rides the URL fragment of the launch call only."""
 from pathlib import Path
 import json
 import os
