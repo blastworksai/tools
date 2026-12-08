@@ -52,7 +52,7 @@ lock=$box/producer/lock
 # explicit recovery.
 work=$box/staging/worker-$owner
 admission=$box/capacity.lock
-admitted=0 locked=0 workspace=0
+admitted=0 locked=0 workspace=0 checkout_tmp=
 # Re-admission inside one invocation (a later wait poll, or exit cleanup) waits
 # out a busy gate for at most gate_wait seconds: every holder releases it before
 # sleep or stdio. This only ever creates the gate; it never takes a held one.
@@ -70,6 +70,7 @@ clear_work() {
  for file in "$work/"*; do [ ! -e "$file" ] || { [ -f "$file" ] && [ ! -L "$file" ] && rm "$file"; }; done
 }
 cleanup() {
+ [ -z "$checkout_tmp" ] || rm -rf "$checkout_tmp"
  [ "$admitted" != 0 ] || [ "$locked" != 0 ] || return 0
  if [ "$admitted" = 0 ]; then
   # Only an exit between wait polls gets here. Each poll committed under the
@@ -438,22 +439,21 @@ case "$mode" in
    base=$(git merge-base "$launch" HEAD 2>/dev/null) || base=
   fi
   # -z output carries NULs a shell variable would strip, so capture to a file and
-  # check the git exit status before jq (no pipefail; a pipeline hides it).
+  # check the git exit status before jq (no pipefail; a pipeline hides it). The
+  # capture lives in a private temp directory outside the mailbox, so a signal or
+  # a concurrent scan never sees it, and the exit trap removes the directory.
+  checkout_tmp=$(mktemp -d "${TMPDIR:-/tmp}/spawn-checkout.XXXXXX") || fail storage_error
   if [ -n "$base" ]; then
-    git diff --name-only -z "$base...HEAD" > "$box/staging/checkout.$$" 2>/dev/null || { rm -f "$box/staging/checkout.$$"; fail 'git_unavailable: diff failed'; }
-    if ! committed=$(jq -Rsc 'split("\u0000")|map(select(.!=""))' < "$box/staging/checkout.$$"); then
-      rm -f "$box/staging/checkout.$$"
+    git diff --name-only -z "$base...HEAD" > "$checkout_tmp/capture" 2>/dev/null || fail 'git_unavailable: diff failed'
+    if ! committed=$(jq -Rsc 'split("\u0000")|map(select(.!=""))' < "$checkout_tmp/capture"); then
       fail 'git_unavailable: diff output unreadable'
     fi
-    rm -f "$box/staging/checkout.$$"
   else committed='[]'; fi
   # Porcelain v1 -z: "XY path", renames/copies followed by their origin path.
-  git status --porcelain=v1 -z --untracked-files=all > "$box/staging/checkout.$$" 2>/dev/null || { rm -f "$box/staging/checkout.$$"; fail 'git_unavailable: status failed'; }
-  if ! status=$(jq -Rsc 'split("\u0000")|reduce .[] as $e ({skip:false,out:[]}; if .skip then .skip=false|.out+=[$e] elif ($e|length)<4 then . else .out+=[$e[3:]]|.skip=($e[0:2]|test("[RC]")) end)|.out' < "$box/staging/checkout.$$"); then
-    rm -f "$box/staging/checkout.$$"
+  git status --porcelain=v1 -z --untracked-files=all > "$checkout_tmp/capture" 2>/dev/null || fail 'git_unavailable: status failed'
+  if ! status=$(jq -Rsc 'split("\u0000")|reduce .[] as $e ({skip:false,out:[]}; if .skip then .skip=false|.out+=[$e] elif ($e|length)<4 then . else .out+=[$e[3:]]|.skip=($e[0:2]|test("[RC]")) end)|.out' < "$checkout_tmp/capture"); then
     fail 'git_unavailable: status output unreadable'
   fi
-  rm -f "$box/staging/checkout.$$"
   report_input=$(jq -cn --arg path "$worktree_path" --arg common "$common_dir" --arg branch "$branch" --arg head "$head" --arg base "$base" --argjson committed "$committed" --argjson status "$status" '
    ($committed+$status|unique|map(select(.!=""))) as $all |
    # At most 512 sorted paths; drop trailing ones until the report fits 64000 bytes.
