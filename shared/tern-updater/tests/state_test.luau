@@ -1,5 +1,4 @@
 local State = require("../state")
-local Journal = require("../journal")
 local NOW = 1800000000
 local owner = { window = "one", conn = 7, since = 100, route = { socket = "/owned/daemon", config = "/owned/config" } }
 local function attempt(two)
@@ -134,17 +133,5 @@ return {
 		local _, changed, fresh = State.after_check(record, NOW + 2, "1.0.0", "1.2.0", nil, "Fixture")
 		assert(changed == "update" and fresh ~= nil)
 		assert(not State.due(record, NOW + State.INTERVAL - 1) and State.due(record, NOW + State.INTERVAL))
-	end },
-	{ "a reload inside six hours restores the last check and does not re-announce", function()
-		local kv = {}
-		local store = { get = function(key) return kv[key] end, set = function(key, value) kv[key] = value end }
-		local checked, outcome, notice = State.after_check(nil, NOW, "1.0.0", "1.1.0", nil, "Fixture")
-		assert(outcome == "update" and notice ~= nil)
-		assert(Journal.save_check(store, checked))
-		local reloaded = Journal.load_check(store)
-		assert(reloaded ~= nil and reloaded.checked_at == NOW and reloaded.notified == "1.1.0")
-		assert(not State.due(reloaded, NOW + 100))
-		local _, again, reannounce = State.after_check(reloaded, NOW + 100, "1.0.0", "1.1.0", nil, "Fixture")
-		assert(again == "update" and reannounce == nil)
 	end },
 }

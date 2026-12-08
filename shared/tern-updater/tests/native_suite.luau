@@ -1,5 +1,5 @@
 -- Updater pure-module contracts in an isolated real Tern Luau VM.
-local groups = { "version", "manifest", "source", "requires", "state", "journal", "resolution", "background", "observe", "remote" }
+local groups = { "version", "manifest", "source", "requires", "state", "journal", "resolution", "background", "window", "observe", "remote" }
 local selection = {}
 local path = tern.plugin.dir .. "/updater/tests/selection.json"
 if tern.fs.exists(path) then

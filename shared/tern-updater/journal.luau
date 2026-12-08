@@ -4,7 +4,6 @@ local Journal = {}
 Journal.MAX_BYTES = 1048576
 Journal.MAX_FILES = 64
 Journal.LEGACY_KEY = "updater.v1"
-Journal.CHECK_KEY = "updater.check"
 
 local function integer(value)
 	return type(value) == "number" and value >= 0 and value <= 9007199254740991 and value % 1 == 0
@@ -28,10 +27,20 @@ function Journal.same_owner(a, b)
 		and a.window == b.window and a.conn == b.conn and a.since == b.since
 		and same_route(a.route, b.route)
 end
+local function window_key(owner)
+	return owner.window:gsub(".", function(byte) return string.format("%02x", string.byte(byte)) end)
+end
 function Journal.filename(owner)
 	if not Journal.owner_valid(owner) then return nil, "Native window incarnation is unavailable" end
-	local key = owner.window:gsub(".", function(byte) return string.format("%02x", string.byte(byte)) end)
-	local name = string.format("owner-%s-%.0f-%.0f.json", key, owner.conn, owner.since)
+	local name = string.format("owner-%s-%.0f-%.0f.json", window_key(owner), owner.conn, owner.since)
+	if #name > 240 then return nil, "Native window key exceeds the filesystem name bound" end
+	return name
+end
+-- Beside the journal directory, keyed by window only: the inventory scan must
+-- never count it, and a reload must still find it.
+function Journal.check_name(owner)
+	if not Journal.owner_valid(owner) then return nil, "Native window incarnation is unavailable" end
+	local name = string.format("updater.check-%s.json", window_key(owner))
 	if #name > 240 then return nil, "Native window key exceeds the filesystem name bound" end
 	return name
 end
@@ -123,19 +132,13 @@ function Journal.legacy_pending(value)
 	end
 	return false
 end
-function Journal.save_check(kv, cache)
-	return pcall(kv.set, Journal.CHECK_KEY, cache)
-end
-function Journal.load_check(kv)
-	local ok, value = pcall(kv.get, Journal.CHECK_KEY)
-	if not ok or type(value) ~= "table" or Journal.legacy_pending(value) then return nil end
-	return value
-end
-
 function Journal.open(data, owner, fs, encode, decode)
 	local name, problem = Journal.filename(owner)
 	if name == nil then return nil, problem end
 	local directory = data .. "/updater"
+	local check_name, check_problem = Journal.check_name(owner)
+	if check_name == nil then return nil, check_problem end
+	local check_path = data .. "/" .. check_name
 	local store = { name = name, owner = owner }
 	local function read_file(file)
 		if not basename(file) then return { name = file, error = "Invalid updater filename" } end
@@ -164,6 +167,25 @@ function Journal.open(data, owner, fs, encode, decode)
 		local ok = pcall(fs.mkdir, directory)
 		if not ok then return false, "Couldn't create the updater state directory" end
 		return true
+	end
+	-- The check cache is a single window-owned file beside the journal directory,
+	-- written and verified like a journal record, never read into the inventory.
+	function store.save_check(cache)
+		if type(cache) ~= "table" or Journal.legacy_pending(cache) then return false end
+		local ok, bytes = pcall(encode, cache)
+		if not ok or type(bytes) ~= "string" or #bytes > Journal.MAX_BYTES then return false end
+		local written = pcall(fs.write, check_path, bytes)
+		if not written then return false end
+		local read_ok, current = pcall(fs.read, check_path, Journal.MAX_BYTES)
+		if not read_ok or current ~= bytes then return false end
+		return true
+	end
+	function store.load_check()
+		local ok, bytes = pcall(fs.read, check_path, Journal.MAX_BYTES)
+		if not ok or type(bytes) ~= "string" then return nil end
+		local decoded, value = pcall(decode, bytes)
+		if not decoded or type(value) ~= "table" or Journal.legacy_pending(value) then return nil end
+		return value
 	end
 	function store.current(handle)
 		if type(handle) ~= "table" or handle.name ~= name then return nil, "This updater file belongs to another window" end

@@ -1,0 +1,81 @@
+local native = tern
+local dependencies = require
+local environment = getfenv()
+
+local function fixture()
+	local base = native.plugin.data .. "/window-" .. tostring(native.now())
+	local plugins_dir = base .. "/plugins"
+	local plugin_dir = base .. "/plugin"
+	local data = base .. "/data"
+	local pkg = plugins_dir .. "/updater-fixture"
+	native.fs.mkdir(pkg)
+	native.fs.write(pkg .. "/plugin.toml", 'id = "updater-fixture"\nversion = "1.0.0"\n')
+	native.fs.mkdir(plugin_dir)
+	native.fs.write(plugin_dir .. "/plugin.toml", 'id = "updater-fixture"\nversion = "1.0.0"\n')
+	native.fs.mkdir(data)
+
+	local timers, commands, notices = {}, {}, {}
+	local cx = { toast = function(_, level) table.insert(notices, level) end }
+	local owner = { window = "one", conn = 1, since = 100, route = { socket = false, config = false } }
+	local runtime = {
+		context = "window",
+		runtime = { os = "linux" },
+		plugin = { id = "updater-fixture", dir = plugin_dir, data = data },
+		fs = native.fs,
+		json = { encode = native.json.encode, decode = native.json.decode },
+		kv = { get = function() return nil end, set = function() end },
+		now = function() return 100 end,
+		log = { info = function() end },
+		command = function(command) commands[command.id] = command end,
+		on = function() end,
+		timer = function(delay, callback) table.insert(timers, { delay = delay, callback = callback }) end,
+		fetch = function(url, _, cb)
+			if url:find("requires.json", 1, true) then cb({ status = 404 }, nil)
+			else cb({ status = 200, body = 'id = "updater-fixture"\nversion = "1.1.0"\n' }, nil) end
+		end,
+	}
+	local cli = {
+		executable = function(cb) cb("/usr/bin/tern", nil, nil) end,
+		identity = function(_, context, cb) cb(owner, nil, context) end,
+		plugins_dir = function(_, _, cb) cb(plugins_dir, nil, nil) end,
+		linked = function() return false end,
+	}
+	local function load()
+		local source = native.fs.read(native.plugin.dir .. "/updater/window.luau", 131072)
+		local chunk = assert(loadstring(source, "updater window"))
+		setfenv(chunk, setmetatable({ tern = runtime, require = function(name)
+			if name == "./cli" then return cli end
+			return dependencies("../" .. name:sub(3))
+		end }, { __index = environment }))
+		chunk().register({ name = "Fixture", dir = "WORK" })
+	end
+	load()
+	return {
+		check = function() commands.check_updates.run(cx) end,
+		reload = function()
+			for index = #timers, 1, -1 do table.remove(timers, index) end
+			load()
+		end,
+		initialize = function()
+			for index, timer in ipairs(timers) do
+				if timer.delay == 1000 then table.remove(timers, index); timer.callback(cx); return end
+			end
+			error("no initialize timer scheduled")
+		end,
+		update_available = function() return commands.install_update.available() end,
+		notices = notices,
+	}
+end
+
+return {
+	{ "a reload restores the saved check and shows Update without re-announcing", function()
+		local f = fixture()
+		f.check()
+		assert(f.update_available(), "live check should reveal the Update command")
+		assert(#f.notices == 1, "live check should announce the update once")
+		f.reload()
+		f.initialize()
+		assert(f.update_available(), "reload should restore the known update")
+		assert(#f.notices == 1, "reload must not re-announce the update")
+	end },
+}
