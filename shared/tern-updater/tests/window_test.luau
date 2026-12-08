@@ -15,6 +15,8 @@ local function fixture()
 	native.fs.mkdir(data)
 
 	local timers, commands, notices = {}, {}, {}
+	local fetches = 0
+	local clock = { now = 1000000 }
 	local cx = { toast = function(_, level) table.insert(notices, level) end }
 	local owner = { window = "one", conn = 1, since = 100, route = { socket = false, config = false } }
 	local runtime = {
@@ -31,7 +33,7 @@ local function fixture()
 		timer = function(delay, callback) table.insert(timers, { delay = delay, callback = callback }) end,
 		fetch = function(url, _, cb)
 			if url:find("requires.json", 1, true) then cb({ status = 404 }, nil)
-			else cb({ status = 200, body = 'id = "updater-fixture"\nversion = "1.1.0"\n' }, nil) end
+			else fetches += 1; cb({ status = 200, body = 'id = "updater-fixture"\nversion = "1.1.0"\n' }, nil) end
 		end,
 	}
 	local cli = {
@@ -43,7 +45,7 @@ local function fixture()
 	local function load()
 		local source = native.fs.read(native.plugin.dir .. "/updater/window.luau", 131072)
 		local chunk = assert(loadstring(source, "updater window"))
-		setfenv(chunk, setmetatable({ tern = runtime, require = function(name)
+		setfenv(chunk, setmetatable({ tern = runtime, os = { time = function() return clock.now end }, require = function(name)
 			if name == "./cli" then return cli end
 			return dependencies("../" .. name:sub(3))
 		end }, { __index = environment }))
@@ -54,6 +56,7 @@ local function fixture()
 		check = function() commands.check_updates.run(cx) end,
 		reload = function()
 			for index = #timers, 1, -1 do table.remove(timers, index) end
+			fetches = 0
 			load()
 		end,
 		initialize = function()
@@ -62,13 +65,23 @@ local function fixture()
 			end
 			error("no initialize timer scheduled")
 		end,
+		tick = function()
+			for index, timer in ipairs(timers) do
+				if timer.delay == 60000 or timer.delay == 3600000 then
+					table.remove(timers, index); timer.callback(cx); return
+				end
+			end
+			error("no background tick timer scheduled")
+		end,
+		advance = function(seconds) clock.now = clock.now + seconds end,
+		fetch_count = function() return fetches end,
 		update_available = function() return commands.install_update.available() end,
 		notices = notices,
 	}
 end
 
 return {
-	{ "a reload restores the saved check and shows Update without re-announcing", function()
+	{ "a reload restores the saved check and defers the background check until it is due", function()
 		local f = fixture()
 		f.check()
 		assert(f.update_available(), "live check should reveal the Update command")
@@ -77,5 +90,17 @@ return {
 		f.initialize()
 		assert(f.update_available(), "reload should restore the known update")
 		assert(#f.notices == 1, "reload must not re-announce the update")
+		-- The first background tick is inside the six-hour interval: the restored
+		-- timestamp, not an empty cache, holds it off, so it must not fetch or
+		-- announce.
+		f.tick()
+		assert(f.fetch_count() == 0, "the first background tick within the interval must not fetch")
+		assert(#f.notices == 1, "the first background tick must not announce")
+		-- Past the interval the tick fetches once, but the already announced
+		-- version is not repeated.
+		f.advance(6 * 3600 + 1)
+		f.tick()
+		assert(f.fetch_count() == 1, "a due background tick fetches once")
+		assert(#f.notices == 1, "the already announced version is not re-announced")
 	end },
 }

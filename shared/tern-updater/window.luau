@@ -738,12 +738,10 @@ function Updater.register(cfg)
 	end)
 	registration.registered = true
 	local function initialize(cx)
-		if working then return end
 		if cfg.background_ready ~= nil and not cfg.background_ready(cx) then
 			tern.timer(60000, initialize)
 			return
 		end
-		working = true
 		info(cx, function(job, err, fresh)
 			if job == nil then stop(fresh, err); return end
 			local rows, scan_error, old = scan(job)
@@ -751,6 +749,8 @@ function Updater.register(cfg)
 			local saved = job.store.load_check()
 			if saved ~= nil then cache = saved
 			elseif type(old) == "table" and not Journal.legacy_pending(old) then cache = old end
+			if working then return end
+			working = true
 			local package = Observe.local_files(job.info.plugins_dir, id)
 			if package ~= nil then latest.outcome = State.outcome(cache, package.installed.version) end
 			for _, row in ipairs(rows) do
