@@ -5,6 +5,7 @@ local Journal = {}
 Journal.MAX_BYTES = 1048576
 Journal.MAX_FILES = 64
 Journal.LEGACY_KEY = "updater.v1"
+Journal.CHECK_KEY = "updater.check"
 
 local function integer(value)
 	return type(value) == "number" and value >= 0 and value <= 9007199254740991 and value % 1 == 0
@@ -122,6 +123,14 @@ function Journal.legacy_pending(value)
 		if (key == "remote" or key == "notified") and (not text(value[key], 128) or value[key] == "") then return true end
 	end
 	return false
+end
+function Journal.save_check(kv, cache)
+	return pcall(kv.set, Journal.CHECK_KEY, cache)
+end
+function Journal.load_check(kv)
+	local ok, value = pcall(kv.get, Journal.CHECK_KEY)
+	if not ok or type(value) ~= "table" or Journal.legacy_pending(value) then return nil end
+	return value
 end
 
 function Journal.open(data, owner, fs, encode, decode)
