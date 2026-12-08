@@ -441,11 +441,19 @@ case "$mode" in
   # check the git exit status before jq (no pipefail; a pipeline hides it).
   if [ -n "$base" ]; then
     git diff --name-only -z "$base...HEAD" > "$box/staging/checkout.$$" 2>/dev/null || { rm -f "$box/staging/checkout.$$"; fail 'git_unavailable: diff failed'; }
-    committed=$(jq -Rsc 'split("\u0000")|map(select(.!=""))' < "$box/staging/checkout.$$"); rm -f "$box/staging/checkout.$$"
+    if ! committed=$(jq -Rsc 'split("\u0000")|map(select(.!=""))' < "$box/staging/checkout.$$"); then
+      rm -f "$box/staging/checkout.$$"
+      fail 'git_unavailable: diff output unreadable'
+    fi
+    rm -f "$box/staging/checkout.$$"
   else committed='[]'; fi
   # Porcelain v1 -z: "XY path", renames/copies followed by their origin path.
   git status --porcelain=v1 -z --untracked-files=all > "$box/staging/checkout.$$" 2>/dev/null || { rm -f "$box/staging/checkout.$$"; fail 'git_unavailable: status failed'; }
-  status=$(jq -Rsc 'split("\u0000")|reduce .[] as $e ({skip:false,out:[]}; if .skip then .skip=false|.out+=[$e] elif ($e|length)<4 then . else .out+=[$e[3:]]|.skip=($e[0:2]|test("[RC]")) end)|.out' < "$box/staging/checkout.$$"); rm -f "$box/staging/checkout.$$"
+  if ! status=$(jq -Rsc 'split("\u0000")|reduce .[] as $e ({skip:false,out:[]}; if .skip then .skip=false|.out+=[$e] elif ($e|length)<4 then . else .out+=[$e[3:]]|.skip=($e[0:2]|test("[RC]")) end)|.out' < "$box/staging/checkout.$$"); then
+    rm -f "$box/staging/checkout.$$"
+    fail 'git_unavailable: status output unreadable'
+  fi
+  rm -f "$box/staging/checkout.$$"
   report_input=$(jq -cn --arg path "$worktree_path" --arg common "$common_dir" --arg branch "$branch" --arg head "$head" --arg base "$base" --argjson committed "$committed" --argjson status "$status" '
    ($committed+$status|unique|map(select(.!=""))) as $all |
    # At most 512 sorted paths; drop trailing ones until the report fits 64000 bytes.
