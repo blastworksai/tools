@@ -2124,6 +2124,10 @@ class PosixHelperModeTests(unittest.TestCase):
         self.assertEqual((payload["changed_files"], payload["changed_overflow"], payload["changed_total"], payload["dirty"]),
                          ([], False, 0, False))
 
+    def test_checkout_corrupt_index_fails_git_unavailable(self):
+        (self.repo / ".git" / "index").write_bytes(b"not an index")
+        self.refused(self.mailbox(self.manifest()), "checkout", "git_unavailable: status failed")
+
     def test_checkout_dirty_repository_unions_committed_staged_unstaged(self):
         (self.repo / "committed.txt").write_text("c\n")
         git(self.repo, "add", "committed.txt")
