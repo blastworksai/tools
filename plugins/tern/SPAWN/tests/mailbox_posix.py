@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import pwd
+import shlex
 import shutil
 import signal
 import subprocess
@@ -2138,6 +2139,23 @@ class PosixHelperModeTests(unittest.TestCase):
     def test_checkout_corrupt_index_fails_git_unavailable(self):
         (self.repo / ".git" / "index").write_bytes(b"not an index")
         self.refused(self.mailbox(self.manifest()), "checkout", "git_unavailable: status failed")
+
+    def test_checkout_jq_failure_removes_staging_and_refuses(self):
+        # A jq that fails only the checkout parse must not leave a staging file.
+        farm = self.root / "brokenjq"
+        farm.mkdir()
+        wrapper = farm / "jq"
+        wrapper.write_text('#!/bin/sh\n[ "$1" != "-Rsc" ] || exit 1\nexec %s "$@"\n' % shlex.quote(shutil.which("jq")))
+        wrapper.chmod(0o755)
+        env = dict(os.environ, PATH=str(farm) + os.pathsep + os.environ["PATH"])
+        mailbox = self.mailbox(self.manifest())
+        before = mailbox.journal_path.read_bytes()
+        result = mailbox.worker("checkout", cwd=self.repo, env=env)
+        self.assertEqual((result.returncode, result.stderr, result.stdout),
+                         (1, b"git_unavailable: diff output unreadable\n", b""))
+        self.assertEqual(mailbox.journal_path.read_bytes(), before)
+        self.assertEqual(list((mailbox.box / "reports").iterdir()), [])
+        self.assertEqual([p.name for p in (mailbox.box / "staging").iterdir() if p.name.startswith("checkout.")], [])
 
     def test_checkout_dirty_repository_unions_committed_staged_unstaged(self):
         (self.repo / "committed.txt").write_text("c\n")
