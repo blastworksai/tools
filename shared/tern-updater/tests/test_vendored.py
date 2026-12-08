@@ -106,9 +106,6 @@ class VendoredCopies(unittest.TestCase):
     def test_status_copies_are_current(self):
         self.check('plugin-status-v1')
 
-    # Known drift on main: shell.luau is generated from SPAWN's backend.luau and lags it (OS-user launch
-    # marker). Regenerating touches every plugin's updater copy, so it is its own change.
-    @unittest.expectedFailure
     def test_updater_copies_are_current(self):
         self.check('tern-updater')
 
