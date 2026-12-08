@@ -2147,15 +2147,21 @@ class PosixHelperModeTests(unittest.TestCase):
         wrapper = farm / "jq"
         wrapper.write_text('#!/bin/sh\n[ "$1" != "-Rsc" ] || exit 1\nexec %s "$@"\n' % shlex.quote(shutil.which("jq")))
         wrapper.chmod(0o755)
-        env = dict(os.environ, PATH=str(farm) + os.pathsep + os.environ["PATH"])
+        tmpdir = self.root / "checkout-tmp"
+        tmpdir.mkdir()
+        env = dict(os.environ, PATH=str(farm) + os.pathsep + os.environ["PATH"], TMPDIR=str(tmpdir))
         mailbox = self.mailbox(self.manifest())
         before = mailbox.journal_path.read_bytes()
+        staging_before = sorted(p.name for p in (mailbox.box / "staging").iterdir())
         result = mailbox.worker("checkout", cwd=self.repo, env=env)
         self.assertEqual((result.returncode, result.stderr, result.stdout),
                          (1, b"git_unavailable: diff output unreadable\n", b""))
         self.assertEqual(mailbox.journal_path.read_bytes(), before)
         self.assertEqual(list((mailbox.box / "reports").iterdir()), [])
-        self.assertEqual([p.name for p in (mailbox.box / "staging").iterdir() if p.name.startswith("checkout.")], [])
+        # The capture file lives outside the mailbox, so staging is untouched and
+        # the private temp directory is gone after the refusal.
+        self.assertEqual(sorted(p.name for p in (mailbox.box / "staging").iterdir()), staging_before)
+        self.assertEqual(list(tmpdir.iterdir()), [])
 
     def test_checkout_dirty_repository_unions_committed_staged_unstaged(self):
         (self.repo / "committed.txt").write_text("c\n")
