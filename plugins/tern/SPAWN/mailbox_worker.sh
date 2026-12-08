@@ -393,11 +393,11 @@ run_check() {
  done
  # fd 3 carries only the exit code; the child never sees it. The first 64 KiB
  # of combined output are hashed, the rest drained so the child is not killed.
- checked=$( { { rc=0; "$@" </dev/null 2>&1 3>&- || rc=$?; printf '%s\n' "$rc" >&3; } | { dd bs=1 count=65536 2>/dev/null | hash_stdin; cat >/dev/null; }; } 3>&1 )
- exit_code=${checked%%"$nl"*}; output_sha256=${checked#*"$nl"}
+ # Exit code and hash are tagged; their arrival order is not relied on.
+ checked=$( { { rc=0; "$@" </dev/null 2>&1 3>&- || rc=$?; printf 'exit %s\n' "$rc" >&3; } | { dd bs=1 count=65536 2>/dev/null | hash_stdin | awk '{ print "hash " $0 }'; cat >/dev/null; }; } 3>&1 )
+ exit_code=$(printf '%s\n' "$checked" | awk '$1 == "exit" { print $2 }')
+ output_sha256=$(printf '%s\n' "$checked" | awk '$1 == "hash" { print $2 }')
 }
-nl='
-'
 case "$mode" in
  run-checks)
   manifest_verify
