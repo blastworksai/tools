@@ -2092,6 +2092,17 @@ class PosixHelperModeTests(unittest.TestCase):
         payload = self.published(mailbox)["payload"]
         self.assertEqual((payload["exit_code"], payload["output_sha256"]), (0, digest(b"x" * 65536)))
 
+    def test_run_checks_large_output_then_sleep_reports_real_exit_code(self):
+        big = self.root / "big.bin"
+        big.write_bytes(b"x" * 70000)
+        script = self.root / "bigsleep.sh"
+        script.write_text('cat "$1"\nsleep 2\nexit 7\n')
+        script.chmod(0o755)
+        mailbox = self.mailbox(self.manifest([dict(check_id="bigsleep", argv=["sh", str(script), str(big)])]))
+        mailbox.worker("run-checks", message="bigsleep", cwd=self.repo, check=True)
+        payload = self.published(mailbox)["payload"]
+        self.assertEqual((payload["exit_code"], payload["output_sha256"]), (7, digest(b"x" * 65536)))
+
     def test_run_checks_and_checkout_refusals(self):
         manifest = self.manifest([dict(check_id="t1-c1", argv=["true"])])
         self.refused(self.mailbox(manifest), "run-checks", "check_undeclared", message="t1-c9")
