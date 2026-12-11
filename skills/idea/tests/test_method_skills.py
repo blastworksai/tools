@@ -107,6 +107,12 @@ class MethodSkillsAgree(unittest.TestCase):
                 text = (METHODS / skill / 'SKILL.md').read_text(encoding='utf-8')
                 self.assertIn(phrase, text, skill + ' never states the empty-field rule')
 
+    def test_bmad_stories_never_hold_an_item_stage(self):
+        text = (METHODS / 'idea-bmad' / 'SKILL.md').read_text(encoding='utf-8')
+        self.assertIn('is not a story here', text)
+        self.assertIn('no story depends on it or waits for it', text)
+        self.assertIn('never write a document before its question is answered', text)
+
 
 if __name__ == '__main__':
     unittest.main()
