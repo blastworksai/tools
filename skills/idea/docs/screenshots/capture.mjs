@@ -4,20 +4,25 @@
 // plant-watering demo (Full Plan Up Front selected; BMAD visible unselected).
 // Based on tests/browser_flow_smoke.mjs: headless Chrome over CDP, real input
 // events, read-only page-script evaluation. Private store + runtime root under
-// a fresh temp folder; never the workspace ideas store. Writes 01-capture.png
-// .. 09-review-planning-prompt.png into this folder at the old pixel sizes.
+// a fresh temp folder; writes 01-capture.png .. 09-review-planning-prompt.png
+// into this folder (or --shots <dir>) at the old pixel sizes.
+//
+// The terminal side answers every automatic step request, so each shot is taken
+// after the page has settled: Method gets a searched_no_preference memory fill
+// (the memory box reads "Learning your preference"), and Assess gets a full
+// WSJF assessment fill plus a proposed-position fill (the banner reads "Your
+// terminal is guiding this step" with "2 answers filled").
 import {spawn, spawnSync} from 'node:child_process';
-import {mkdtempSync, mkdirSync, rmSync, rmdirSync, writeFileSync, readFileSync, existsSync, chmodSync} from 'node:fs';
-import {tmpdir, homedir, userInfo} from 'node:os';
+import {mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync, chmodSync} from 'node:fs';
+import {tmpdir, userInfo} from 'node:os';
 import {join, resolve, dirname} from 'node:path';
-import {randomBytes} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const SHOTS = HERE;
-const SKILL = resolve(HERE, '..', '..');
 const argv = process.argv.slice(2);
 const opt = (name, fallback) => { const i = argv.indexOf('--' + name); return i >= 0 ? argv[i + 1] : fallback; };
+const SHOTS = resolve(opt('shots', HERE));
+const SKILL = resolve(HERE, '..', '..');
 const PYTHON = opt('python', 'python3');
 const HELPER = opt('helper', join(SKILL, 'idea/scripts/idea.py'));
 const CHROME = opt('chrome', existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : '/usr/bin/chromium');
@@ -37,7 +42,7 @@ const redact = value => {
 };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-let tmp = null, runtimeRoot = null, chrome = null, cleaned = false;
+let tmp = null, storeDir = null, runtimeRoot = null, chrome = null, cleaned = false;
 function serviceProcesses() {
   if (!runtimeRoot) return [];
   const out = spawnSync('ps', ['-u', userInfo().username, '-o', 'pid=,args='], {encoding: 'utf8'}).stdout ?? '';
@@ -58,7 +63,7 @@ process.on('exit', cleanup);
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => { cleanup(); process.exit(130); });
 
 function idea(args, {expectOk = true} = {}) {
-  const result = spawnSync(PYTHON, [HELPER, '--store', join(tmp, 'store'), ...args], {encoding: 'utf8', timeout: 60000});
+  const result = spawnSync(PYTHON, [HELPER, '--store', storeDir, ...args], {encoding: 'utf8', timeout: 60000});
   let json = null; try { json = JSON.parse(result.stdout); } catch {}
   if (expectOk && (result.status !== 0 || json?.ok === false)) throw new Error('helper ' + args[0] + ' failed: ' + redact((result.stdout || result.stderr).slice(0, 300)));
   return {status: result.status, json};
@@ -75,8 +80,8 @@ class Cdp {
       this.ws.addEventListener('message', ({data}) => {
         const msg = JSON.parse(data);
         if (msg.id && this.pending.has(msg.id)) {
-          const {resolve: res, reject} = this.pending.get(msg.id); this.pending.delete(msg.id);
-          msg.error ? reject(new Error(msg.error.message)) : res(msg.result);
+          const {resolve: res, reject, method} = this.pending.get(msg.id); this.pending.delete(msg.id);
+          msg.error ? reject(new Error('cdp_' + method + ': ' + msg.error.message)) : res(msg.result);
         } else if (msg.method) this.events.push(msg);
       });
     });
@@ -85,7 +90,7 @@ class Cdp {
     const id = ++this.id;
     return new Promise((res, reject) => {
       const timer = setTimeout(() => { this.pending.delete(id); reject(new Error('cdp_timeout ' + method)); }, 30000);
-      this.pending.set(id, {resolve: v => { clearTimeout(timer); res(v); }, reject: e => { clearTimeout(timer); reject(e); }});
+      this.pending.set(id, {method, resolve: v => { clearTimeout(timer); res(v); }, reject: e => { clearTimeout(timer); reject(e); }});
       this.ws.send(JSON.stringify({id, method, params}));
     });
   }
@@ -103,14 +108,22 @@ async function waitFor(expression, label, timeout = 20000) {
   throw new Error('timeout waiting for ' + label);
 }
 async function center(selector) {
-  const {root} = await cdp.send('DOM.getDocument', {depth: 0});
-  const {nodeId} = await cdp.send('DOM.querySelector', {nodeId: root.nodeId, selector});
-  if (!nodeId) throw new Error('missing element ' + selector);
-  await read(`(document.querySelector(${JSON.stringify(selector)})?.scrollIntoView({block:'nearest',inline:'nearest'}),true)`);
-  await sleep(40);
-  const {model} = await cdp.send('DOM.getBoxModel', {nodeId});
-  const q = model.content;
-  return [(q[0] + q[2] + q[4] + q[6]) / 4, (q[1] + q[3] + q[5] + q[7]) / 4];
+  // A page re-render between the DOM calls retires the node id; re-resolve it.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const {root} = await cdp.send('DOM.getDocument', {depth: 0});
+      const {nodeId} = await cdp.send('DOM.querySelector', {nodeId: root.nodeId, selector});
+      if (!nodeId) throw new Error('missing element ' + selector);
+      await read(`(document.querySelector(${JSON.stringify(selector)})?.scrollIntoView({block:'nearest',inline:'nearest'}),true)`);
+      await sleep(40);
+      const {model} = await cdp.send('DOM.getBoxModel', {nodeId});
+      const q = model.content;
+      return [(q[0] + q[2] + q[4] + q[6]) / 4, (q[1] + q[3] + q[5] + q[7]) / 4];
+    } catch (error) {
+      if (!/Could not find node/.test(error?.message ?? '') || attempt >= 4) throw error;
+      await sleep(150);
+    }
+  }
 }
 async function click(selector) {
   await waitFor(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});return !!e&&!e.disabled})()`, 'enabled ' + selector);
@@ -126,16 +139,21 @@ async function typeInto(selector, text) {
   await sleep(60);
 }
 const setViewport = (width, height) => cdp.send('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: false});
-async function shot(name, height, top = true) {
+async function shot(name, height, top = true, liftExpr = null) {
   await setViewport(WIDTH, height);
   await sleep(350);
   if (top) {
-    await read(`(window.scrollTo(0,0),document.documentElement.scrollTop=0,document.body.scrollTop=0,document.querySelector('.panel-body')&&(document.querySelector('.panel-body').scrollTop=0),document.getElementById('step-panel')?.scrollIntoView({block:'start'}),window.scrollTo(0,0),true)`);
+    await read(`(window.scrollTo(0,0),document.documentElement.scrollTop=0,document.body.scrollTop=0,document.querySelector('.panel-body')&&(document.querySelector('.panel-body').scrollTop=0),document.querySelector('.g-main')&&(document.querySelector('.g-main').scrollTop=0),document.getElementById('step-panel')?.scrollIntoView({block:'start'}),window.scrollTo(0,0),true)`);
   } else {
     await read(`(document.getElementById('review-prompt')?.scrollIntoView({block:'start'}),true)`);
   }
+  if (liftExpr) {
+    const lift = await read(liftExpr);
+    if (lift > 0) await read(`(document.querySelector('.g-main')&&(document.querySelector('.g-main').scrollTop+=${Math.round(lift)}),true)`);
+  }
   await sleep(250);
   const {data} = await cdp.send('Page.captureScreenshot', {format: 'png'});
+  mkdirSync(SHOTS, {recursive: true});
   writeFileSync(join(SHOTS, name), Buffer.from(data, 'base64'));
   process.stderr.write('SHOT ' + name + ' ' + WIDTH + 'x' + height + '\n');
 }
@@ -153,6 +171,17 @@ async function accept(key, buttonId, okStates = ['saved']) {
   await waitFor(`(()=>{const e=document.getElementById(${JSON.stringify(buttonId)});return !!e&&!e.disabled})()`, 'enabled ' + buttonId);
   await click('#' + buttonId);
   await waitFor(`${JSON.stringify(okStates)}.includes(document.getElementById('compact-${key}')?.dataset.status)`, key + ' saved status');
+}
+// The terminal side polls the request the page sent on reaching the step; that
+// delivery opens the conversation, so the banner flips from "Asking ..." to
+// "Your terminal is guiding this step". Fill only afterwards (a fill needs a
+// delivered request), then wait for the guided banner and the filled values.
+async function conversationStarted(key) {
+  await waitFor(`!!document.getElementById('${key}-proposal-status')||/Your terminal is guiding/.test(document.getElementById('${key}-conversation-status')?.textContent??'')`, key + ' conversation started');
+}
+async function guidedBanner(key, answers) {
+  await waitFor(`/Your terminal is guiding/.test(document.getElementById('${key}-conversation-status')?.textContent??'')`, key + ' guided banner');
+  await waitFor(`(document.getElementById('${key}-conversation-status')?.textContent??'').includes(${JSON.stringify(answers)})`, key + ' fills shown');
 }
 function agentFill(sid, event, fields) {
   const file = join(tmp, 'fill-' + event.operation + '-' + event.sequence + '.json');
@@ -195,10 +224,23 @@ const EXPLORATION = {
   sketch: [{title: 'One pot, one sensor, one text', why_next: 'It proves the whole path end to end with the smallest hardware.', done_when: 'A text arrives when I let the pot dry out on purpose.', method: null},
     {title: 'Name each plant in the message', why_next: 'A reminder is only useful if it says which plant.', done_when: 'Three sensors send three different, correctly named texts.', method: null}],
 };
+// What the demo store remembers: nothing yet, honestly reported as no preference.
+const MEMORY_RATIONALE = 'No earlier ideas in this demo store, so there is no method preference to report.';
+const ASSESSMENT = {
+  method: 'wsjf', version: 'v1',
+  basis: 'Demo estimates from the saved answers; cohort: this demo store.',
+  provenance: "Assistant estimate from the idea's own answers.",
+  confidence: 'low', assumptions: [],
+  inputs: {value: 5, time_criticality: 2, enablement: 2, effort: 3},
+};
 
 async function main() {
-  tmp = mkdtempSync(join(tmpdir(), 'idea-shots-'));
-  runtimeRoot = join(tmp, 'rt');
+  // The packet in Review prints store paths, so the store lives where a normal
+  // store reads: a private temp folder whose last parts are ideas/store.
+  tmp = mkdtempSync(join(tmpdir(), 'plant-demo-'));
+  storeDir = join(tmp, 'ideas', 'store');
+  mkdirSync(storeDir, {recursive: true});
+  runtimeRoot = join(tmp, 'ideas', 'rt');
   mkdirSync(runtimeRoot, {mode: 0o700}); chmodSync(runtimeRoot, 0o700);
   const workspace = '/tmp/plant-reminder';
   mkdirSync(workspace, {recursive: true});
@@ -216,7 +258,9 @@ async function main() {
   while (Date.now() - t0 < 20000 && !port) { if (existsSync(portFile)) port = readFileSync(portFile, 'utf8').split('\n')[0]; else await sleep(100); }
   if (!port) throw new Error('chrome did not publish a debugging port');
   const version = await getJson(`http://127.0.0.1:${port}/json/version`);
-  const target = await getJson(`http://127.0.0.1:${port}/json/new?about:blank`, {method: 'PUT'});
+  const rawTarget = await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, {signal: AbortSignal.timeout(10000), method: 'PUT'});
+  const rawText = await rawTarget.text();
+  const target = rawText ? JSON.parse(rawText) : undefined;
   cdp = new Cdp(target.webSocketDebuggerUrl); await cdp.open();
   for (const domain of ['Page', 'Runtime', 'DOM']) await cdp.send(domain + '.enable');
   process.stderr.write('chrome ready\n');
@@ -245,7 +289,12 @@ async function main() {
   await shot('02-priorities.png', 900);
   await accept('priorities', 'priorities-accept');
 
-  await ensureStep('method'); await settle('method');
+  await ensureStep('method');
+  await conversationStarted('method');
+  const memEvent = await nextEvent(agentSession, demoId, 'method', cursor);
+  agentFill(agentSession, memEvent, {memory: {status: 'searched_no_preference', sources: [], rationale: MEMORY_RATIONALE}});
+  await guidedBanner('method', '1 answer filled');
+  await waitFor(`document.querySelector('#method-memory p')?.textContent==='Learning your preference — a few more ideas.'`, 'memory line settled');
   await click('#method-choice-bounded-plan');
   const cards = await read(`[...document.querySelectorAll('#method-cards .method-card-name')].map(n => n.textContent)`);
   if (cards.join('|') !== 'Full Plan Up Front|BMAD (Roles and Stories)|Fixed Budget, Build what Fits|Experiment First') throw new Error('method cards wrong: ' + cards.join('|'));
@@ -254,7 +303,13 @@ async function main() {
   const bmadText = await read(`document.querySelector('#method-choice-bmad .method-card-commit')?.textContent ?? ''`);
   if (!/Best for big builds/.test(bmadText)) throw new Error('BMAD card text changed: ' + bmadText.slice(0, 120));
   await typeInto('#method-reason', 'I understand the whole build: one sensor, one hub, one text.');
-  await shot('03-methods.png', 1050);
+  await read(`(document.activeElement?.blur?.(),true)`);
+  // The taller method cards push the reason helper line under the sticky step
+  // footer; lift the panel just enough to clear it, keeping the 1280x1050 frame.
+  await shot('03-methods.png', 1050, true, `(() => { const helper = [...document.querySelectorAll('p.help')].find(e => /understand the choice/.test(e.textContent));
+    const foot = document.querySelector('.panel-foot');
+    if (!helper || !foot) return 0;
+    const need = helper.getBoundingClientRect().bottom + 8 - foot.getBoundingClientRect().top; return need > 0 ? need : 0; })()`);
   await accept('method', 'method-accept');
 
   await ensureStep('discovery');
@@ -303,15 +358,16 @@ async function main() {
   await shot('06-visualize.png', 1000);
   try { await accept('visualize', 'visualize-accept', ['saved', 'skipped']); } catch {}
 
-  await ensureStep('assess'); await settle('assess');
-  await click('#assess-method-wsjf');
-  await typeInto('#assess-version', 'v1');
-  await typeInto('#assess-basis', 'Demo estimates from the saved answers; cohort: this demo store.');
-  await typeInto('#assess-provenance', 'Assistant estimate from the idea\'s own answers.');
-  await click('#assess-confidence-low');
-  for (const [key, value] of [['value', '5'], ['time_criticality', '2'], ['enablement', '2'], ['effort', '3']]) await typeInto('#assess-input-' + key, value);
-  await typeInto('#assess-proposed-position-input', '1');
-  await typeInto('#assess-actual-position', '1');
+  // The terminal fills the whole WSJF assessment and the proposed position (2
+  // answers, as in the demo); the human's own place decision follows the fill.
+  await ensureStep('assess');
+  await conversationStarted('assess');
+  const asEvent = await nextEvent(agentSession, demoId, 'assessment', cursor);
+  agentFill(agentSession, asEvent, {assessment: ASSESSMENT, proposed_position: 1});
+  await guidedBanner('assess', '2 answers filled');
+  await waitFor(`document.querySelector('#assess-method-wsjf')?.getAttribute('aria-pressed')==='true'`, 'assess method shown');
+  await waitFor(`(document.getElementById('assess-proposed-position')?.textContent??'').includes('AI proposed position: 1')`, 'assess position shown');
+  await waitFor(`(document.getElementById('assess-score-status')?.textContent??'').includes('Score: 3 = (5 + 2 + 2) / 3')`, 'assess score shown');
   await shot('07-assess.png', 3100);
   await accept('assess', 'assess-accept');
 

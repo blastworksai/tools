@@ -322,7 +322,7 @@ You can stop with an incomplete record and resume by its permanent ID.
 
 The [skill instructions](idea/SKILL.md), [command reference](idea/references/commands.md) and [method comparison](idea/references/methods.md) cover shaping, assessments, ordering, plans and recovery.
 The four scope classes are small change, capability, project and epic.
-The four development choices are Full Plan Up Front, BMAD (Roles and Stories), Fixed Budget, Build what Fits and Experiment First.
+The four development choices are Full Plan Up Front; BMAD (Roles and Stories); Fixed Budget, Build what Fits; and Experiment First.
 BMAD (Roles and Stories) is for big builds (a project or an epic); smaller work usually goes faster with Full Plan Up Front.
 No scope class automatically determines a method or score.
 
