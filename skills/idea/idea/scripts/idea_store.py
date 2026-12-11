@@ -696,6 +696,12 @@ def _import_read_source(root, idea_id):
     for link in md.handoff_links(meta['extensions'], idea_id):
         raw = pinned(link['path'], link['sha256'], 'handoff')
         required.add(decode_handoff(raw, path=link['path'], expected_idea_id=idea_id, link=link)['session_id'])
+    from idea_method_evidence import decode_record as decode_method
+    for link in md.method_links(meta['extensions'], idea_id):
+        # A method record carries no session receipt; the frozen bytes alone are the proof.
+        raw = pinned(link['path'], link['sha256'], 'method')
+        record = decode_method(raw)
+        require(record['idea_id'] == idea_id, 'Method record names another idea', 'corrupt_store')
     # Session-recovery files whose receipts name this idea come along.
     sessions, skipped, need = {}, [], 0
     folder = root/'session-recovery'
@@ -1039,14 +1045,14 @@ class Store:
         if idea_id in self.held:
             raise IdeaError(UNSUPPORTED_VERSION_CODE, self.held[idea_id])
 
-    def _refuse_held_target(self, state, baseline, proposal_append, asset_append, handoff_append):
+    def _refuse_held_target(self, state, baseline, proposal_append, asset_append, handoff_append, method_append=None):
         """A write that names a held idea refuses with its D3 sentence; a write to any other idea goes through (D4)."""
         if not self.held:
             return
         named = set(state['ideas']) | set(state['order'])
         named.update(placement['idea_id'] for placement in state['placements'][len(baseline['placements']):])
         named.update(asset_append or ())
-        for append in (proposal_append, handoff_append):
+        for append in (proposal_append, handoff_append, method_append):
             if append is not None:
                 named.add(append[0])
         for key in self.held:
@@ -1322,6 +1328,11 @@ class Store:
                         'Handoff publishing receipt backlog is newer than authority', 'corrupt_store')
                 handoff_entries[key].append(dict(record=packet,evidence=copy.deepcopy(link),
                                                 receipt=copy.deepcopy(result)))
+            from idea_method_evidence import decode_record as decode_method
+            for link in md.method_links(document.metadata['extensions'], key):
+                expected.add(link['path'])
+                method_record = decode_method(read(link['path']))
+                require(method_record['idea_id'] == key, 'Method record names another idea', 'corrupt_store')
             for link in self._migration_links(document.metadata['extensions'], key):
                 expected.add(link['path'])
                 copy_raw = read(link['path'])
@@ -1612,9 +1623,10 @@ class Store:
 
     def _prepare_commit(self, state, context, *, initial_zero=False, proposal_append=None,
                         proposal_evidence=None, asset_append=None, asset_evidence=None,
-                        handoff_append=None, handoff_evidence=None):
+                        handoff_append=None, handoff_evidence=None,
+                        method_append=None, method_evidence=None):
         baseline = context['baseline']
-        self._refuse_held_target(state, baseline, proposal_append, asset_append, handoff_append)
+        self._refuse_held_target(state, baseline, proposal_append, asset_append, handoff_append, method_append)
         moved = self._moved_map(context) if context['kind'] == 'markdown' else {}
         for key in moved:
             if key in state['ideas'] and state['ideas'][key] != baseline['ideas'][key]:
@@ -1635,7 +1647,7 @@ class Store:
         # Ignore caller counter changes; Store owns this persistence generation.
         state['transaction_revision'] = baseline['transaction_revision']
         validate(state)
-        changed = state != baseline or proposal_append is not None or bool(asset_append) or handoff_append is not None
+        changed = state != baseline or proposal_append is not None or bool(asset_append) or handoff_append is not None or method_append is not None
         if not changed and (context['kind'] == 'markdown' or (context['kind'] == 'legacy' and not initial_zero)):
             self._check_cas(context)
             return context['files'], {}, False
@@ -1645,6 +1657,7 @@ class Store:
         verified_proposals = {}
         verified_assets = {}
         verified_handoffs = {}
+        verified_methods = {}
         for path, document in context['docs'].items():
             if _IDEA_FILE.fullmatch(path):
                 for link in md.agent_proposal_links(document.metadata['extensions'], document.metadata['idea']['idea_id']):
@@ -1653,6 +1666,8 @@ class Store:
                     verified_assets[link['path']] = context['files'][link['path']]
                 for link in md.handoff_links(document.metadata['extensions'], document.metadata['idea']['idea_id']):
                     verified_handoffs[link['path']] = context['files'][link['path']]
+                for link in md.method_links(document.metadata['extensions'], document.metadata['idea']['idea_id']):
+                    verified_methods[link['path']] = context['files'][link['path']]
         extensions = None
         if proposal_append is not None:
             require(context['kind'] == 'markdown', 'Migrate before publishing agent evidence', 'migration_required')
@@ -1698,12 +1713,26 @@ class Store:
             verified_handoffs.update(handoff_evidence)
         else:
             require(handoff_evidence is None, 'Handoff evidence requires an append')
+        if method_append is not None:
+            require(context['kind'] == 'markdown', 'Migrate before publishing method evidence', 'migration_required')
+            key, link = method_append
+            require(key in state['ideas'] and key+'.md' in context['docs'], 'Unknown method idea', 'not_found')
+            extensions = {} if extensions is None else extensions
+            ext = extensions.setdefault(key,copy.deepcopy(context['docs'][key+'.md'].metadata['extensions']))
+            ext[md.METHOD_EXTENSION] = md.method_links(ext,key)+[copy.deepcopy(link)]
+            md.method_links(ext,key)
+            require(type(method_evidence) is dict and set(method_evidence) == {link['path']},
+                    'New method record requires exactly its immutable bytes')
+            require(link['path'] not in verified_methods, 'Method evidence already exists', 'save_conflict')
+            verified_methods.update(method_evidence)
+        else:
+            require(method_evidence is None, 'Method evidence requires an append')
         previous_docs = context['docs']
         if self.held and 'IDEAS.md' in previous_docs:
             previous_docs = dict(previous_docs, **{'IDEAS.md': self._index_without_held(previous_docs['IDEAS.md'], baseline)})
         after = md.encode_state(state, previous=previous_docs, previous_state=baseline,
                                 extensions=extensions,proposal_evidence=verified_proposals,asset_evidence=verified_assets,
-                                handoff_evidence=verified_handoffs)
+                                handoff_evidence=verified_handoffs,method_evidence=verified_methods)
         if self.held and 'IDEAS.md' in after:
             after['IDEAS.md'] = self._splice_held_rows(context['docs']['IDEAS.md'], after['IDEAS.md'])
         for key, pointer in moved.items():
@@ -2080,7 +2109,7 @@ class Store:
         md = _markdown()
         previous = {path: document for path, document in docs.items() if path != 'IDEAS.md'}  # the index is encoded by the caller
         previous[plan['idea_id']+'.md'] = md.parse_document(plan['files'][plan['idea_id']+'.md'])
-        proposals, assets, handoffs = {}, {}, {}
+        proposals, assets, handoffs, methods = {}, {}, {}, {}
         for path, document in previous.items():
             if not _IDEA_FILE.fullmatch(path):
                 continue
@@ -2091,7 +2120,9 @@ class Store:
                 assets[link['path']] = after[link['path']]
             for link in md.handoff_links(document.metadata['extensions'], key):
                 handoffs[link['path']] = after[link['path']]
-        evidence = dict(proposal_evidence=proposals, asset_evidence=assets, handoff_evidence=handoffs)
+            for link in md.method_links(document.metadata['extensions'], key):
+                methods[link['path']] = after[link['path']]
+        evidence = dict(proposal_evidence=proposals, asset_evidence=assets, handoff_evidence=handoffs, method_evidence=methods)
         encoded = md.encode_state(trial, previous=previous, previous_state=unmarked, **evidence)
         # The imported detail keeps the generation counter it arrived with when that is ahead of the target's.
         carried = previous[plan['idea_id']+'.md'].metadata['transaction_revision']
@@ -2164,6 +2195,7 @@ class Store:
         listing += [(link['path'], 'proposal') for link in md.agent_proposal_links(extensions, idea_id)]
         listing += [(link['path'], 'asset evidence') for link in md.asset_links(extensions, idea_id)]
         listing += [(link['path'], 'handoff') for link in md.handoff_links(extensions, idea_id)]
+        listing += [(link['path'], 'method metadata') for link in md.method_links(extensions, idea_id)]
         listing += [(link['path'], 'migration copy') for link in self._migration_links(extensions, idea_id)]
         listing += [('plan-evidence/'+plan['plan_id']+'.md', 'plan evidence') for plan in meta['idea']['plans']]
         store_files = []
@@ -2807,6 +2839,63 @@ class Store:
             context.setdefault('proposal_receipts',{})[relative] = before
             self._publish_commit(state,context,after,changes,{relative:receipt_raw},{relative:digest(before)})
             return copy.deepcopy(result)
+
+    def method_records(self, state, idea_id, *, with_links=False):
+        """Detached frozen method records verified by the active transaction read.
+
+        Memory only: no filesystem read, nested lock, publication or currentness
+        assertion. Evidence keeps the confined relative link, including record ID.
+        """
+        context = getattr(self._contexts, 'active', None)
+        require(context is not None and state is context.get('state'),
+                'Method inspection requires the active transaction', 'invalid_transaction')
+        require(type(with_links) is bool, 'Method link option must be boolean')
+        check_id(idea_id)
+        require(idea_id in state['ideas'], 'Unknown method idea', 'not_found')
+        if context['kind'] != 'markdown':
+            return []
+        document = context['docs'].get(idea_id+'.md')
+        if document is None:
+            return []
+        from idea_method_evidence import decode_record
+        records = []
+        for link in _markdown().method_links(document.metadata['extensions'], idea_id):
+            record = decode_record(context['files'][link['path']])
+            require(record['idea_id'] == idea_id, 'Method record names another idea', 'corrupt_store')
+            records.append(dict(record=record,evidence=copy.deepcopy(link)) if with_links else record)
+        return copy.deepcopy(records)
+
+    def publish_method_record(self, idea_id, expected_revision, record_raw, actor):
+        """One frozen method record appended through the single journaled writer.
+
+        record_raw is the codec's exact canonical bytes for this idea and
+        revision. The link ({record_id, path, sha256}) is content-addressed like
+        a handoff link; unlike a handoff, no session receipt exists or is
+        required. Replay of identical bytes for the same revision is the
+        caller's check; publishing bytes already linked refuses save_conflict.
+        """
+        from idea_method_evidence import decode_record
+        check_id(idea_id)
+        integer(expected_revision, 'method revision', 1)
+        text(actor, 'method actor', 200)
+        require(type(record_raw) is bytes, 'Method record must be bytes', 'corrupt_store')
+        record = decode_record(record_raw)
+        require(record['idea_id'] == idea_id, 'Method record names another idea', 'link_mismatch')
+        require(record['revision'] == expected_revision, 'Stale method revision', 'stale_revision')
+        sha = digest(record_raw)
+        link = dict(record_id=sha, path='history/'+idea_id+'/metadata/'+sha+'.md', sha256=sha)
+        with self.transaction(write=True) as state:
+            context = self._contexts.active
+            require(idea_id in state['ideas'], 'Unknown method idea', 'not_found')
+            require(expected_revision == state['ideas'][idea_id]['revision'], 'Stale method revision', 'stale_revision')
+            after, changes, _ = self._prepare_commit(state, context, initial_zero=True,
+                method_append=(idea_id,link),method_evidence={link['path']:record_raw})
+            witnessed = dict(context.get('proposal_receipts',{}))
+            require(len(after)+len(witnessed) <= MAX_STORE_FILES
+                    and sum(map(len,after.values()))+sum(map(len,witnessed.values())) <= MAX_STORE_BYTES,
+                    'Store and linked receipt after-images exceed capacity', 'too_large')
+            self._publish_commit(state, context, after, changes)
+            return copy.deepcopy(link)
 
     def persist_agent_proposal(self, state, evidence, *, actor, validate_current):
         """Publish suggestion/link/receipt under an existing binding->Store guard.

@@ -12,11 +12,12 @@ import math
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import tempfile
 
-from idea_domain import (IdeaError, MAX_INPUT, MAX_STATE, check_id, digest, identity, integer,
-                         now, require, snapshot, text, assessment, ready, receipt, shape, decode,
+from idea_domain import (IdeaError, MAX_INPUT, MAX_STATE, METHOD_DOCS_DIR, METHOD_STAGES, check_id, digest, identity, integer,
+                         method_stage_plan, now, require, snapshot, text, assessment, ready, receipt, shape, decode,
                          delivery_ref, lifecycle_view)
 from idea_store import Store, read_bytes
 from idea_assessment import (assessment_digest, backlog_projection,
@@ -900,6 +901,238 @@ def _moved_health(store,state):
     return issues,notices
 
 
+def _method_context(idea):
+    """(stages, workspace path) from the accepted workflow fields, or no_method_stage.
+
+    Legacy ideas carry no workflow, and pre-workflow revisions carry no
+    method/exploration fields; both read as no stages here.
+    """
+    steps = (idea.get('workflow') or {}).get('steps') or {}
+    method_record = steps.get('method')
+    exploration_record = steps.get('exploration')
+    stages = method_stage_plan(method_record.get('fields') if type(method_record) is dict else None,
+                               exploration_record.get('fields') if type(exploration_record) is dict else None)
+    require(stages, 'This idea has no method stage to record', 'no_method_stage')
+    capture_fields = (steps.get('capture') or {}).get('fields') or {}
+    _workspace_shape(capture_fields.get('workspace'))
+    workspace_path = capture_fields['workspace']['path']
+    require(type(workspace_path) is str and os.path.isabs(workspace_path),
+            'Confirmed workspace path is not absolute', 'method_path_refused')
+    return stages, workspace_path
+
+
+def _method_root(workspace_path, idea_id):
+    return os.path.join(workspace_path, *METHOD_DOCS_DIR, idea_id)
+
+
+def _method_stat(candidate, purpose):
+    try:
+        return os.lstat(candidate)
+    except FileNotFoundError as exc:
+        raise IdeaError('method_path_refused', 'Method '+purpose+' is missing: '+candidate) from exc
+    except OSError as exc:
+        raise IdeaError('method_path_refused', 'Method '+purpose+' is unreadable: '+candidate) from exc
+
+
+def _method_ensure(workspace_path, idea_id, subdir):
+    """The idea's (or one stage's) documents folder, created missing directories first.
+
+    Every component is inspected with lstat: a symlink or a non-directory at any
+    level refuses with method_path_refused, and nothing outside the walk is made.
+    """
+    root_info = _method_stat(workspace_path, 'workspace')
+    require(stat.S_ISDIR(root_info.st_mode) and not stat.S_ISLNK(root_info.st_mode),
+            'Method workspace is not a plain directory: '+workspace_path, 'method_path_refused')
+    current = workspace_path
+    for part in list(METHOD_DOCS_DIR)+[idea_id]+([subdir] if subdir else []):
+        candidate = os.path.join(current, part)
+        try:
+            info = os.lstat(candidate)
+        except FileNotFoundError:
+            try:
+                os.mkdir(candidate)
+            except FileExistsError:
+                pass
+            except OSError as exc:
+                raise IdeaError('method_path_refused', 'Method folder cannot be created: '+candidate) from exc
+            info = _method_stat(candidate, 'folder')
+        if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+            raise IdeaError('method_path_refused', 'Method folder is not a plain directory: '+candidate)
+        current = candidate
+    return current
+
+
+def _method_existing(folder, names):
+    """Required documents already on disk as plain files; a symlink or a
+    non-regular entry refuses, since the stage procedure must never write
+    through it and record-method would refuse it at read time."""
+    existing = []
+    for name in names:
+        candidate = os.path.join(folder, name)
+        try:
+            info = os.lstat(candidate)
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            raise IdeaError('method_path_refused', 'Method document is unreadable: '+candidate) from exc
+        if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
+            raise IdeaError('method_path_refused', 'Method document is not a plain file: '+candidate)
+        existing.append(name)
+    return existing
+
+
+def _method_read_file(workspace_path, idea_id, subdir, name):
+    """One required document's bytes, or None when it (or its folder) is missing.
+
+    Every component is inspected with lstat and the file itself is opened
+    without following links; only a regular file is read, bounded by MAX_INPUT.
+    """
+    parts = list(METHOD_DOCS_DIR)+[idea_id]+([subdir] if subdir else [])+[name]
+    current = workspace_path
+    for position, part in enumerate(parts):
+        candidate = os.path.join(current, part)
+        try:
+            info = os.lstat(candidate)
+        except FileNotFoundError:
+            return None
+        except OSError as exc:
+            raise IdeaError('method_path_refused', 'Method document is unreadable: '+candidate) from exc
+        if stat.S_ISLNK(info.st_mode):
+            raise IdeaError('method_path_refused', 'Method path contains a symlink: '+candidate)
+        if position == len(parts)-1:
+            require(stat.S_ISREG(info.st_mode), 'Method document is not a plain file: '+candidate, 'method_path_refused')
+        else:
+            require(stat.S_ISDIR(info.st_mode), 'Method folder is not a plain directory: '+candidate, 'method_path_refused')
+            current = candidate
+    try:
+        fd = os.open(candidate, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0))
+    except OSError as exc:
+        raise IdeaError('method_path_refused', 'Method document cannot be opened without following links: '+candidate) from exc
+    try:
+        require(stat.S_ISREG(os.fstat(fd).st_mode), 'Method document is not a plain file: '+candidate, 'method_path_refused')
+        chunks, remaining = [], MAX_INPUT+1
+        while remaining > 0:
+            chunk = os.read(fd, min(65536, remaining))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        raw = b''.join(chunks)
+    finally:
+        os.close(fd)
+    require(len(raw) <= MAX_INPUT, 'Method document exceeds size limit: '+candidate, 'too_large')
+    return raw
+
+
+def _method_trace(idea_id, revision):
+    return '## Idea trace\nidea_id: '+idea_id+'\nidea_revision: '+str(revision)
+
+
+def _method_summary(record, link):
+    return dict(idea_id=record['idea_id'], revision=record['revision'], record_id=link['record_id'],
+                documents=[dict(stage=entry['stage'], scope=entry['scope'], path=entry['path'],
+                                sha256=entry['sha256']) for entry in record['documents']])
+
+
+def _method_dir(store, idea_id):
+    check_id(idea_id)
+    with store.transaction() as state:
+        store.refuse_held(idea_id)
+        require(idea_id in state['ideas'], 'Unknown idea: '+idea_id, 'not_found')
+        idea = state['ideas'][idea_id]
+        info = store.lifecycle(idea_id)
+        if info['lifecycle'] != 'active':
+            raise IdeaError('idea_moved', 'This idea moved to a workspace; edit its file there', home=info['home'])
+        stages, workspace_path = _method_context(idea)
+        root = _method_ensure(workspace_path, idea_id, None)
+        listed = []
+        for stage in stages:
+            folder = _method_ensure(workspace_path, idea_id, stage['subdir'])
+            names = [name for name, _ in METHOD_STAGES[stage['method']]['docs']]
+            listed.append(dict(stage, path=folder, required=names, existing=_method_existing(folder, names)))
+        return dict(dir=root, stages=listed)
+
+
+def _record_method(store, idea_id, folder, expected_revision, actor):
+    from idea_handoff_evidence import recorded_packet_path
+    from idea_method_evidence import build_record, check_documents, encode_record, handoff_text
+    check_id(idea_id)
+    text(actor, 'actor', 200)
+    integer(expected_revision, 'expected revision', 1)
+    require(type(folder) is str and folder, 'Method folder must be named')
+    with store.transaction() as state:
+        store.refuse_held(idea_id)
+        require(idea_id in state['ideas'], 'Unknown idea: '+idea_id, 'not_found')
+        idea = state['ideas'][idea_id]
+        info = store.lifecycle(idea_id)
+        if info['lifecycle'] != 'active':
+            raise IdeaError('idea_moved', 'This idea moved to a workspace; edit its file there', home=info['home'])
+        stages, workspace_path = _method_context(idea)
+        require(folder == _method_root(workspace_path, idea_id),
+                'Method folder differs from the idea documents folder', 'method_path_refused')
+        require(expected_revision == idea['revision'], 'Stale idea revision; show current idea before retrying', 'stale_revision')
+        raws = {}
+        for index, stage in enumerate(stages):
+            for name, _ in METHOD_STAGES[stage['method']]['docs']:
+                raws[(index, name)] = _method_read_file(workspace_path, idea_id, stage['subdir'], name)
+        gaps = check_documents(stages, lambda index, name: raws[(index, name)])
+        if gaps:
+            raise IdeaError('method_docs_incomplete', 'Method documents are incomplete', missing=gaps)
+        packet_path = None
+        for handoff in store.handoffs(state, idea_id, with_links=True):
+            if handoff['record']['source_revision'] == idea['revision']:
+                packet_path = recorded_packet_path(handoff['record'], handoff['evidence'])
+        require(packet_path is not None, 'Generate and Copy the planning prompt in the browser first; no planning source exists for this revision', 'no_handoff')
+        wanted = sorted((((stage['subdir']+'/') if stage['subdir'] else '')+name, digest(raws[(index, name)]))
+                         for index, stage in enumerate(stages) for name, _ in METHOD_STAGES[stage['method']]['docs'])
+        trace = _method_trace(idea_id, idea['revision'])
+        for entry in store.method_records(state, idea_id, with_links=True):
+            record = entry['record']
+            if record['revision'] == idea['revision'] and sorted((entry_['path'], entry_['sha256'])
+                    for entry_ in record['documents']) == wanted:
+                link = entry['evidence']
+                return dict(method=_method_summary(record, link),
+                            next=handoff_text(record, trace, packet_path), repeated=True)
+        entries = [dict(stage_index=index, relative=name, raw=raws[(index, name)])
+                   for index, stage in enumerate(stages) for name, _ in METHOD_STAGES[stage['method']]['docs']]
+        record = build_record(idea_id, idea['revision'], stages, entries, actor=actor, timestamp=now())
+        raw = encode_record(record)
+    link = store.publish_method_record(idea_id, expected_revision, raw, actor)
+    return dict(method=_method_summary(record, link),
+                next=handoff_text(record, _method_trace(idea_id, record['revision']), packet_path))
+
+
+def _method_advisories(store, state):
+    """Per registered plan whose own revision ran a method stage without a record.
+
+    The stages come from that plan's own idea revision snapshot, never from the
+    current idea. Legacy and pre-workflow revisions carry no method/exploration
+    fields and are skipped. An advisory never fails doctor.
+    """
+    missing = []
+    for key in state['order']:
+        idea = state['ideas'][key]
+        if not idea['plans']:
+            continue
+        revisions = {snap['revision']: snap for snap in idea['revisions']}
+        have = {record['revision'] for record in store.method_records(state, key)}
+        for plan in idea['plans']:
+            if plan['idea_revision'] in have:
+                continue
+            snap = revisions.get(plan['idea_revision'])
+            if snap is None:
+                continue
+            steps = snap.get('workflow', {}).get('steps') if type(snap.get('workflow')) is dict else None
+            if type(steps) is not dict:
+                continue
+            method_record = steps.get('method')
+            exploration_record = steps.get('exploration')
+            if method_stage_plan(method_record.get('fields') if type(method_record) is dict else None,
+                                 exploration_record.get('fields') if type(exploration_record) is dict else None):
+                missing.append(dict(idea_id=key, revision=plan['idea_revision'], source_path=plan['source_path']))
+    return missing
+
+
 def run_legacy(args,config):
     command=args.command
     if command=='shape':
@@ -936,6 +1169,22 @@ def run_legacy(args,config):
         written=result.get('write_result')
         if written is not None:
             result=dict(result,write_result=dict(publication=written.publication,durability=written.durability))
+        return result
+    if command in ('method-dir','record-method'):
+        # The Store owns its own lock and journal for the method verbs: method-dir
+        # only creates folders inside the idea's workspace and writes no store file.
+        check_id(args.idea_id)
+        try:
+            if command == 'method-dir':
+                result = _method_dir(store,args.idea_id)
+            else:
+                result = _record_method(store,args.idea_id,args.dir,args.expected_revision,args.actor)
+        except IdeaError as exc:
+            notice=_migration_notice(store)
+            if notice is not None: exc.details.setdefault('notice',notice)
+            raise
+        notice=_migration_notice(store)
+        if notice is not None: result=dict(result,notice=notice)
         return result
     try:
         result=_run_legacy(args,config,store)
@@ -982,6 +1231,9 @@ def _run_legacy(args,config,store):
             notices=notices+['finished an interrupted removal: '+path for path in store.finished_removals]
             if notices:
                 result['notices']=notices
+            advisories=_method_advisories(store,state)
+            if advisories:
+                result['advisories']=dict(method_stage_missing=advisories)
             return result
         if command=='capture':
             raw=read_bytes(resolve_file(args.text_file))

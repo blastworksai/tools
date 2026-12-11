@@ -45,6 +45,10 @@ HANDOFF_EXTENSION = 'glitch_idea_handoffs'
 MAX_HANDOFF_LINKS = 128
 MAX_HANDOFF_EVIDENCE_FILES = 4096
 MAX_HANDOFF_EVIDENCE_BYTES = 256 * MAX_INPUT
+METHOD_EXTENSION = 'glitch_idea_method_records'
+MAX_METHOD_LINKS = 128
+MAX_METHOD_EVIDENCE_FILES = 4096
+MAX_METHOD_EVIDENCE_BYTES = 256 * MAX_INPUT
 MOVE_EXTENSION = 'glitch_idea_moves'
 DELIVERED_EXTENSION = 'glitch_idea_delivered'
 MAX_POINTER_LINKS = 4096
@@ -328,6 +332,37 @@ def handoff_links(extensions, idea_id):
     require(len({link['handoff_id'] for link in checked}) == len(checked)
             and len({link['path'] for link in checked}) == len(checked),
             'Duplicate handoff ID or path', 'corrupt_store')
+    return checked
+
+
+def method_links(extensions, idea_id):
+    """Detached confined frozen method references; Store verifies the frozen bytes.
+
+    Unlike legacy/proposal metadata, the filename hashes the complete record
+    bytes. Prefix preservation protects cooperating writes; Store inventory
+    detects omitted links on external edit. No method record enters the domain
+    schema. An idea with no method record carries no extension key at all.
+    """
+    _extensions(extensions)
+    check_id(idea_id)
+    links = extensions.get(METHOD_EXTENSION, [])
+    require(type(links) is list, 'Method links must be a list')
+    require(len(links) <= MAX_METHOD_LINKS,
+            'Method links exceed the 128-entry capacity', 'method_capacity')
+    checked = []
+    for link in links:
+        _exact(link, {'record_id', 'path', 'sha256'}, 'method link')
+        _digest(link['record_id'])
+        _digest(link['sha256'])
+        require(link['record_id'] == link['sha256'],
+                'Method record ID differs from its bytes hash', 'corrupt_store')
+        require(type(link['path']) is str and link['path'] ==
+                'history/'+idea_id+'/metadata/'+link['sha256']+'.md',
+                'Method path hash or idea differs', 'corrupt_store')
+        checked.append(copy.deepcopy(link))
+    require(len({link['record_id'] for link in checked}) == len(checked)
+            and len({link['path'] for link in checked}) == len(checked),
+            'Duplicate method record ID or path', 'corrupt_store')
     return checked
 
 
@@ -650,6 +685,8 @@ def _detail_summary(metadata, legacy_line=True):
                  for n, link in enumerate(asset_links(metadata['extensions'], idea['idea_id']), 1))
     lines.extend('- ' + markdown_link('Planning handoff ' + str(n), link['path'])
                  for n, link in enumerate(handoff_links(metadata['extensions'], idea['idea_id']), 1))
+    lines.extend('- ' + markdown_link('Method record ' + str(n), link['path'])
+                 for n, link in enumerate(method_links(metadata['extensions'], idea['idea_id']), 1))
     lines.extend(['', '## Notes', '', NOTES_START.rstrip()])
     return '\n'.join(lines) + '\n'
 
@@ -704,6 +741,10 @@ def encode_detail(idea, notes='', extensions=None, history_links=None, *, previo
         new_handoffs = handoff_links(metadata['extensions'], current['idea_id'])
         require(new_handoffs[:len(old_handoffs)] == old_handoffs,
                 'Immutable handoff links cannot be removed, reordered or changed', 'corrupt_store')
+        old_methods = method_links(previous.metadata['extensions'], current['idea_id'])
+        new_methods = method_links(metadata['extensions'], current['idea_id'])
+        require(new_methods[:len(old_methods)] == old_methods,
+                'Immutable method links cannot be removed, reordered or changed', 'corrupt_store')
     require(type(notes) is str and NOTES_START not in notes and NOTES_END not in notes, 'Notes contain reserved markers')
     return encode_document(metadata, _detail_summary(metadata) + notes + NOTES_END, previous=previous)
 
@@ -716,6 +757,7 @@ def _detail_metadata(metadata):
     agent_proposal_links(metadata['extensions'], metadata['idea']['idea_id'])
     asset_links(metadata['extensions'], metadata['idea']['idea_id'])
     handoff_links(metadata['extensions'], metadata['idea']['idea_id'])
+    method_links(metadata['extensions'], metadata['idea']['idea_id'])
     integer(metadata['transaction_revision'], 'detail transaction revision')
     require(type(metadata['history']) is list and len(metadata['history']) == metadata['idea']['revision'], 'Missing history links')
     for n, link in enumerate(metadata['history'], 1):
@@ -978,7 +1020,8 @@ def _encode_unchanged_detail(key, current, idea, prior_idea, prior_document, his
 
 
 def encode_state(state, *, notes=None, extensions=None, previous=None, previous_state=None,
-                 proposal_evidence=None, asset_evidence=None, handoff_evidence=None):
+                 proposal_evidence=None, asset_evidence=None, handoff_evidence=None,
+                 method_evidence=None):
     """Return publication after-images; no filesystem effects or transaction policy.
 
     Existing plan-evidence remains byte-identical and is not wrapped in new YAML.
@@ -1021,10 +1064,20 @@ def encode_state(state, *, notes=None, extensions=None, previous=None, previous_
                 'Handoff evidence requires bounded path/bytes entries', 'too_large')
         total += len(raw)
         require(total <= MAX_HANDOFF_EVIDENCE_BYTES, 'Handoff evidence exceeds aggregate limit', 'too_large')
+    method_evidence = {} if method_evidence is None else method_evidence
+    require(type(method_evidence) is dict and len(method_evidence) <= MAX_METHOD_EVIDENCE_FILES,
+            'Method evidence mapping exceeds file limit', 'too_large')
+    total = 0
+    for relative, raw in method_evidence.items():
+        require(type(relative) is str and type(raw) is bytes and len(raw) <= MAX_STATE,
+                'Method evidence requires bounded path/bytes entries', 'too_large')
+        total += len(raw)
+        require(total <= MAX_METHOD_EVIDENCE_BYTES, 'Method evidence exceeds aggregate limit', 'too_large')
     files = {}
     required_proposals = set()
     required_assets = set()
     required_handoffs = set()
+    required_methods = set()
     for key, idea in state['ideas'].items():
         require(key == idea['idea_id'], 'Idea key mismatch')
         current = copy.deepcopy(idea)
@@ -1111,12 +1164,25 @@ def encode_state(state, *, notes=None, extensions=None, previous=None, previous_
             require(relative not in files, 'Handoff collides with existing evidence', 'corrupt_store')
             files[relative] = raw
             required_handoffs.add(relative)
+        from idea_method_evidence import decode_record as decode_method
+        for link in method_links(detail_extensions, key):
+            relative = link['path']
+            require(relative in method_evidence, 'Missing linked method bytes: '+relative, 'corrupt_store')
+            raw = method_evidence[relative]
+            record = decode_method(raw)
+            require(record['idea_id'] == key, 'Method record names another idea', 'corrupt_store')
+            require(digest(raw) == link['sha256'], 'Method record hash differs from its link', 'corrupt_store')
+            require(relative not in files, 'Method record collides with existing evidence', 'corrupt_store')
+            files[relative] = raw
+            required_methods.add(relative)
     require(set(proposal_evidence) == required_proposals,
             'Orphan/unreferenced agent proposal evidence supplied', 'corrupt_store')
     require(set(asset_evidence) == required_assets,
             'Orphan/unreferenced asset evidence supplied', 'corrupt_store')
     require(set(handoff_evidence) == required_handoffs,
             'Orphan/unreferenced handoff evidence supplied', 'corrupt_store')
+    require(set(method_evidence) == required_methods,
+            'Orphan/unreferenced method evidence supplied', 'corrupt_store')
     for n, placement in enumerate(state['placements'], 1):
         files['history/backlog/r' + str(n) + '.md'] = _encode_placement(placement)
     files['IDEAS.md'] = encode_index(state, extensions.get('IDEAS.md'), previous=previous.get('IDEAS.md'), previous_state=previous_state)
@@ -1135,6 +1201,7 @@ def decode_state(files, *, check_body=True):
     state = dict(schema_version=1, transaction_revision=meta['transaction_revision'], backlog_revision=meta['backlog_revision'],
                  order=copy.deepcopy(meta['order']), ideas={}, placements=[], archives={})
     handoff_paths, handoff_total = set(), 0
+    method_paths, method_total = set(), 0
     def linked(link):
         require(link['path'] in files, 'Missing linked evidence: ' + link['path'], 'corrupt_store')
         raw = files[link['path']]
@@ -1176,6 +1243,17 @@ def decode_state(files, *, check_body=True):
                     and handoff_total <= MAX_HANDOFF_EVIDENCE_BYTES,
                     'Handoff evidence exceeds aggregate limits', 'too_large')
             decode_handoff(linked(link), path=link['path'], expected_idea_id=key, link=link)
+        from idea_method_evidence import decode_record as decode_method
+        for link in method_links(doc.metadata['extensions'], key):
+            method_raw = files.get(link['path'])
+            require(type(method_raw) is bytes, 'Missing linked method bytes: '+link['path'], 'corrupt_store')
+            require(len(method_raw) <= MAX_STATE, 'Method evidence exceeds byte limit', 'too_large')
+            method_paths.add(link['path']); method_total += len(method_raw)
+            require(len(method_paths) <= MAX_METHOD_EVIDENCE_FILES
+                    and method_total <= MAX_METHOD_EVIDENCE_BYTES,
+                    'Method evidence exceeds aggregate limits', 'too_large')
+            method_record = decode_method(linked(link))
+            require(method_record['idea_id'] == key, 'Method record names another idea', 'corrupt_store')
         for plan in idea['plans']:
             path = 'plan-evidence/' + plan['plan_id'] + '.md'
             require(path in files and digest(files[path]) == plan['sha256'], 'Missing or changed accepted plan evidence', 'corrupt_store')

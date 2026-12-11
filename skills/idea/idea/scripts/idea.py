@@ -31,7 +31,7 @@ def parser():
     cli=Parser(description=__doc__)
     cli.add_argument('--store')
     commands=cli.add_subparsers(dest='command',required=True,parser_class=Parser)
-    for name in ('capture','list','show','exploration','shape','rate','assess','propose','place','handoff','register-plan','record-execution','deliver','doctor','repair-views'):
+    for name in ('capture','list','show','exploration','shape','rate','assess','propose','place','handoff','register-plan','record-execution','deliver','doctor','repair-views','method-dir','record-method'):
         p=commands.add_parser(name)
         if name=='shape':
             # Retired verb: parsed only so it can answer unsupported_command, pointing at exploration.
@@ -40,13 +40,13 @@ def parser():
             continue
         if name not in ('capture','list','doctor','repair-views'):
             p.add_argument('idea_id')
-        if name in ('capture','exploration','rate','assess','propose','place','register-plan','record-execution','deliver'):
+        if name in ('capture','exploration','rate','assess','propose','place','register-plan','record-execution','deliver','record-method'):
             p.add_argument('--actor',required=True)
         if name=='capture':
             p.add_argument('--text-file',required=True)
         if name in ('exploration','assess'):
             p.add_argument('--file',required=True)
-        if name in ('exploration','rate','assess','register-plan'):
+        if name in ('exploration','rate','assess','register-plan','record-method'):
             p.add_argument('--expected-revision',required=True,type=int)
         if name=='rate':
             p.add_argument('--urgency',required=True,type=int)
@@ -65,6 +65,8 @@ def parser():
             p.add_argument('--ref',required=True)
         if name=='record-execution':
             p.add_argument('--plan-id',required=True)
+        if name=='record-method':
+            p.add_argument('--dir',required=True)
     p=commands.add_parser('import-idea')
     p.add_argument('--from',dest='source',required=True)
     p.add_argument('--idea',dest='idea_id',required=True)
