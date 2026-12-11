@@ -1084,3 +1084,151 @@ def test_cli_a_stale_result_file_is_removed_at_the_start_of_a_live_run(rig: Rig,
     assert not stale.exists() or json.loads(stale.read_text()).get("kind") == "review"
     if failing != "none":
         assert not stale.exists()
+
+
+# --- settings (all off by default) ----------------------------------------------
+
+import shutil  # noqa: E402
+
+WORDS = {"verdict_pass": "LGTM", "verdict_rework": "NEEDS WORK"}
+
+
+def run_with_config(rig: Rig, tmp_path: Path, cfg: dict | None, *args: str) -> subprocess.CompletedProcess:
+    """Run a copy of the scripts that has its own config.json beside it."""
+    skill = tmp_path / "skill_copy"
+    skill.mkdir(exist_ok=True)
+    for name in ("post_review.py", "check_review.py"):
+        shutil.copy(HERE / name, skill / name)
+    if cfg is not None:
+        (skill / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
+    env = {
+        **os.environ,
+        "PATH": f"{rig.bin}{os.pathsep}{os.environ['PATH']}",
+        "FAKE_GH_DIR": str(rig.fake),
+        "POST_REVIEW_TIMEOUT": "20",
+    }
+    return subprocess.run(
+        [sys.executable, str(skill / "post_review.py"), *args],
+        env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+    )
+
+
+def custom_review(verdict: str, reason: str | None = None, tail: str = "") -> str:
+    text = f"{SUMMARY}\n## Findings\n\n{F1}\n\nverdict: {verdict}\n"
+    if reason:
+        text += f"reason: {reason}\n"
+    return text + tail
+
+
+def test_custom_pass_word_maps_to_approve(rig: Rig, tmp_path: Path) -> None:
+    path = rig.stage(custom_review("LGTM"))
+    proc = run_with_config(rig, tmp_path, WORDS, str(path), "--pr", str(PR))
+    assert proc.returncode == 0, proc.stderr
+    assert rig.payload()["event"] == "APPROVE"
+    assert "verdict: LGTM" in rig.payload()["comments"][0]["body"]
+
+
+def test_custom_rework_word_maps_to_request_changes(rig: Rig, tmp_path: Path) -> None:
+    path = rig.stage(custom_review("NEEDS WORK", "F1 is real"))
+    proc = run_with_config(rig, tmp_path, WORDS, str(path), "--pr", str(PR), "--dry-run")
+    assert proc.returncode == 0, proc.stderr
+    assert rig.payload()["event"] == "REQUEST_CHANGES"
+
+
+def test_custom_words_off_refuses_the_custom_word_and_keeps_the_default(
+    rig: Rig, tmp_path: Path
+) -> None:
+    path = rig.stage(custom_review("LGTM"))
+    proc = run_with_config(rig, tmp_path, None, str(path), "--pr", str(PR), "--dry-run")
+    assert proc.returncode == 1 and "PASSED | REWORK NEEDED" in proc.stderr
+    path = rig.stage(custom_review("PASSED"))
+    proc = run_with_config(rig, tmp_path, {}, str(path), "--pr", str(PR), "--dry-run")
+    assert proc.returncode == 0, proc.stderr
+    assert rig.payload()["event"] == "APPROVE"
+
+
+def test_custom_words_refuse_the_default_word(rig: Rig, tmp_path: Path) -> None:
+    path = rig.stage(custom_review("PASSED"))
+    proc = run_with_config(rig, tmp_path, WORDS, str(path), "--pr", str(PR), "--dry-run")
+    assert proc.returncode == 1 and "LGTM | NEEDS WORK" in proc.stderr
+
+
+def test_custom_words_pass_posts_one_approve_live(rig: Rig, tmp_path: Path) -> None:
+    path = rig.stage(custom_review("LGTM"))
+    proc = run_with_config(rig, tmp_path, WORDS, str(path), "--pr", str(PR))
+    assert proc.returncode == 0, proc.stderr
+    assert len(rig.posts()) == 1
+
+
+def test_extra_machine_line_after_the_verdict_stays_after_the_line_notes(
+    rig: Rig, tmp_path: Path
+) -> None:
+    path = rig.stage(custom_review("PASSED", tail="owner: alice\n"))
+    off = run_with_config(rig, tmp_path, None, str(path), "--pr", str(PR), "--dry-run")
+    assert off.returncode == 1 and "prose after the machine fields" in off.stderr
+    on = run_with_config(
+        rig, tmp_path, {"extra_machine_lines": ["owner"]}, str(path), "--pr", str(PR), "--dry-run"
+    )
+    assert on.returncode == 0, on.stderr
+    body = rig.payload()["body"]
+    assert body.index("## Line notes") < body.index("verdict: PASSED") < body.index("owner: alice")
+
+
+def test_extra_check_runs_in_post_review(rig: Rig, tmp_path: Path) -> None:
+    marker = tmp_path / "ran.txt"
+    script = tmp_path / "x.py"
+    script.write_text(
+        "import sys, pathlib\n"
+        f"pathlib.Path({str(marker)!r}).write_text(sys.argv[1])\n"
+        "print('not allowed here', file=sys.stderr)\nsys.exit(2)\n"
+    )
+    cfg = {"extra_check_command": [sys.executable, "-I", str(script), "{review}"]}
+    path = rig.stage(custom_review("PASSED"))
+    proc = run_with_config(rig, tmp_path, cfg, str(path), "--pr", str(PR))
+    assert proc.returncode == 1 and "extra check: not allowed here" in proc.stderr
+    assert marker.read_text() == str(path.resolve())
+    assert rig.calls() == []
+    passing = {"extra_check_command": [sys.executable, "-I", "-c", "import sys; sys.exit(0)"]}
+    proc = run_with_config(rig, tmp_path, passing, str(path), "--pr", str(PR), "--dry-run")
+    assert proc.returncode == 0, proc.stderr
+
+
+def test_extra_check_off_runs_nothing(rig: Rig, tmp_path: Path) -> None:
+    marker = tmp_path / "ran.txt"
+    (tmp_path / "x.py").write_text(f"import pathlib\npathlib.Path({str(marker)!r}).write_text('x')\n")
+    path = rig.stage(custom_review("PASSED"))
+    proc = run_with_config(rig, tmp_path, {}, str(path), "--pr", str(PR), "--dry-run")
+    assert proc.returncode == 0 and not marker.exists()
+
+
+@pytest.mark.parametrize(
+    "key,value",
+    [
+        ("verdict_pass", 1),
+        ("verdict_rework", ""),
+        ("extra_machine_lines", "owner"),
+        ("extra_check_command", "echo"),
+        ("extra_check_timeout_s", "soon"),
+    ],
+)
+def test_a_bad_setting_refuses_with_exit_1_naming_the_key(
+    rig: Rig, tmp_path: Path, key: str, value: object
+) -> None:
+    path = rig.stage(custom_review("PASSED"))
+    proc = run_with_config(rig, tmp_path, {key: value}, str(path), "--pr", str(PR))
+    assert proc.returncode == 1 and key in proc.stderr
+    assert rig.calls() == [] and not (rig.out / "github_review.json").exists()
+
+
+def test_bad_json_config_refuses_post_review(rig: Rig, tmp_path: Path) -> None:
+    skill = tmp_path / "skill_copy"
+    skill.mkdir()
+    for name in ("post_review.py", "check_review.py"):
+        shutil.copy(HERE / name, skill / name)
+    (skill / "config.json").write_text("{nope", encoding="utf-8")
+    path = rig.stage(custom_review("PASSED"))
+    proc = subprocess.run(
+        [sys.executable, str(skill / "post_review.py"), str(path), "--pr", str(PR), "--dry-run"],
+        stdin=subprocess.DEVNULL, capture_output=True, text=True,
+    )
+    assert proc.returncode == 1 and "not valid JSON" in proc.stderr

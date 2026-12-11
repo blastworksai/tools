@@ -12,6 +12,7 @@ metadata:
 You review one pull request.
 You review what was asked against what was built, you cite evidence for every claim, and you file exactly one verdict.
 This file is the whole brief: follow it in order, and do not widen it.
+If a `LOCAL.md` file sits in this skill's folder, read it first; its rules extend and, where they conflict, override this file for this install.
 
 `SKILL_DIR` below means the folder that holds this file.
 `OUT` means the staging folder that `stage.sh` prints (section 2).
@@ -73,6 +74,28 @@ It prints `mirror: <path>` and then, as its last line, the staging folder.
 - `STAGE_NO_FETCH=1` stages from whatever the mirror already holds.
   If you use it, say in the review that the base was not moved.
 
+After staging, run the author guard once:
+
+```
+python3 -I SKILL_DIR/author_guard.py OUT --signer <your agent name> --pr <n>
+```
+
+- It prints `author guard: none configured` and exits 0 when `author_guard_command` is not set in `config.json`: continue.
+- Exit 0: continue.
+- Exit 3: the guard refused this change. Write no `verdict:` line, post nothing anywhere, and tell the operator in one line.
+- Exit 2: the guard could not observe. The verdict is REWORK NEEDED with `reason: could not observe: <what the guard printed>`.
+- This step sits beside the family guard in section 0 and never replaces it.
+
+Then run the language step:
+
+```
+python3 -I SKILL_DIR/language_skills.py OUT
+```
+
+- It prints skill file paths, one per line, for the files in the change, from the `language_skills` map in `config.json`.
+- Read every printed file in full before you review.
+- It prints nothing when no map is set: go on.
+
 ## 3. Do not run tests
 
 Do not run tests, linters, builds, installs or the program.
@@ -130,7 +153,9 @@ Each is a bare line: no backticks, bold, bullets, code fences, indentation or tr
 verdict: <STATE>
 ```
 
-`<STATE>` is exactly one of these two:
+`<STATE>` is exactly one of these two words.
+They are the `verdict_pass` and `verdict_rework` words in `config.json`; the defaults are `PASSED` and `REWORK NEEDED`.
+This file uses the defaults.
 
 - `PASSED`: the work meets what the PR asked and you read the evidence yourself.
 - `REWORK NEEDED`: name what fails (the findings do this), or say what you could not observe (below).
@@ -167,6 +192,9 @@ python3 SKILL_DIR/check_review.py OUT/review.md
 
 If it exits 1, fix the text it names and run it again.
 Never post a text that failed.
+It takes `--config PATH` to read another settings file.
+An `extra_check_command` in the config runs after the built-in lint passes and may add its own faults, each prefixed `extra check:`.
+`extra_machine_lines` in the config names more machine lines; write them last, with the other machine fields.
 
 If the request says DRY RUN, make no outward write of any kind.
 Run both of these and show their reports:
@@ -189,6 +217,7 @@ So in a rare case, when the first request completes late, the advice may appear 
 If the read-back fails, it writes nothing more.
 
 1. **GitHub.**
+   If `github_posting` is `false` in `config.json`, skip `post_review.py`, say "GitHub post skipped: github_posting is false", and run the tracker hook (step 2) with no `--review-url` after the lint passes.
    If `gh auth status` fails, say "GitHub post skipped: gh is not logged in" and go on to step 2.
    Otherwise run once: `python3 SKILL_DIR/post_review.py OUT/review.md --pr <n>`.
    It checks the file, pins each finding to its changed line, and sends one GitHub pull-request review.
@@ -197,8 +226,9 @@ If the read-back fails, it writes nothing more.
    After a review or a fallback comment posts, it reads the head once more and says if the head moved.
    Only when it exits 0 does it write `OUT/github_result.json`.
 2. **Tracker hook.**
-   Run it only after `post_review.py` exited 0.
+   Run it only after `post_review.py` exited 0, or after a passing lint when `github_posting` is `false`.
    When GitHub was skipped (no PR number, or `gh` not logged in), add `--no-github`.
+   With `github_posting` set to `false` it acts as if `--no-github` was given.
    Never run it after a refusal or a moved head: without `OUT/github_result.json` it refuses.
    Run once: `python3 SKILL_DIR/run_tracker.py OUT/review.md --pr <n> --review-url <url from step 1, if any>` (or with `--no-github`).
    With no `SKILL_DIR/config.json`, or no `tracker_command` in it, it prints `tracker: none configured` and does nothing.

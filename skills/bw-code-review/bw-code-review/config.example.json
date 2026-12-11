@@ -1,5 +1,12 @@
 {
   "self_names": ["my-agent-name", "my-bot-login"],
   "tracker_command": ["gh", "issue", "comment", "{pr}", "--repo", "{repo}", "--body-file", "{review}"],
-  "tracker_timeout_s": 60
+  "tracker_timeout_s": 60,
+  "verdict_pass": "PASSED",
+  "verdict_rework": "REWORK NEEDED",
+  "extra_machine_lines": [],
+  "extra_check_timeout_s": 60,
+  "author_guard_timeout_s": 60,
+  "github_posting": true,
+  "language_skills": {"*.py": ["skills/python-review/SKILL.md"]}
 }
