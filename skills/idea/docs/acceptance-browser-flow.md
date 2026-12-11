@@ -63,7 +63,7 @@ The harness creates a throwaway store and owner-only runtime directory, opens a 
 2. Capture an idea whose text is long and contains HTML-like markup; confirm it renders as text and runs nothing.
 3. Set urgency and importance.
 4. Methods, Discovery, Exploration, Visualize (skipped once as optional), Assess and Review, using the human-edit path in every step; Methods must show that memory is unavailable and claim no preference, and Discovery and Exploration, which are locked while the terminal is connected, are released by hand first.
-5. Generate the planning prompt; confirm it begins with `/glitch-plan` and contains `## Idea trace`.
+5. Generate the planning prompt; the journey uses Full Plan Up Front, so confirm it begins with `/glitch-plan` (a method idea's prompt begins with its method skill instead) and contains `## Idea trace`.
 6. Confirm each saved step shows the saved state at the top of its navigation control, and that the progress text reads exactly `7 of 8 saved, 1 skipped`.
 7. Reload and confirm the saved state and the saved capture text persist.
 8. Confirm eight columns at 1280 px and the compact navigation at 440 px, with no horizontal overflow.
@@ -121,7 +121,7 @@ Steps, performed by a person with a real mouse and keyboard in a visible browser
 7. Reload the page and confirm state persists.
 8. Missing memory, agent disconnect, save failure or conflict, optional design skip and a successful design set (upload at least two local files).
 9. Clipboard: with permission denied, confirm the manual copy path; with permission granted, confirm one-click copy.
-   Paste the prompt into a new window and confirm it begins with `/glitch-plan` and contains `## Idea trace`.
+   Paste the prompt into a new window and confirm its first line fits the journey's method (here Full Plan Up Front, so `/glitch-plan`; a method idea starts with its method skill) and contains `## Idea trace`.
 10. Kill the service process, resume the same binding with `session-open --resume`, and confirm the idea is still there.
 
 Evidence to record for the row: the platform, browser, screen reader and versions; the commit; a screenshot or recording note for every numbered step above; the written screen-reader announcements; the outcome of each check; and the date.

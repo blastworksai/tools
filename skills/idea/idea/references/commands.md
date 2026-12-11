@@ -89,7 +89,7 @@ Fixed-port and mode errors, all raised before any session exists:
 
 Missing or malformed Orca selectors fail with `origin_missing` (and selectors in system mode with `usage`) before any session exists; fix the arguments and rerun without `--resume`. Later Orca failures happen after the session exists, so the error carries `binding_id`, `session_id` and `resume_required: true`, but not the origin: run `session-open --resume binding_ID` to get the origin and a fresh pairing code. The typed codes are `origin_missing`, `identity_mismatch`, `runtime_unavailable`, `route_unavailable`, `orca_error`, `cli_missing`, `cli_unavailable`, `cli_timeout`, `cli_failed`, `unsupported_payload` and `unsafe_url`. For a post-session failure, recovery is to fix the Orca connection or selector and rerun `browser-open` with `--resume binding_ID` from that error, or to run `session-open --resume binding_ID` and open the origin it prints in a system browser (through the standing tunnel when remote). The helper never falls back silently. Other launcher codes include `system_browser_unavailable`, `service_readiness_timeout` (the helper waits up to 30 seconds for a service it started itself, so this means the service did not come up; report it and run `doctor` rather than rerunning blindly, and never rerun after `owner_unavailable`), `service_spawn_failed`, `session_capacity_exhausted`, `binding_capacity` (a ninth session while all eight are unfinished or still open; the error carries `sessions`, rows of `binding_id`, `selected_idea_id`, `title`, `finished` and `in_use`, and never a credential or pairing code; resume one with `--resume`, or discard one with `session-discard`) and `binding_not_found`.
 
-The browser Review step's **Generate planning prompt** then **Copy planning prompt** produces a `/glitch-plan` prompt carrying the idea trace and, unless the prompt would then exceed the size limit, a `## Method` section (the chosen method's contract); see the runbook. The `handoff` verb below is the command-line equivalent that returns the trace for a planner.
+The browser Review step's **Generate planning prompt** then **Copy planning prompt** produces the planning prompt carrying the idea trace. For an idea with no method stage the prompt starts `/glitch-plan` and, unless the prompt would then exceed the size limit, carries a `## Method` section (the chosen method's contract); see the runbook. For a method idea the prompt starts with its first stage's method skill (`/idea-bmad`, `/idea-fixed-budget` or `/idea-experiment`): the browser route is the only road that renders it, and at the size limit the `## Method` block is never dropped for it, the response is the capacity error instead. The `handoff` verb below is the command-line equivalent that returns the trace for a planner, trace only: never plan a method idea from that trace alone.
 
 ## Source native agent commands
 
@@ -295,6 +295,35 @@ Successful registration records the hash, permanent idea ID, linked revision, ge
 
 The derived idea snapshot is `ideas/archive/ID/rN.json`. Multiple distinct plans can reference the same revision. Register a changed approved plan as a distinct plan version; do not edit frozen plan evidence. Tampering with frozen bytes is reported by `doctor` and rejected on execution registration.
 
+### Method documents: `method-dir` and `record-method`
+
+These two verbs freeze a method idea's staged documents in the store before planning.
+The skill named on the method prompt's first line runs them in order: `method-dir` once before the first stage, `record-method` once after the last.
+
+```bash
+python3 "$idea_tool" --store /absolute/demo-ideas method-dir idea_ID
+python3 "$idea_tool" --store /absolute/demo-ideas record-method idea_ID --dir /absolute/docs-folder --expected-revision 4 --actor assistant
+```
+
+`method-dir` takes only the positional `idea_ID`.
+It computes the stages from the idea's current accepted revision and refuses an idea with no stages (`no_method_stage`) or a moved or delivered idea (`idea_moved`), and it refuses any symlinked or non-directory path component (`method_path_refused`).
+It makes the documents folder `<workspace>/docs/ideas/<idea_id>` and one `item-<n>` subfolder per item stage, creating missing directories, and lists the documents already there.
+It returns `{dir, stages}`, where each stage carries its `scope`, `position`, `title`, `method`, `skill` and `subdir`, plus the `path` it must write to, its `required` document names and the `existing` ones already on disk.
+Skills write only to the paths `method-dir` returned, and a document already on disk is shown to the operator, who decides whether to replace it.
+`record-method` takes the positional `idea_ID` with `--dir`, `--expected-revision` and `--actor`, all required.
+`--dir` must equal the idea's computed documents folder, else `method_path_refused`.
+It reads every required document without following links, regular files only, each bounded by the input size limit (`too_large`), and checks them against the stage parsers.
+Gaps refuse with `method_docs_incomplete` carrying `missing` (one entry per gap with `stage`, `doc`, `reason` and, for a missing section, `section`), and nothing is written.
+Without a browser planning prompt frozen for that revision it refuses with `no_handoff`, and nothing is written: Generate and Copy the prompt first.
+A bundle above the method evidence limit refuses with `method_capacity`.
+An identical replay for the same revision and the same document hashes returns `repeated: true` and writes nothing.
+Otherwise it freezes the documents byte-exactly with their hashes and returns `{method, next}`.
+`method` names the idea, the revision, the record id and every document with its stage, scope, path and hash.
+`next` holds the planner inputs: `next.claude` starts `/glitch-plan` and `next.codex` starts `$glitch-plan`, each carrying the exact idea trace, the frozen planning-source packet path, every document by stage, scope and path, and the per-scope binding sentence.
+Run that text as the planner's input once every stage is done; on `method_docs_incomplete` fix the named gaps in the stage that owns them and run it again.
+Recording after a local `register-plan` is allowed.
+Unknown ideas are `not_found`, and a revision that moved on is `stale_revision`.
+
 ### Moving an idea into a workspace, and delivery
 
 `--workspace-name` and `--workspace-path` are given together or not at all; neither means the registration above.
@@ -362,7 +391,7 @@ After a removal `doctor` is healthy and `list` no longer shows the idea.
 
 ## Recovery
 
-`doctor` checks saved schema/order, registered receipt paths/hashes, frozen plan evidence and derived snapshots; unhealthy state exits nonzero. `repair-views` recreates missing derived archive views and refuses to overwrite differing existing files. Markdown history, metadata and frozen plan files are authoritative: missing evidence fails closed and requires exact restoration from backup. Neither command repairs working source plans nor resets a corrupt store.
+`doctor` checks saved schema/order, registered receipt paths/hashes, frozen plan evidence and derived snapshots; unhealthy state exits nonzero. `repair-views` recreates missing derived archive views and refuses to overwrite differing existing files. When healthy, `doctor` may still carry `advisories.method_stage_missing`: one row per registered plan whose own revision ran a method stage without a record, with `idea_id`, `revision` and `source_path`. It is present only when non-empty and never fails the store. Markdown history, metadata and frozen plan files are authoritative: missing evidence fails closed and requires exact restoration from backup. Neither command repairs working source plans nor resets a corrupt store.
 
 For a moved idea, `doctor` is unhealthy and names the path when its home file or workspace folder is missing: idea keeps no copy and cannot restore it, so restore it from your own backup. A home file edited since the move is healthy with a notice. `repair-views` never writes outside the store.
 
