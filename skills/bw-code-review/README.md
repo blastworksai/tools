@@ -35,6 +35,28 @@ Add "DRY RUN" to build the payload and the tracker command without writing anyth
 - `tracker_command`: an argv list (never a shell string). These placeholders are replaced in each element: `{review}` `{verdict}` `{reason}` `{repo}` `{pr}` `{head}` `{review_url}`.
 - `tracker_timeout_s`: seconds before the command is stopped (default 60).
 
+## Settings
+
+Every key below is optional and off by default.
+Without it, the skill behaves as described above.
+Put the keys in `config.json` next to the scripts; `config.example.json` shows each one.
+JSON has no comments, so the keys are explained here.
+The example leaves out the two command keys, because each needs a script of your own.
+A key with the wrong type is refused with a message that names it.
+`check_review.py`, `author_guard.py` and `language_skills.py` also take `--config PATH` to read another file.
+
+- `verdict_pass`: the word for a pass (default `PASSED`).
+- `verdict_rework`: the word for a rework (default `REWORK NEEDED`).
+- `extra_machine_lines`: names such as `risk` that make a line `risk: ...` a machine line, allowed after the verdict (default none). The value is not checked.
+- `extra_check_command`: an argv list that runs after the built-in checks pass; `{review}` is the review file. Each line it prints on stderr is one fault (default none).
+- `extra_check_timeout_s`: seconds before the extra check is stopped (default 60).
+- `author_guard_command`: an argv list that runs once after staging. Exit 0 lets the review go on, exit 3 refuses it, any other code means it could not observe. Placeholders: `{out}` `{meta}` `{mirror}` `{repo}` `{head}` `{signer}` `{pr}` (default none).
+- `author_guard_timeout_s`: seconds before the guard is stopped (default 60).
+- `github_posting`: `false` skips the GitHub post and runs the tracker hook after a passing check (default `true`).
+- `language_skills`: a map of file pattern to a list of review skill files. The agent reads the files that match the change before it reviews (default none).
+
+For local rules, put a `LOCAL.md` file in the skill folder. The agent reads it first and it overrides the skill file where they conflict.
+
 Review files go under `${BW_REVIEW_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/bw-code-review}`.
 
 **Tests:** `python3 -m pytest -q bw-code-review/tests` (offline, no network, no login).

@@ -7,7 +7,8 @@ OUT is the folder stage.sh made: it holds meta.txt (repo:, head_sha:) and diff.p
 fallback comment) posted, 1 on any refusal or failure.
 
 What it does
-  * refuses (exit 1, no gh call) on any check_review.check() or check_brief() fault, a
+  * refuses (exit 1, no gh call) on any check_review.lint() fault (check, check_brief and the
+    configured extra check), a bad setting in config.json (named), a
     missing meta.txt or diff.patch, a --pr that is not a positive integer, and any body
     over GitHub's 65,536 characters (global body, fallback body, each line note: refused,
     never cut);
@@ -51,6 +52,10 @@ How a definite rejection is told from an unclear failure (gh has no structured s
 --dry-run makes no gh call at all (not even reads), writes the two payload files, and
 reports the event it would send for a PR author other than the poster, the pinned and
 unpinned counts and "DRY RUN: not posted". gh is found on PATH (shutil.which).
+
+Settings: config.json beside this script (see check_review.py) can rename the verdict
+words (verdict_pass maps to APPROVE, verdict_rework to REQUEST_CHANGES), declare extra
+machine lines and an extra check. A malformed key refuses with exit 1 naming the key.
 
 Stdlib only.
 """
@@ -250,19 +255,22 @@ def place_findings(
     return pinned, unpinned
 
 
-def parse_verdict(text: str) -> str | None:
+def parse_verdict(text: str, s: object = None) -> str | None:
+    words = s.verdicts if s is not None else check_review.VERDICTS  # type: ignore[attr-defined]
     for line in text.splitlines():
         match = check_review.REVIEW_FIELD.match(line)
         if match and match.group(1).lower() == "verdict":
             value = match.group(2).strip()
-            return value if value in check_review.VERDICTS else None
+            return value if value in words else None
     return None
 
 
-def choose_event(verdict: str, pr_author: str | None, poster: str | None) -> str:
+def choose_event(
+    verdict: str, pr_author: str | None, poster: str | None, pass_word: str | None = None
+) -> str:
     if pr_author and poster and pr_author.lower() == poster.lower():
         return "COMMENT"
-    return "APPROVE" if verdict == check_review.PASS else "REQUEST_CHANGES"
+    return "APPROVE" if verdict == (pass_word or check_review.PASS) else "REQUEST_CHANGES"
 
 
 # --- the review --------------------------------------------------------------
@@ -290,7 +298,8 @@ def _line_note(f: Finding, verdict: str) -> dict:
     return note
 
 
-def _insert_line_notes(text: str, notes: list[str]) -> str:
+def _insert_line_notes(text: str, notes: list[str], s: object = None) -> str:
+    machine = check_review.machine_line_re(s)  # type: ignore[arg-type]
     lines = text.split("\n")
     heading = next(
         (i for i, line in enumerate(lines) if check_review.FINDINGS_HEADING.match(line)), None
@@ -298,12 +307,12 @@ def _insert_line_notes(text: str, notes: list[str]) -> str:
     if heading is not None:
         end = len(lines)
         for i in range(heading + 1, len(lines)):
-            if check_review.HEADING.match(lines[i]) or check_review.MACHINE_LINE.match(lines[i]):
+            if check_review.HEADING.match(lines[i]) or machine.match(lines[i]):
                 end = i
                 break
     else:
         end = next(
-            (i for i, line in enumerate(lines) if check_review.MACHINE_LINE.match(line)),
+            (i for i, line in enumerate(lines) if machine.match(line)),
             len(lines),
         )
     ins = end
@@ -326,6 +335,7 @@ def _body_with_notes(
     unpinned: list[Finding],
     event: str,
     fallback: bool,
+    s: object = None,
 ) -> str:
     ordered = sorted([(f, True) for f in pinned] + [(f, False) for f in unpinned], key=lambda p: p[0].idx)
     notes: list[str] = [FALLBACK_NOTE] if fallback else []
@@ -343,14 +353,14 @@ def _body_with_notes(
         notes.append("No findings, so no line notes.")
     if event == "COMMENT":
         notes.extend(["", SELF_AUTHOR_NOTE])
-    return _insert_line_notes(text.rstrip("\n"), notes) + "\n"
+    return _insert_line_notes(text.rstrip("\n"), notes, s) + "\n"
 
 
 def build_fallback_body(
-    text: str, pinned: list[Finding], unpinned: list[Finding], event: str
+    text: str, pinned: list[Finding], unpinned: list[Finding], event: str, s: object = None
 ) -> str:
     """The plain-comment body: the review, with line notes that say none were posted."""
-    return _body_with_notes(text, pinned, unpinned, event, True)
+    return _body_with_notes(text, pinned, unpinned, event, True, s)
 
 
 def build_review(
@@ -360,9 +370,10 @@ def build_review(
     event: str,
     head_sha: str,
     verdict: str | None = None,
+    s: object = None,
 ) -> dict:
-    verdict = verdict or parse_verdict(text) or ""
-    body = _body_with_notes(text, pinned, unpinned, event, False)
+    verdict = verdict or parse_verdict(text, s) or ""
+    body = _body_with_notes(text, pinned, unpinned, event, False, s)
     return {
         "commit_id": head_sha,
         "body": body,
@@ -495,11 +506,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def prepare(
-    text: str, hunks: Hunks, event: str, head: str, verdict: str
+    text: str, hunks: Hunks, event: str, head: str, verdict: str, s: object = None
 ) -> tuple[dict, list[Finding], list[Finding]]:
     pinned, unpinned = place_findings(parse_findings(text), hunks)
-    payload = build_review(text, pinned, unpinned, event, head, verdict)
-    check_lengths(payload, build_fallback_body(text, pinned, unpinned, event))
+    payload = build_review(text, pinned, unpinned, event, head, verdict, s)
+    check_lengths(payload, build_fallback_body(text, pinned, unpinned, event, s))
     return payload, pinned, unpinned
 
 
@@ -525,7 +536,12 @@ def run(argv: list[str]) -> int:
     except OSError as exc:
         print(f"{PROG}: cannot read {args.review}: {exc.strerror}", file=sys.stderr)
         return 1
-    faults = check_review.check(text) + check_review.check_brief(text)
+    try:
+        cfg = check_review.settings(check_review.load_config())
+    except check_review.ConfigError as exc:
+        print(f"{PROG}: refused: config: {exc}", file=sys.stderr)
+        return 1
+    faults = check_review.lint(text, cfg, str(review_path.resolve()))
     if faults:
         for fault in faults:
             print(f"{PROG}: {fault}", file=sys.stderr)
@@ -542,10 +558,10 @@ def run(argv: list[str]) -> int:
             raise Refusal(f"meta.txt has no usable repo: line (got {repo!r})")
         if not HEAD_RE.fullmatch(head):
             raise Refusal(f"meta.txt has no usable head_sha: line (got {head!r})")
-        verdict = parse_verdict(text) or ""
+        verdict = parse_verdict(text, cfg) or ""
         hunks = parse_diff(diff_path.read_text(encoding="utf-8", errors="replace"))
         payload, pinned, unpinned = prepare(
-            text, hunks, choose_event(verdict, None, None), head, verdict
+            text, hunks, choose_event(verdict, None, None, cfg.verdict_pass), head, verdict, cfg
         )
     except Refusal as exc:
         print(f"{PROG}: refused: {exc}", file=sys.stderr)
@@ -557,7 +573,7 @@ def run(argv: list[str]) -> int:
         )
         (out_dir / "github_body.md").write_text(p["body"], encoding="utf-8")
         (out_dir / "github_fallback.md").write_text(
-            build_fallback_body(text, pinned, unpinned, p["event"]), encoding="utf-8"
+            build_fallback_body(text, pinned, unpinned, p["event"], cfg), encoding="utf-8"
         )
 
     report: list[str] = []
@@ -603,7 +619,7 @@ def run(argv: list[str]) -> int:
         return 1
     try:
         payload, pinned, unpinned = prepare(
-            text, hunks, choose_event(verdict, author, poster), head, verdict
+            text, hunks, choose_event(verdict, author, poster, cfg.verdict_pass), head, verdict, cfg
         )
     except Refusal as exc:
         print(f"{PROG}: refused: {exc}", file=sys.stderr)

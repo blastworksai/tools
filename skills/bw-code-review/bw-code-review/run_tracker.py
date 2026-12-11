@@ -15,7 +15,10 @@ placeholders replaced: {review} {verdict} {reason} {repo} {pr} {head} {review_ur
   {pr}          the --pr value (empty when not given)
   {review_url}  the --review-url value (empty when not given)
 
-It refuses (exit 1) when check_review finds any fault in the review.
+It refuses (exit 1) when check_review.lint finds any fault in the review (built-in
+lint plus the optional extra check), or when a setting in config.json has a wrong type
+(the message names the key). The verdict words are the config's "verdict_pass" and
+"verdict_rework" (defaults PASSED and REWORK NEEDED).
 It runs the command once: no shell, stdin closed, a timeout of "tracker_timeout_s"
 seconds (default 60), no retry. It prints the exit code and the first line of the
 output. Exit 0 when the command succeeded, 1 otherwise.
@@ -24,7 +27,8 @@ output. Exit 0 when the command succeeded, 1 otherwise.
 GitHub gate: a live run refuses (exit 1, nothing run) unless OUT/github_result.json, which
 post_review.py writes only after a post that left the head unmoved, exists, is valid, says
 "posted": true, and its repo, pr and head equal OUT/meta.txt's repo and head_sha and the
---pr given. --no-github skips that requirement (for a review that had no PR or no gh
+--pr given. "github_posting": false in config.json (default true) acts exactly like --no-github.
+--no-github skips that requirement (for a review that had no PR or no gh
 login) and says so in the output. --dry-run never requires the file. {review_url} comes
 from the result file when --review-url is not given.
 
@@ -161,7 +165,16 @@ def run(argv: list[str]) -> int:
     except OSError as exc:
         print(f"{PROG}: cannot read {args.review}: {exc.strerror}", file=sys.stderr)
         return 1
-    faults = check_review.check(text) + check_review.check_brief(text)
+    try:
+        review_settings = check_review.settings(config)
+    except check_review.ConfigError as exc:
+        print(f"{PROG}: refused: {exc}", file=sys.stderr)
+        return 1
+    github_posting = config.get("github_posting", True)
+    if not isinstance(github_posting, bool):
+        print(f"{PROG}: refused: github_posting must be true or false", file=sys.stderr)
+        return 1
+    faults = check_review.lint(text, review_settings, str(review_path))
     if faults:
         for fault in faults:
             print(f"{PROG}: {fault}", file=sys.stderr)
@@ -185,6 +198,8 @@ def run(argv: list[str]) -> int:
     if not args.dry_run:
         if args.no_github:
             print(f"{PROG}: --no-github: the GitHub result is not required")
+        elif not github_posting:
+            print(f"{PROG}: github_posting is false: the GitHub result is not required")
         else:
             reason, result_url = github_gate(review_path.resolve().parent, meta, str(args.pr))
             if reason:

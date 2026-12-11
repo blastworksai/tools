@@ -360,3 +360,66 @@ def test_dry_run_never_requires_the_result_file(rig: Rig) -> None:
     proc = rig.run(str(rig.review()), "--pr", "12", "--dry-run", gate=True)
     assert proc.returncode == 0, proc.stderr
     assert "DRY RUN: nothing run" in proc.stdout and rig.recorded() is None
+
+
+# --- settings: github_posting and the lint settings -------------------------------
+
+
+def test_github_posting_false_runs_without_a_result_file(rig: Rig) -> None:
+    rig.config(tracker_command=rig.recorder(), github_posting=False)
+    proc = rig.run(str(rig.review()), "--pr", "12", gate=True)
+    assert proc.returncode == 0, proc.stderr
+    assert "github_posting" in proc.stdout and "not required" in proc.stdout
+    assert rig.recorded() == []
+
+
+def test_github_posting_true_still_refuses_without_the_result_file(rig: Rig) -> None:
+    rig.config(tracker_command=rig.recorder(), github_posting=True)
+    proc = rig.run(str(rig.review()), "--pr", "12", gate=True)
+    assert proc.returncode == 1 and "github_result.json is missing" in proc.stderr
+    assert rig.recorded() is None
+
+
+def test_github_posting_absent_still_refuses_without_the_result_file(rig: Rig) -> None:
+    rig.config(tracker_command=rig.recorder())
+    proc = rig.run(str(rig.review()), "--pr", "12", gate=True)
+    assert proc.returncode == 1 and rig.recorded() is None
+
+
+def test_github_posting_false_still_lints_first(rig: Rig) -> None:
+    rig.config(tracker_command=rig.recorder(), github_posting=False)
+    proc = rig.run(str(rig.review("verdict: PASSED\n")), gate=True)
+    assert proc.returncode == 1 and "refused" in proc.stderr
+    assert rig.recorded() is None
+
+
+def test_github_posting_wrong_type_refuses_naming_the_key(rig: Rig) -> None:
+    rig.config(tracker_command=rig.recorder(), github_posting="no")
+    proc = rig.run(str(rig.review()))
+    assert proc.returncode == 1 and "github_posting" in proc.stderr
+    assert rig.recorded() is None
+
+
+def test_custom_verdict_words_pass_the_lint_and_fill_the_placeholder(rig: Rig) -> None:
+    rig.config(
+        tracker_command=[*rig.recorder(), "{verdict}", "{reason}"],
+        verdict_pass="LOOKS GOOD",
+        verdict_rework="NEEDS WORK",
+    )
+    text = REVIEW.replace("verdict: PASSED", "verdict: LOOKS GOOD")
+    proc = rig.run(str(rig.review(text)))
+    assert proc.returncode == 0, proc.stderr
+    assert rig.recorded() == ["LOOKS GOOD", ""]
+
+
+def test_default_verdict_word_is_refused_when_a_custom_one_is_set(rig: Rig) -> None:
+    rig.config(tracker_command=rig.recorder(), verdict_pass="LOOKS GOOD")
+    proc = rig.run(str(rig.review()))
+    assert proc.returncode == 1 and rig.recorded() is None
+
+
+def test_bad_lint_setting_refuses_naming_the_key(rig: Rig) -> None:
+    rig.config(tracker_command=rig.recorder(), verdict_pass=5)
+    proc = rig.run(str(rig.review()))
+    assert proc.returncode == 1 and "verdict_pass" in proc.stderr
+    assert rig.recorded() is None

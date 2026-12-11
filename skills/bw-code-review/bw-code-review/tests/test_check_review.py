@@ -316,3 +316,334 @@ def test_cli_missing_file(tmp_path: Path) -> None:
     result = _run([str(tmp_path / "absent.md")])
     assert result.returncode == 1
     assert "cannot read" in result.stderr
+
+
+# --- settings (all off by default) --------------------------------------------
+
+import json  # noqa: E402
+import shutil  # noqa: E402
+
+
+
+def _cfg(tmp_path: Path, cfg: dict) -> str:
+    path = tmp_path / "cfg.json"
+    path.write_text(json.dumps(cfg), encoding="utf-8")
+    return str(path)
+
+
+def _review_file(tmp_path: Path, text: str) -> str:
+    path = tmp_path / "review.md"
+    path.write_text(text, encoding="utf-8")
+    return str(path)
+
+
+def _body(*fields: str, summary: str = PROSE_WITH_SUMMARY) -> str:
+    return summary + "\n" + "\n".join(fields) + "\n"
+
+
+def test_defaults_without_a_config_file_are_unchanged(tmp_path: Path) -> None:
+    good = _review_file(tmp_path, _body("verdict: PASSED"))
+    assert _run(["--config", str(tmp_path / "absent.json"), good]).returncode == 0
+    assert _run([good]).returncode == 0
+    assert _run(["--config", _cfg(tmp_path, {}), good]).returncode == 0
+
+
+def test_load_config_absent_is_empty_and_bad_json_raises(tmp_path: Path) -> None:
+    assert check_review.load_config(tmp_path / "nope.json") == {}
+    bad = tmp_path / "bad.json"
+    bad.write_text("{not json", encoding="utf-8")
+    with pytest.raises(check_review.ConfigError):
+        check_review.load_config(bad)
+    arr = tmp_path / "arr.json"
+    arr.write_text("[]", encoding="utf-8")
+    with pytest.raises(check_review.ConfigError):
+        check_review.load_config(arr)
+
+
+def test_cli_bad_json_config_is_a_refusal(tmp_path: Path) -> None:
+    bad = tmp_path / "bad.json"
+    bad.write_text("{oops", encoding="utf-8")
+    good = _review_file(tmp_path, _body("verdict: PASSED"))
+    result = _run(["--config", str(bad), good])
+    assert result.returncode == 1 and "not valid JSON" in result.stderr
+
+
+# verdict words ---------------------------------------------------------------
+
+
+WORDS = {"verdict_pass": "LGTM", "verdict_rework": "NEEDS WORK"}
+
+
+def test_custom_words_accepted_and_defaults_refused(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path, WORDS)
+    ok = _review_file(tmp_path, _body("verdict: LGTM"))
+    assert _run(["--config", cfg, ok]).returncode == 0
+    ok2 = _review_file(tmp_path, _body("verdict: NEEDS WORK", "reason: broken"))
+    assert _run(["--config", cfg, ok2]).returncode == 0
+    old = _review_file(tmp_path, _body("verdict: PASSED"))
+    result = _run(["--config", cfg, old])
+    assert result.returncode == 1 and "LGTM | NEEDS WORK" in result.stderr
+
+
+def test_custom_words_off_means_the_custom_word_is_refused(tmp_path: Path) -> None:
+    result = _run([_review_file(tmp_path, _body("verdict: LGTM"))])
+    assert result.returncode == 1 and "PASSED | REWORK NEEDED" in result.stderr
+
+
+def test_custom_words_keep_the_reason_rules(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path, WORDS)
+    no_reason = _run(["--config", cfg, _review_file(tmp_path, _body("verdict: NEEDS WORK"))])
+    assert no_reason.returncode == 1 and "NEEDS WORK requires a reason" in no_reason.stderr
+    extra = _run(
+        ["--config", cfg, _review_file(tmp_path, _body("verdict: LGTM", "reason: x"))]
+    )
+    assert extra.returncode == 1 and "belongs only on a NEEDS WORK" in extra.stderr
+    cno = _run(
+        [
+            "--config", cfg,
+            _review_file(tmp_path, _body("verdict: NEEDS WORK", "reason: could not observe:")),
+        ]
+    )
+    assert cno.returncode == 1 and "could not observe" in cno.stderr
+
+
+def test_verdict_word_inside_a_finding_line_is_harmless(tmp_path: Path) -> None:
+    summary = PROSE_WITH_SUMMARY.replace(
+        "None.", "F1. a.py:3 — LGTM is claimed but the loop never ends — HIGH — 0.9"
+    )
+    cfg = _cfg(tmp_path, WORDS)
+    text = _body("verdict: NEEDS WORK", "reason: F1", summary=summary)
+    assert _run(["--config", cfg, _review_file(tmp_path, text)]).returncode == 0
+
+
+@pytest.mark.parametrize(
+    "key,value",
+    [
+        ("verdict_pass", 5),
+        ("verdict_pass", ""),
+        ("verdict_pass", "two\nlines"),
+        ("verdict_pass", " padded"),
+        ("verdict_rework", None),
+        ("verdict_rework", ["x"]),
+        ("extra_machine_lines", "owner"),
+        ("extra_machine_lines", ["Owner"]),
+        ("extra_machine_lines", ["1x"]),
+        ("extra_machine_lines", [3]),
+        ("extra_check_command", "echo"),
+        ("extra_check_command", []),
+        ("extra_check_command", ["ok", 3]),
+        ("extra_check_timeout_s", "5"),
+        ("extra_check_timeout_s", 0),
+        ("extra_check_timeout_s", -1),
+        ("extra_check_timeout_s", True),
+    ],
+)
+def test_bad_type_for_each_key_is_refused_naming_the_key(
+    tmp_path: Path, key: str, value: object
+) -> None:
+    good = _review_file(tmp_path, _body("verdict: PASSED"))
+    result = _run(["--config", _cfg(tmp_path, {key: value}), good])
+    assert result.returncode == 1 and key in result.stderr
+
+
+def test_equal_verdict_words_are_refused(tmp_path: Path) -> None:
+    good = _review_file(tmp_path, _body("verdict: PASSED"))
+    cfg = _cfg(tmp_path, {"verdict_pass": "X", "verdict_rework": "X"})
+    result = _run(["--config", cfg, good])
+    assert result.returncode == 1 and "must differ" in result.stderr
+
+
+def test_settings_function_defaults_and_values() -> None:
+    s = check_review.settings({})
+    assert (s.verdict_pass, s.verdict_rework) == ("PASSED", "REWORK NEEDED")
+    assert s.extra_machine_lines == () and s.extra_check_command is None
+    assert s.extra_check_timeout_s == 60
+    s = check_review.settings(
+        {"extra_machine_lines": ["owner"], "extra_check_command": ["x", "{review}"],
+         "extra_check_timeout_s": 2}
+    )
+    assert s.extra_machine_lines == ("owner",) and s.extra_check_command == ("x", "{review}")
+    assert check(review("verdict: PASSED"), s) == []
+
+
+# extra machine lines ---------------------------------------------------------
+
+
+MACH = {"extra_machine_lines": ["owner", "ticket"]}
+
+
+def test_extra_machine_line_after_the_verdict_is_accepted(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path, MACH)
+    text = _body("verdict: PASSED", "owner: alice", "ticket: T-1")
+    assert _run(["--config", cfg, _review_file(tmp_path, text)]).returncode == 0
+    before = _body("owner: alice", "verdict: PASSED")
+    assert _run(["--config", cfg, _review_file(tmp_path, before)]).returncode == 0
+
+
+def test_extra_machine_line_off_is_prose_after_the_fields(tmp_path: Path) -> None:
+    text = _review_file(tmp_path, _body("verdict: PASSED", "owner: alice"))
+    result = _run([text])
+    assert result.returncode == 1 and "prose after the machine fields" in result.stderr
+
+
+def test_extra_machine_line_inside_the_summary_is_refused(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path, MACH)
+    summary = PROSE_WITH_SUMMARY.replace("It logs each retry.", "owner: alice")
+    text = _review_file(tmp_path, _body("verdict: PASSED", summary=summary))
+    result = _run(["--config", cfg, text])
+    assert result.returncode == 1 and "owner: alice" in result.stderr
+
+
+def test_extra_machine_line_is_case_and_column_exact(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path, MACH)
+    summary = PROSE_WITH_SUMMARY.replace("It logs each retry.", "Owner: alice, as written")
+    ok = _review_file(tmp_path, _body("verdict: PASSED", summary=summary))
+    assert _run(["--config", cfg, ok]).returncode == 0
+    indented = _review_file(tmp_path, _body("verdict: PASSED", "  owner: alice"))
+    assert _run(["--config", cfg, indented]).returncode == 1
+
+
+# extra check -----------------------------------------------------------------
+
+
+def _script(tmp_path: Path, body: str) -> str:
+    path = tmp_path / "extra.py"
+    path.write_text(body, encoding="utf-8")
+    return str(path)
+
+
+def _extra(tmp_path: Path, body: str, **more: object) -> str:
+    cfg = {"extra_check_command": [sys.executable, "-I", _script(tmp_path, body), "{review}"]}
+    cfg.update(more)
+    return _cfg(tmp_path, cfg)
+
+
+GOOD = _body("verdict: PASSED")
+
+
+def test_extra_check_exit_zero_is_clean_and_gets_the_review_path(tmp_path: Path) -> None:
+    seen = tmp_path / "seen.txt"
+    cfg = _extra(
+        tmp_path,
+        "import sys, pathlib\n"
+        f"pathlib.Path({str(seen)!r}).write_text(sys.argv[1] + '\\n' + open(sys.argv[1]).read())\n",
+    )
+    review_path = _review_file(tmp_path, GOOD)
+    result = _run(["--config", cfg, review_path])
+    assert result.returncode == 0, result.stderr
+    recorded = seen.read_text().split("\n", 1)
+    assert recorded[0] == str(Path(review_path).resolve()) and "verdict: PASSED" in recorded[1]
+
+
+def test_extra_check_nonzero_stderr_lines_become_faults(tmp_path: Path) -> None:
+    cfg = _extra(
+        tmp_path,
+        "import sys\nprint('out ignored')\nprint('first problem', file=sys.stderr)\n"
+        "print('', file=sys.stderr)\nprint('second problem', file=sys.stderr)\nsys.exit(3)\n",
+    )
+    result = _run(["--config", cfg, _review_file(tmp_path, GOOD)])
+    assert result.returncode == 1
+    assert "check_review: extra check: first problem" in result.stderr
+    assert "check_review: extra check: second problem" in result.stderr
+    assert "out ignored" not in result.stderr and "FAIL (2 fault(s))" in result.stderr
+
+
+def test_extra_check_stdout_used_when_stderr_is_empty(tmp_path: Path) -> None:
+    cfg = _extra(tmp_path, "import sys\nprint('only stdout')\nsys.exit(1)\n")
+    result = _run(["--config", cfg, _review_file(tmp_path, GOOD)])
+    assert result.returncode == 1 and "extra check: only stdout" in result.stderr
+
+
+def test_extra_check_silent_failure_still_a_fault(tmp_path: Path) -> None:
+    cfg = _extra(tmp_path, "import sys\nsys.exit(7)\n")
+    result = _run(["--config", cfg, _review_file(tmp_path, GOOD)])
+    assert result.returncode == 1 and "extra check: exited 7 with no output" in result.stderr
+
+
+def test_extra_check_is_not_run_when_the_builtin_lint_fails(tmp_path: Path) -> None:
+    marker = tmp_path / "ran.txt"
+    cfg = _extra(tmp_path, f"import pathlib\npathlib.Path({str(marker)!r}).write_text('x')\n")
+    bad = _review_file(tmp_path, _body("verdict: MAYBE"))
+    result = _run(["--config", cfg, bad])
+    assert result.returncode == 1 and not marker.exists()
+    assert "extra check" not in result.stderr
+
+
+def test_extra_check_off_never_runs_anything(tmp_path: Path) -> None:
+    marker = tmp_path / "ran.txt"
+    _script(tmp_path, f"import pathlib\npathlib.Path({str(marker)!r}).write_text('x')\n")
+    assert _run([_review_file(tmp_path, GOOD)]).returncode == 0
+    assert not marker.exists()
+
+
+def test_extra_check_timeout_kills_the_group(tmp_path: Path) -> None:
+    child = tmp_path / "child_alive.txt"
+    cfg = _extra(
+        tmp_path,
+        "import subprocess, sys, time\n"
+        "subprocess.Popen([sys.executable, '-I', '-c', "
+        f"\"import time, pathlib; time.sleep(2); pathlib.Path({str(child)!r}).write_text('x')\"])\n"
+        "time.sleep(30)\n",
+        extra_check_timeout_s=0.5,
+    )
+    result = _run(["--config", cfg, _review_file(tmp_path, GOOD)])
+    assert result.returncode == 1 and "extra check: timed out after 0.5 seconds" in result.stderr
+    import time as _time
+
+    _time.sleep(2.5)
+    assert not child.exists()
+
+
+def test_extra_check_that_cannot_start_is_a_fault(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path, {"extra_check_command": [str(tmp_path / "no-such-binary")]})
+    result = _run(["--config", cfg, _review_file(tmp_path, GOOD)])
+    assert result.returncode == 1 and "extra check: cannot run" in result.stderr
+
+
+def test_extra_check_with_the_review_on_stdin_uses_a_temp_file(tmp_path: Path) -> None:
+    seen = tmp_path / "seen.json"
+    cfg = _extra(
+        tmp_path,
+        "import sys, json, pathlib\n"
+        f"pathlib.Path({str(seen)!r}).write_text(json.dumps([sys.argv[1], open(sys.argv[1]).read()]))\n",
+    )
+    result = _run(["--config", cfg], stdin=GOOD)
+    assert result.returncode == 0, result.stderr
+    temp_path, content = json.loads(seen.read_text())
+    assert "verdict: PASSED" in content and not Path(temp_path).exists()
+
+
+def test_extra_check_stdin_is_closed(tmp_path: Path) -> None:
+    cfg = _extra(
+        tmp_path,
+        "import sys\nsys.exit(0 if sys.stdin.read() == '' else 1)\n",
+    )
+    assert _run(["--config", cfg, _review_file(tmp_path, GOOD)], stdin="data").returncode == 0
+
+
+def test_lint_function_runs_extra_check_only_when_clean(tmp_path: Path) -> None:
+    s = check_review.settings(
+        {"extra_check_command": [sys.executable, "-I", "-c", "import sys; sys.exit(1)"]}
+    )
+    assert check_review.lint(GOOD, s)[0].startswith("extra check: ")
+    assert check_review.lint(_body("verdict: NOPE"), s)[0].startswith("line ")
+    assert check_review.lint(GOOD) == []
+
+
+def test_default_config_json_beside_the_script_is_read(tmp_path: Path) -> None:
+    copy = tmp_path / "skill"
+    copy.mkdir()
+    shutil.copy(HERE / "check_review.py", copy / "check_review.py")
+    (copy / "config.json").write_text(json.dumps(WORDS), encoding="utf-8")
+    good = _review_file(tmp_path, _body("verdict: LGTM"))
+    proc = subprocess.run(
+        [sys.executable, str(copy / "check_review.py"), good],
+        capture_output=True, text=True, check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    (copy / "config.json").write_text(json.dumps({"verdict_pass": 3}), encoding="utf-8")
+    proc = subprocess.run(
+        [sys.executable, str(copy / "check_review.py"), good],
+        capture_output=True, text=True, check=False,
+    )
+    assert proc.returncode == 1 and "verdict_pass" in proc.stderr
