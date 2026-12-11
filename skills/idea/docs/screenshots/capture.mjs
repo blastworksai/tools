@@ -28,7 +28,7 @@ const HELPER = opt('helper', join(SKILL, 'idea/scripts/idea.py'));
 const CHROME = opt('chrome', existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : '/usr/bin/chromium');
 
 const TARGETS = [
-  ['01-capture.png', 900], ['02-priorities.png', 900], ['03-methods.png', 1050],
+  ['01-capture.png', 900], ['02-priorities.png', 900], ['03-methods.png', 1110],
   ['04-discovery.png', 1900], ['05-exploration.png', 3200], ['06-visualize.png', 1000],
   ['07-assess.png', 3100], ['08-review.png', 1000], ['09-review-planning-prompt.png', 1000],
 ];
@@ -304,12 +304,9 @@ async function main() {
   if (!/Best for big builds/.test(bmadText)) throw new Error('BMAD card text changed: ' + bmadText.slice(0, 120));
   await typeInto('#method-reason', 'I understand the whole build: one sensor, one hub, one text.');
   await read(`(document.activeElement?.blur?.(),true)`);
-  // The taller method cards push the reason helper line under the sticky step
-  // footer; lift the panel just enough to clear it, keeping the 1280x1050 frame.
-  await shot('03-methods.png', 1050, true, `(() => { const helper = [...document.querySelectorAll('p.help')].find(e => /understand the choice/.test(e.textContent));
-    const foot = document.querySelector('.panel-foot');
-    if (!helper || !foot) return 0;
-    const need = helper.getBoundingClientRect().bottom + 8 - foot.getBoundingClientRect().top; return need > 0 ? need : 0; })()`);
+  // The full Methods step needs a taller frame (1280x1110): Step line through
+  // the helper line and bottom bar, with no top crop and no panel lift.
+  await shot('03-methods.png', 1110);
   await accept('method', 'method-accept');
 
   await ensureStep('discovery');
