@@ -2732,7 +2732,11 @@ class Store:
         return copy.deepcopy(dict(source_files=source_files,design_set=design))
 
     def _handoff_http_preflight(self, packet, link, result):
-        """Bound the full real HTTP representation before any publication."""
+        """Bound the full real HTTP representation before any publication.
+
+        The codec owns the two fit rules: without method stages the Method section may drop
+        at the limit; with stages the prompt renders whole or the handoff_capacity error
+        propagates, so no path stores a staged prompt without its stages."""
         from idea_handoff_evidence import render_prompt_that_fits, recorded_packet_path
         absolute = recorded_packet_path(packet,link)
         def check(prompt):

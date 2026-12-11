@@ -1,0 +1,4 @@
+interface:
+  display_name: "Idea Experiment"
+  short_description: "Run the Experiment First method stage of an idea planning prompt"
+  default_prompt: "Use $idea-experiment to run the Experiment First stage of this idea's planning prompt."

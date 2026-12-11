@@ -19,6 +19,7 @@ PRODUCT = "glitch-idea-personal"
 MANIFEST = ".glitch-idea-install.json"
 SKILL_NAME = "idea"
 LEGACY_NAME = "glitch-idea"  # the folder name this skill had before it was renamed
+METHOD_SKILLS = ("idea-bmad", "idea-fixed-budget", "idea-experiment")
 SUPPORTED_KEYS = frozenset(("store_path", "plan_validator_argv", "validator_timeout_seconds",
                             "runtime_root", "runtime_python", "default_workspace",
                             "browser_port", "prototype_port", "browser_mode", "account_ports_file"))
@@ -347,6 +348,9 @@ def install(source, skills_root, store=None, dry_run=False, runtime_python=None,
         if manifest.get("product") != PRODUCT or manifest.get("format_version") != 1:
             raise InstallError(f"Unrecognized installation at {destination}; nothing changed")
         was_shared = manifest.get("shared") is True
+        installed_skill = destination / "SKILL.md"
+        if not installed_skill.is_file() or _skill_frontmatter_name(installed_skill) != SKILL_NAME:
+            raise InstallError(f"Unrelated skill already occupies {destination}; nothing changed")
     config = effective_config(source, destination, store, recognized or migrate_from is not None,
                               explicit_runtime, shared, account_ports_file, installed=migrate_from)
     if venv is not None:
@@ -355,6 +359,15 @@ def install(source, skills_root, store=None, dry_run=False, runtime_python=None,
         if within(place, store_path) or within(store_path, place) or \
                 within(place, runtime_home) or within(runtime_home, place):
             raise InstallError("--venv must be outside the durable store and the runtime root")
+    siblings = _preflight_siblings(source, skills_root, config, shared, venv)
+    gid = _skills_gid(skills_root) if shared else None
+    for entry in siblings:
+        current = tree_files(entry["destination"]) if entry["recognized"] else {}
+        current.pop(MANIFEST, None)
+        same = entry["recognized"] and current == entry["payload"] and entry["was_shared"] == shared
+        drift = same and shared and _shared_drift(entry["destination"], entry["payload"], entry["source"], gid)
+        entry["action"] = ("repaired" if drift else "unchanged" if same else
+                           "upgraded" if entry["recognized"] else "installed")
     payload = tree_files(source)
     payload.pop(MANIFEST, None)
     payload["config.json"] = json_bytes(config)
@@ -365,10 +378,45 @@ def install(source, skills_root, store=None, dry_run=False, runtime_python=None,
     action = ("repaired" if drift else "unchanged" if same else "migrated" if migrate_from is not None
               else "upgraded" if recognized else "installed")
     store_facts = _store_gate(config["store_path"], skills_root) if shared else None
-    result = _publish(source, skills_root, destination, config, payload, action, recognized,
-                      venv, dry_run, shared, migrate_from)
+    created_venv = False
+    if venv is not None and not dry_run and not venv_python(venv).exists():
+        # A fresh venv is created before anything is published, so a runtime that
+        # still fails its probe afterwards refuses with nothing published.
+        _create_venv(venv)
+        created_venv = True
+    try:
+        if "runtime_python" in config:
+            if dry_run and not Path(config["runtime_python"]).exists():
+                pass  # _install_files reports would_create_venv/missing without probing
+            else:
+                # Idea's own runtime probe, before any sibling is published: a bad runtime
+                # refuses here rather than after the siblings are already in place.
+                check_runtime(Path(config["runtime_python"]), source)
+        # The siblings publish first and idea last, so a failed sibling never activates
+        # a prompt that names a missing skill. On an upgrade whose sibling publish fails,
+        # the idea publish below is never reached and the old idea stays in place untouched.
+        published = [_install_sibling_files(entry["name"], entry["source"], skills_root, entry["destination"],
+                                            entry["payload"], entry["action"], entry["recognized"],
+                                            shared, dry_run, gid)
+                     for entry in siblings]
+        result = _publish(source, skills_root, destination, config, payload, action, recognized,
+                          venv, dry_run, shared, migrate_from)
+    except (InstallError, OSError) as exc:
+        if not created_venv:
+            raise
+        note = f" (the virtual environment {venv} was created and kept)"
+        if isinstance(exc, InstallError):
+            exc.args = (str(exc) + note,)
+            raise
+        raise InstallError(str(exc) + note) from exc
+    if created_venv:
+        result["venv_created"] = str(venv)
     if store_facts is not None:
         result["store"] = store_facts
+    result["destinations"] = [info["destination"] for info in published] + [result["destination"]]
+    result["skills"] = {info["skill"]: {"destination": info["destination"], "action": info["action"]}
+                        for info in published}
+    result["skills"][SKILL_NAME] = {"destination": result["destination"], "action": result["action"]}
     return result
 
 
@@ -393,6 +441,160 @@ def _legacy_install(legacy, destination):
     return legacy
 
 
+def _skill_frontmatter_name(skill_md):
+    """The `name:` value in a skill's SKILL.md frontmatter, or None when absent."""
+    try:
+        text = skill_md.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise InstallError(f"Cannot read {skill_md}: {exc}") from exc
+    lines = text.splitlines()
+    if len(lines) < 2 or lines[0].strip() != "---":
+        return None
+    for line in lines[1:]:
+        if line.strip() in ("---", "..."):
+            break
+        match = re.match(r"name\s*:\s*(.+?)\s*$", line)
+        if match:
+            return match.group(1).strip().strip("'\"")
+    return None
+
+
+def _method_sources(source):
+    """Sibling payload trees beside the idea skill: <source>/../methods/<name>/."""
+    methods = source.parent / "methods"
+    return [(name, methods / name) for name in METHOD_SKILLS]
+
+
+def _preflight_destination(name, destination):
+    """Refuse a destination that is not an earlier install of the named skill.
+
+    Identity is the install record the installer keeps plus the installed
+    SKILL.md name. Returns (recognized, was_shared).
+    """
+    if destination.is_symlink():
+        raise InstallError(f"Refusing a symlink destination: {destination}")
+    if not destination.exists():
+        return False, False
+    marker = destination / MANIFEST
+    if not marker.is_file():
+        raise InstallError(f"Unrelated skill already occupies {destination}; nothing changed")
+    manifest = read_json(marker)
+    if manifest.get("product") != PRODUCT or manifest.get("format_version") != 1:
+        raise InstallError(f"Unrecognized installation at {destination}; nothing changed")
+    installed_skill = destination / "SKILL.md"
+    if not installed_skill.is_file() or _skill_frontmatter_name(installed_skill) != name:
+        raise InstallError(f"Unrelated skill already occupies {destination}; nothing changed")
+    return True, manifest.get("shared") is True
+
+
+def _preflight_siblings(source, skills_root, config, shared, venv=None):
+    """Read and validate every sibling payload and destination before any publish.
+
+    Returns a list of dicts with name, source, destination, payload, recognized,
+    was_shared. Siblings are plain skill folders: no config.json, no runtime
+    checks; everything idea-specific stays idea-only.
+    """
+    planned = []
+    for name, sibling_source in _method_sources(source):
+        if sibling_source.is_symlink():
+            raise InstallError(f"Sibling skill source {sibling_source} must be a materialized directory; "
+                               "nothing changed")
+        destination = skills_root / name
+        sibling_source = sibling_source.resolve()
+        if within(destination, sibling_source) or within(sibling_source, destination):
+            raise InstallError("Source and installation must be separate trees")
+        if not (sibling_source / "SKILL.md").is_file():
+            raise InstallError(f"Sibling skill source {sibling_source} must contain SKILL.md; nothing changed")
+        found = _skill_frontmatter_name(sibling_source / "SKILL.md")
+        if found != name:
+            raise InstallError(f"Sibling skill at {sibling_source} has SKILL.md name {found!r}, "
+                               f"expected {name!r}; nothing changed")
+        payload = tree_files(sibling_source)
+        payload.pop(MANIFEST, None)
+        recognized, was_shared = _preflight_destination(name, destination)
+        brain = managed_brain(destination)
+        if brain is not None:
+            raise InstallError(f"{destination} is inside the managed Glitch Brain at {brain}; "
+                               "install into a personal skills directory instead; nothing changed")
+        planned.append({"name": name, "source": sibling_source, "destination": destination,
+                        "payload": payload, "recognized": recognized, "was_shared": was_shared})
+    store = Path(config["store_path"])
+    for entry in planned:
+        destination = entry["destination"]
+        if within(store, destination) or within(destination, store) \
+                or within(store, entry["source"]) or within(entry["source"], store):
+            raise InstallError("The durable store must be outside the source and installed skill trees, "
+                               "and cannot contain the installation")
+    for key in ("runtime_root", "runtime_python"):
+        if key in config:
+            value = Path(config[key])
+            # Same resolution as effective_config: a venv interpreter is judged by where it sits.
+            place = real(value.parent) / value.name if key == "runtime_python" else real(value)
+            for entry in planned:
+                destination = entry["destination"]
+                if within(place, destination) or within(destination, place):
+                    raise InstallError(f"{key} must be outside the source and installed skill trees")
+    if venv is not None:
+        place = real(venv)
+        for entry in planned:
+            destination = entry["destination"]
+            if within(place, destination) or within(destination, place):
+                raise InstallError("--venv must be outside the source and installed skill trees")
+    return planned
+
+
+def _install_sibling_files(name, sibling_source, skills_root, destination, payload, action, recognized,
+                           shared, dry_run, gid=None):
+    """Publish one sibling skill folder: the same hash record and shared modes as idea, nothing else."""
+    result = {"skill": name, "destination": str(destination), "action": action, "dry_run": dry_run}
+    if dry_run or action == "unchanged":
+        return result
+    skills_root.mkdir(parents=True, exist_ok=True)
+    stage = Path(tempfile.mkdtemp(prefix=f".glitch-{name}-stage-", dir=skills_root))
+    backup = None
+    try:
+        hashes = {}
+        for relative, content in payload.items():
+            path = stage / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("wb") as stream:
+                stream.write(content)
+                stream.flush()
+                os.fsync(stream.fileno())
+        marker = {"product": PRODUCT, "format_version": 1,
+                  "installed_at": datetime.now(timezone.utc).isoformat(),
+                  "source": str(sibling_source), "files": hashes}
+        if shared:
+            marker["shared"] = True
+        with (stage / MANIFEST).open("wb") as stream:
+            stream.write(json_bytes(marker))
+            stream.flush()
+            os.fsync(stream.fileno())
+        if shared:
+            _share(stage, payload, sibling_source, gid)
+        if recognized:
+            backup_home = skills_root / ".glitch-idea-backups"
+            if backup_home.is_symlink():
+                raise InstallError(f"Refusing a symlink backup directory: {backup_home}")
+            backup_home.mkdir(exist_ok=True)
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+            backup = backup_home / (stamp + "-" + uuid.uuid4().hex[:8])
+            destination.rename(backup)
+        try:
+            stage.rename(destination)
+        except OSError:
+            if backup is not None and not destination.exists():
+                backup.rename(destination)
+                backup = None
+            raise
+        if backup is not None:
+            result["backup"] = str(backup)
+        return result
+    finally:
+        if stage.exists():
+            shutil.rmtree(stage)
+
+
 def _prove_install(destination, payload, config):
     """The new folder, read back from disk, holds exactly the payload, the config and this product's manifest."""
     problem = None
@@ -413,19 +615,24 @@ def _prove_install(destination, payload, config):
                            "it was removed and the older folder was left in place")
 
 
+def _create_venv(venv):
+    """Create the per-skill virtual environment with the standard library only: no downloads."""
+    made = subprocess.run([sys.executable, "-m", "venv", str(venv)],
+                          capture_output=True, text=True, timeout=300)
+    if made.returncode != 0:
+        detail = (made.stderr or made.stdout).strip().splitlines()[-1:] or ["no output"]
+        raise PrerequisiteError(f"{sys.executable} could not create a virtual environment at {venv} "
+                                f"({detail[0]}); install your platform's venv support for this "
+                                "Python, or pass --runtime-python with an interpreter that has PyYAML")
+
+
 def _publish(source, skills_root, destination, config, payload, action, recognized, venv, dry_run, shared=False,
              migrate_from=None):
     created_venv = False
     if venv is not None and not dry_run and not venv_python(venv).exists():
         # Standard library only: creating a venv downloads nothing. It runs only after
         # every input and the package itself have been read and validated.
-        made = subprocess.run([sys.executable, "-m", "venv", str(venv)],
-                              capture_output=True, text=True, timeout=300)
-        if made.returncode != 0:
-            detail = (made.stderr or made.stdout).strip().splitlines()[-1:] or ["no output"]
-            raise PrerequisiteError(f"{sys.executable} could not create a virtual environment at {venv} "
-                                    f"({detail[0]}); install your platform's venv support for this "
-                                    "Python, or pass --runtime-python with an interpreter that has PyYAML")
+        _create_venv(venv)
         created_venv = True
     try:
         result = _install_files(source, skills_root, destination, config, payload, action,
