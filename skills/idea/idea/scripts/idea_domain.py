@@ -34,7 +34,36 @@ METHOD_CONTRACTS = {
                        'fixed_now': 'A question, evidence criterion and bounded experiment',
                        'earns_next': 'Evidence supports proceeding, changing or stopping'},
 }
+METHOD_STAGES = {
+    'bmad': {'skill': 'idea-bmad', 'docs': (
+        ('brief.md', ()), ('prd.md', ()), ('architecture.md', ()), ('stories.md', ('story-sections',)))},
+    'appetite-led': {'skill': 'idea-fixed-budget', 'docs': (('budget.md', ('Cap', 'Cut list', 'Stop rule')),)},
+    'experiment-led': {'skill': 'idea-experiment', 'docs': (('experiment.md', ('Hypothesis', 'Measure', 'Stop rule')),)},
+}
+METHOD_DOCS_DIR = ('docs', 'ideas')
 ASSESS_KEYS = {'method','version','inputs','basis','assumptions','confidence','provenance'}
+
+
+def method_stage_plan(method_fields, exploration_fields):
+    """Ordered method stages: the overall method first, then each sketched item with its own method.
+
+    Each stage is {'scope', 'position', 'title', 'method', 'skill', 'subdir'}; scope is 'idea'
+    with no position for the overall method and 'item' with the 1-based sketch position otherwise.
+    None, 'bounded-plan', retired methods and unknown ids give no stage.
+    """
+    stages = []
+    overall = method_fields.get('selection') if type(method_fields) is dict else None
+    if type(overall) is str and overall in METHOD_STAGES:
+        stages.append(dict(scope='idea', position=None, title=None, method=overall,
+                           skill=METHOD_STAGES[overall]['skill'], subdir=''))
+    sketch = exploration_fields.get('sketch') if type(exploration_fields) is dict else None
+    for position, item in enumerate(sketch or [], 1):
+        inner = item.get('method') if type(item) is dict else None
+        if type(inner) is str and inner in METHOD_STAGES:
+            title = item.get('title')
+            stages.append(dict(scope='item', position=position, title=title if type(title) is str else None,
+                               method=inner, skill=METHOD_STAGES[inner]['skill'], subdir='item-'+str(position)))
+    return stages
 
 
 class IdeaError(Exception):
