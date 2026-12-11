@@ -60,7 +60,12 @@ class HandoffProvider:
             source_files=copy.deepcopy(record['source_files']),design_set=copy.deepcopy(record['design_set']))
 
     def _fitted(self,entry,build):
-        """The public handoff whose prompt keeps build(handoff)'s whole response inside the 1 MiB bound."""
+        """The public handoff whose prompt keeps build(handoff)'s whole response inside the 1 MiB bound.
+
+        The codec owns the two fit rules: without method stages the Method section may drop
+        at the limit; with stages the prompt renders whole or the capacity error propagates.
+        Project and receipt replay both come through here, so neither returns a staged
+        prompt without its stages."""
         record = entry['record']
         path = codec.recorded_packet_path(record,entry['evidence'])
         prompt = codec.render_prompt_that_fits(record,path,

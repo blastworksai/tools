@@ -30,6 +30,13 @@ class InstallTests(unittest.TestCase):
             "store_path": "ideas", "plan_validator_argv": None,
             "validator_timeout_seconds": 30,
         }))
+        self.methods = self.local / "methods"
+        for name in ("idea-bmad", "idea-fixed-budget", "idea-experiment"):
+            skill = self.methods / name
+            (skill / "agents").mkdir(parents=True)
+            (skill / "SKILL.md").write_text(
+                f"---\nname: {name}\ndescription: Fixture method skill.\n---\nBody.\n")
+            (skill / "agents" / "openai.yaml").write_text("interface:\n  display_name: Fixture\n")
         self.skills = self.root / "personal" / "skills"
         self.destination = self.skills / "idea"
 
@@ -149,6 +156,12 @@ class InstallTests(unittest.TestCase):
         public_package = package / 'idea'
         public_package.mkdir(parents=True)
         shutil.copy2(INSTALLER, package / 'install.py')
+        for name in ('idea-bmad', 'idea-fixed-budget', 'idea-experiment'):
+            skill = package / 'methods' / name
+            (skill / 'agents').mkdir(parents=True)
+            (skill / 'SKILL.md').write_text(
+                f'---\nname: {name}\ndescription: Fixture method skill.\n---\nBody.\n')
+            (skill / 'agents' / 'openai.yaml').write_text('interface:\n  display_name: Fixture\n')
         for name in ('SKILL.md', 'requirements.txt', 'PyYAML-MIT-NOTICE.txt'):
             shutil.copy2(public_source / name, public_package / name)
 

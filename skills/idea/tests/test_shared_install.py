@@ -63,6 +63,13 @@ class Base(unittest.TestCase):
         self.skills = self.root / 'skills'
         self.skills.mkdir()
         self.destination = self.skills / 'idea'
+        self.methods_source = self.root / 'source' / 'methods'
+        for name in ('idea-bmad', 'idea-fixed-budget', 'idea-experiment'):
+            skill = self.methods_source / name
+            (skill / 'agents').mkdir(parents=True)
+            (skill / 'SKILL.md').write_text(
+                f'---\nname: {name}\ndescription: Fixture method skill.\n---\nBody.\n')
+            (skill / 'agents' / 'openai.yaml').write_text('interface:\n  display_name: Fixture\n')
         self.store = self.root / 'ideas'
         self.registry = self.root / 'ports.json'
         self.store.mkdir()  # a shared install never creates the store: the operator does, as the README says

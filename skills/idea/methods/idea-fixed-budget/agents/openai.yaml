@@ -1,0 +1,4 @@
+interface:
+  display_name: "Idea Fixed Budget"
+  short_description: "Run the Fixed Budget method stage of an idea planning prompt"
+  default_prompt: "Use $idea-fixed-budget to run the Fixed Budget stage of this idea's planning prompt."

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Idea BMAD"
+  short_description: "Run the BMAD method stages of an idea planning prompt"
+  default_prompt: "Use $idea-bmad to run the BMAD stages of this idea's planning prompt."

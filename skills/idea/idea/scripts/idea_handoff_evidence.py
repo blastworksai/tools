@@ -7,11 +7,15 @@ import copy
 import hashlib
 import json
 import math
-from pathlib import PurePosixPath, PureWindowsPath
+import os
+from pathlib import Path, PurePosixPath, PureWindowsPath
 import re
+import shlex
+import subprocess
+import sys
 
-from idea_domain import (MAX_INPUT, MAX_STATE, METHOD_CONTRACTS, METHOD_LABELS, IdeaError, assessment,
-                         check_id, integer, require, text)
+from idea_domain import (MAX_INPUT, MAX_STATE, METHOD_CONTRACTS, METHOD_DOCS_DIR, METHOD_LABELS, METHOD_STAGES,
+                         IdeaError, assessment, check_id, integer, method_stage_plan, require, text)
 from idea_workflow import (DEPENDENCIES, STEP_ORDER, derive_state, empty_workflow,
                            source_digest, validate_workflow)
 from idea_assessment import validate_actual_position
@@ -382,22 +386,63 @@ def method_section(accepted):
     return '\n'.join(lines)+'\n\n'
 
 
+def _prompt_stages(checked):
+    """Ordered method stages from a validated packet; [] renders today's prompt."""
+    accepted = checked['accepted']
+    return method_stage_plan(accepted['method']['fields'], accepted['exploration']['fields'])
+
+
+def _command_line(arguments, windows):
+    """One shell line quoting every argument: shlex on POSIX, list2cmdline on Windows.
+
+    windows forces the platform so tests cover both shells from one host.
+    """
+    words = [str(argument) for argument in arguments]
+    if windows:
+        return subprocess.list2cmdline(words)
+    return ' '.join(shlex.quote(word) for word in words)
+
+
+def _stage_section(stages, workspace_path, idea_id):
+    """The prompt's ordered Method stages list, one numbered line per stage."""
+    lines = ['## Method stages']
+    for number, stage in enumerate(stages, 1):
+        skill = METHOD_STAGES[stage['method']]['skill']
+        names = ', '.join(name for name, _ in METHOD_STAGES[stage['method']]['docs'])
+        if stage['scope'] == 'item':
+            scope = 'Item '+str(stage['position'])+': '+_one_line(stage['title'], stage['position'])
+            folder = os.path.join(workspace_path, *METHOD_DOCS_DIR, idea_id, stage['subdir'])
+        else:
+            scope = 'the whole idea'
+            folder = os.path.join(workspace_path, *METHOD_DOCS_DIR, idea_id)
+        lines.append(str(number)+'. '+METHOD_LABELS[stage['method']]+' for '+scope+
+                     ': run /'+skill+' ($'+skill+' in Codex); write '+names+' in '+folder+
+                     '. Ask the operator every open question first.')
+    return '\n'.join(lines)+'\n\n'
+
+
 def render_prompt_that_fits(record, packet_path, check, code):
     """The prompt with its Method section, or without it when only the section tips the response over the bound.
 
     check(prompt) builds the real response around that prompt and bounds it, raising IdeaError with `code`
-    when it is too large. A handoff that fitted before the Method section existed still fits, with exactly
-    its old prompt; one that never fitted fails with the same error as before. Every place that bounds a
-    response carrying the prompt goes through here.
+    when it is too large. A handoff without method stages that fitted before the Method section existed
+    still fits, with exactly its old prompt; one that never fitted fails with the same error as before.
+    A handoff with method stages never falls back: its prompt renders once with every stage and check's
+    error (the existing handoff_capacity/too_large code) propagates, so no response path returns a staged
+    prompt without its stages. Every place that bounds a response carrying the prompt goes through here.
     """
-    prompt = render_prompt(record, packet_path)
+    checked = validate_record(record)
+    prompt = render_prompt(checked, packet_path)
+    if _prompt_stages(checked):
+        check(prompt)
+        return prompt
     try:
         check(prompt)
         return prompt
     except IdeaError as exc:
         if exc.code != code:
             raise
-    prompt = render_prompt(record, packet_path, with_method=False)
+    prompt = render_prompt(checked, packet_path, with_method=False)
     check(prompt)
     return prompt
 
@@ -415,12 +460,42 @@ def render_prompt(record, packet_path, with_method=True):
         discovery=_discovery_for_prompt(accepted['discovery']['fields']), exploration=accepted['exploration']['fields'],
         method=accepted['method']['fields'],
         design_set=checked['design_set'])
-    return ('/glitch-plan\n\nPaste this prompt into a NEW window or pane. '
+    stages = _prompt_stages(checked) if with_method else []
+    if not stages:
+        return ('/glitch-plan\n\nPaste this prompt into a NEW window or pane. '
+                'Use the confirmed workspace and immutable planning source below. '
+                'Align is done; this is the input for Plan. '
+                'Retain this exact Idea trace in the plan.\n\n## Idea trace\n'
+                'idea_id: '+checked['idea_id']+'\nidea_revision: '+str(checked['source_revision'])+
+                '\n\n'+(method_section(accepted) if with_method else '')+'## Planning source\n'+''.join('    '+line+'\n' for line in _literal(planning, 2).split('\n')))
+    skill = stages[0]['skill']
+    workspace_path = accepted['capture']['fields']['workspace']['path']
+    folder = os.path.join(workspace_path, *METHOD_DOCS_DIR, checked['idea_id'])
+    tool = str(Path(__file__).resolve().parent/'idea.py')
+    store = str(detail.parent)
+    windows = os.name == 'nt'
+    method_dir = _command_line((sys.executable, tool, '--store', store,
+                                'method-dir', checked['idea_id']), windows)
+    record_method = _command_line((sys.executable, tool, '--store', store,
+                                   'record-method', checked['idea_id'], '--dir', folder,
+                                   '--expected-revision', str(checked['source_revision']),
+                                   '--actor', 'assistant'), windows)
+    return ('/'+skill+'\n'
+            '\n'
+            'Paste this prompt into a NEW window or pane. '
+            'In Codex, replace the first line with $'+skill+' and keep the rest. '
             'Use the confirmed workspace and immutable planning source below. '
             'Align is done; this is the input for Plan. '
             'Retain this exact Idea trace in the plan.\n\n## Idea trace\n'
             'idea_id: '+checked['idea_id']+'\nidea_revision: '+str(checked['source_revision'])+
-            '\n\n'+(method_section(accepted) if with_method else '')+'## Planning source\n'+''.join('    '+line+'\n' for line in _literal(planning, 2).split('\n')))
+            '\n\n'+method_section(accepted)
+            +_stage_section(stages, workspace_path, checked['idea_id'])
+            +'Run method-dir once before the first stage to make the folders: '+method_dir+'\n\n'
+            +'## Planning source\n'+''.join('    '+line+'\n' for line in _literal(planning, 2).split('\n'))
+            +'\n## Record and plan\nWhen every stage is done, run:\n'+record_method+'\n'
+            +'On ok, run the glitch-plan skill (/glitch-plan, or $glitch-plan in Codex) '
+            'with the text record-method returns as its input. '
+            'On method_docs_incomplete, fix the named gaps in the stage that owns them and run it again.\n')
 
 
 def recorded_packet_path(record, link):
