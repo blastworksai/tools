@@ -1,6 +1,6 @@
 {
   "name": "idea",
   "kind": "local-skill",
-  "summary": "Align new ideas (the A of APIV) in a local browser flow or from the command line, preserve distinct assessments and operator order, hand back a /glitch-plan prompt, and register plan and execution evidence.",
+  "summary": "Align new ideas (the A of APIV) in a local browser flow or from the command line, preserve distinct assessments and operator order, hand back a planning prompt that leads with the idea's method skill and ends with /glitch-plan, and register plan and execution evidence.",
   "way_in": "$idea; capture a new idea; resume an idea by its permanent ID"
 }

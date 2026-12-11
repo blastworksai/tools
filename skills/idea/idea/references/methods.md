@@ -39,6 +39,14 @@ Each item sketched in Exploration may name an inner method, or none (it then fol
 
 For Fixed Budget work, obtain the operator's cap, unit and boundary in Exploration instead of inventing them. For Experiment First work, ask in Exploration for the question, the evidence, what counts as success and when to stop. For experiments, distinguish customer/value hypotheses from technical feasibility, and label throwaway work versus production-quality exploratory code. Specify the evidence that would stop or redirect work. Method changes require the operator's decision when new evidence invalidates the old assumptions.
 
+## Method skills and their staged documents
+
+Each staged method runs as its own skill from the planning prompt's first line, and each skill writes only its own stage's documents into the idea's documents folder.
+BMAD (`bmad`) runs as `/idea-bmad` (`$idea-bmad` in Codex) and writes `brief.md`, `prd.md`, `architecture.md` and `stories.md`.
+Fixed Budget (`appetite-led`) runs as `/idea-fixed-budget` (`$idea-fixed-budget` in Codex) and writes `budget.md` with `Cap`, `Cut list` and `Stop rule` sections.
+Experiment First (`experiment-led`) runs as `/idea-experiment` (`$idea-experiment` in Codex) and writes `experiment.md` with `Hypothesis`, `Measure` and `Stop rule` sections.
+Full Plan Up Front (`bounded-plan`) runs as `/glitch-plan` and writes no method documents.
+
 ## Human ratings and brain assessments
 
 Human urgency and importance are independent integer answers from 1 to 10. Record exactly what the operator supplied; incomplete ideas retain nulls. Never derive them from the brain's numbers.

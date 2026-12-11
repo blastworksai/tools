@@ -522,7 +522,8 @@ async function main() {
     await click('#review-generate');
     await waitFor(`!!document.getElementById('review-prompt')`, 'generated prompt');
     promptText = await read(`document.getElementById('review-prompt').value`);
-    if (!promptText.startsWith('/glitch-plan')) throw new Error('prompt does not begin with /glitch-plan');
+    // This journey picks Full Plan Up Front (method-choice-bounded-plan), so the exact first line is /glitch-plan.
+    if (promptText.split('\n')[0] !== '/glitch-plan') throw new Error('Full Plan Up Front prompt first line is not /glitch-plan');
     if (!promptText.includes('## Idea trace')) throw new Error('prompt lacks ## Idea trace');
     const literal = await read(`document.getElementById('review-summary').textContent.includes('<script>window.__pwn=1</script>')&&!document.querySelector('#review-summary script,#review-summary img')`);
     if (!literal) throw new Error('untrusted text not rendered as literal text in review');
@@ -531,7 +532,7 @@ async function main() {
     await shot('03-wide-review-prompt');
     await read(`(document.querySelector('.panel-body').scrollTop=0, document.getElementById('review-summary').scrollIntoView({block:'start'}), true)`);
     await shot('03b-review-summary');
-    return `prompt read-only: starts with /glitch-plan, has ## Idea trace, ${promptText.length} chars; untrusted text literal in summary`;
+    return `prompt read-only: Full Plan Up Front first line exactly /glitch-plan, has ## Idea trace, ${promptText.length} chars; untrusted text literal in summary`;
   });
 
   await step('saved_check_and_progress', async () => {

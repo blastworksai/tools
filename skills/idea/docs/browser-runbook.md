@@ -333,20 +333,24 @@ Limits that hold everywhere:
 - If publication succeeded but a later sync failed, the error says the write may have occurred (`durability_uncertain`); reconcile before retrying.
 - The tool has no backup or sync of its own.
 
-## 11. Getting the `/glitch-plan` prompt
+## 11. Getting the planning prompt
 
 1. In the browser, complete the earlier steps that Review lists as required for the idea.
 2. Open Review.
    When the prerequisites hold, choose **Generate planning prompt**.
    This saves an immutable planning packet and changes no accepted decision, draft or backlog order.
 3. Choose **Copy planning prompt**.
-   The text begins with `/glitch-plan`, tells you to paste it into a NEW window or pane, and contains the exact `## Idea trace` (`idea_id`, `idea_revision`) and the planning source.
+   A Full Plan Up Front idea's text begins with `/glitch-plan`; a method idea's text begins with its method skill (`/idea-bmad`, `/idea-fixed-budget` or `/idea-experiment`).
+   Either way it tells you to paste it into a NEW window or pane, and contains the exact `## Idea trace` (`idea_id`, `idea_revision`) and the planning source.
+   A method idea's prompt ends with a `## Record and plan` section: run each `## Method stages` stage in order first, then `record-method`, then `/glitch-plan` (or `$glitch-plan` in Codex) with the returned text.
 4. If the clipboard is blocked, the whole prompt stays selectable on the page and **I copied the full prompt** confirms a manual copy.
 5. **Ideas** lists saved ideas; **Copy again** works only while the packet is still current.
    If the saved inputs changed since, generate a new prompt; an old prompt is shown as historical and cannot be copied as current.
+   The Generate and Copy route is the only road that renders a method idea's prompt; the CLI `handoff` verb stays trace-only.
 6. Paste into a new window.
    The plan must keep the idea trace outside its Build choices section.
    Then run `register-plan` with the saved plan, as in the [command reference](../idea/references/commands.md).
    Only that archives the revision.
+   A method idea's documents live in its workspace under `docs/ideas/<idea_id>/` (a sketched item's own method in `item-<n>/`); `record-method` freezes them in the store before planning.
 
 Copying never plans, archives or registers anything by itself.

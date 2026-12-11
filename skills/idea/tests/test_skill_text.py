@@ -2,12 +2,16 @@
 import json
 from pathlib import Path
 import re
+import sys
 import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "idea" / "scripts"))
+import idea_domain as domain
 SKILL = (ROOT / "idea" / "SKILL.md").read_text()
 COMMANDS = (ROOT / "idea" / "references" / "commands.md").read_text()
+METHODS = (ROOT / "idea" / "references" / "methods.md").read_text()
 STEPS = ["Capture", "Priorities", "Methods", "Discovery", "Exploration", "Visualize", "Assess", "Review"]
 
 
@@ -455,6 +459,54 @@ class SkillNameTests(unittest.TestCase):
         self.assertNotIn("glitch-idea", card)
         capability = json.loads((ROOT / "capability.json").read_text())
         self.assertEqual(capability["name"], "idea")
+
+
+class MethodLeadPromptTextTests(unittest.TestCase):
+    """SKILLS-490: the planning prompt leads with the method skill, recorded once with record-method."""
+
+    def test_methods_guide_names_each_method_skill_and_its_documents(self):
+        for method, entry in domain.METHOD_STAGES.items():
+            with self.subTest(method=method):
+                self.assertIn("/" + entry["skill"], METHODS)
+                self.assertIn("$" + entry["skill"], METHODS)
+                for name, _sections in entry["docs"]:
+                    self.assertIn(name, METHODS)
+
+    def test_methods_guide_says_full_plan_up_front_has_no_documents(self):
+        self.assertIn("writes no method documents", METHODS)
+        self.assertIn("`bounded-plan`", METHODS)
+
+    def test_commands_document_method_dir_and_record_method(self):
+        for verb in ("method-dir", "record-method"):
+            self.assertIn(verb, COMMANDS)
+        self.assertIn("method-dir idea_ID", COMMANDS)
+        self.assertIn("record-method idea_ID --dir", COMMANDS)
+        for code in ("no_method_stage", "method_docs_incomplete", "method_path_refused",
+                     "method_capacity", "no_handoff"):
+            self.assertIn("`%s`" % code, COMMANDS)
+        self.assertIn("`next.claude`", COMMANDS)
+        self.assertIn("`next.codex`", COMMANDS)
+        self.assertIn("repeated", COMMANDS)
+
+    def test_commands_document_the_method_stage_advisory(self):
+        self.assertIn("method_stage_missing", COMMANDS)
+        self.assertRegex(flat(COMMANDS), r"present only when non-empty.{0,60}never fails")
+
+    def test_commands_say_the_method_block_falls_back_only_without_stages(self):
+        self.assertRegex(flat(COMMANDS), r"at the size limit the `## Method` block is never dropped for it.{0,60}capacity error")
+
+    def test_skill_says_method_prompts_come_from_the_browser_route(self):
+        body = flat(SKILL)
+        self.assertRegex(body, r"method idea's prompt starts with its first stage's method skill")
+        self.assertIn("Generate and Copy", SKILL)
+        self.assertIn("only road", SKILL)
+        for entry in domain.METHOD_STAGES.values():
+            self.assertIn("/" + entry["skill"], SKILL)
+        self.assertIn("Full Plan Up Front with no staged item still starts `/glitch-plan`", SKILL)
+
+    def test_skill_says_method_ideas_are_never_planned_from_the_cli_trace(self):
+        self.assertRegex(flat(SKILL), r"returns the trace only.{0,80}never planned from the CLI trace alone")
+        self.assertRegex(flat(COMMANDS), r"trace only: never plan a method idea from that trace alone")
 
 
 if __name__ == "__main__":

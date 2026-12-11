@@ -2,7 +2,7 @@
 
 Capture a software idea before it disappears, explore alternatives, and choose the next useful step before detailed planning.
 The skill keeps the operator's urgency and importance separate from the assistant's assessment, preserves the operator's backlog order, and links each idea to validated plans and execution evidence.
-A local browser flow walks an idea through Capture, Shape, Method, Visualize, Assess and Review, and hands a ready-made `/glitch-plan` prompt back to you.
+A local browser flow walks an idea through Capture, Shape, Method, Visualize, Assess and Review, and hands a ready-made planning prompt back to you: a Full Plan Up Front idea's prompt starts with `/glitch-plan`, while a method idea's prompt starts with its method skill (`/idea-bmad`, `/idea-fixed-budget` or `/idea-experiment`), runs the method stages, and ends with `/glitch-plan`.
 
 This is an independent, source-only extension.
 It is not an upstream Glitch engine release.
@@ -47,7 +47,7 @@ BMAD (Roles and Stories) fits big builds; smaller work usually goes faster with 
 
 ![Review](docs/screenshots/08-review.png)
 
-**Planning prompt.** Generate planning prompt builds the immutable packet and a ready-made `/glitch-plan` prompt that you copy into a new window.
+**Planning prompt.** Generate planning prompt builds the immutable packet and a ready-made planning prompt that you copy into a new window: it starts with `/glitch-plan` for a Full Plan Up Front idea, or with the idea's method skill (`/idea-bmad`, `/idea-fixed-budget`, `/idea-experiment`) for a method idea.
 
 ![Planning prompt](docs/screenshots/09-review-planning-prompt.png)
 
@@ -122,6 +122,8 @@ On Windows use `py -3 install.py ...` with the same flags.
 Rules the installer enforces:
 
 - It creates real files, never symlinks, refuses unrelated name collisions and leaves an identical installation unchanged.
+- It installs the three method skills (`idea-bmad`, `idea-fixed-budget`, `idea-experiment`) beside `idea`, publishing the siblings first and `idea` last.
+  A dry run and a shared install cover the siblings too, and the result lists every installed destination.
 - It never installs into a Glitch Brain's engine-managed files.
   A Brain is recognised by its engine updater next to its operations manual.
   The Brain's `workspaces/` and `_local/` folders are member-owned and are allowed.
@@ -328,10 +330,12 @@ No scope class automatically determines a method or score.
 
 ## Getting the planning prompt
 
-When the browser's Review step is ready, **Generate planning prompt** saves an immutable planning packet, and **Copy planning prompt** puts a prompt beginning `/glitch-plan` on your clipboard.
+When the browser's Review step is ready, **Generate planning prompt** saves an immutable planning packet, and **Copy planning prompt** puts the planning prompt on your clipboard: it begins with `/glitch-plan` for a Full Plan Up Front idea, or with the idea's method skill (`/idea-bmad`, `/idea-fixed-budget`, `/idea-experiment`) for a method idea.
 Paste it into a new window or pane to start planning with the exact idea trace.
+A method idea's prompt runs each method stage in order, then records once with `record-method` and runs `/glitch-plan` (or `$glitch-plan` in Codex) with the returned text; the command-line `handoff` verb stays trace-only, so a method idea is never planned from the CLI trace alone.
+The method stages write their documents into the idea's own workspace under `docs/ideas/<idea_id>/`, with a sketched item's own method in `item-<n>/` (n is the sketch position, starting at 1).
 Copying does not archive the idea or start planning; only `register-plan` on a real validated plan archives that revision.
-Details: [handoff format](docs/handoff-format.md) and the [runbook](docs/browser-runbook.md#getting-the-glitch-plan-prompt).
+Details: [handoff format](docs/handoff-format.md) and the [runbook](docs/browser-runbook.md#getting-the-planning-prompt).
 
 ## Data and recovery
 

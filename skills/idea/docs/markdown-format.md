@@ -68,6 +68,20 @@ legacy metadata, agent proposal and handoff links, with collision/orphan refusal
 Older binaries without packet support fail closed when presented with packet links; they are
 not a rollback path. Existing links/bytes and generic Notes/extensions remain
 unchanged on stores without packets.
+Format v2 reserves `extensions.glitch_idea_method_records` for append-only frozen method links,
+each `{record_id, path, sha256}` where `record_id` equals the `sha256` of the complete frozen bytes.
+Its frozen file shares the existing metadata directory with the filename digest rule of packets:
+the filename and the link `sha256` both cover the complete canonical Markdown bytes.
+The frozen file at `history/<idea-id>/metadata/<sha256>.md` holds one record per idea revision:
+the ordered stages, then every required document of every stage with its relative path,
+its sha256, and its exact bytes as a JSON string literal (so CRLF, a missing final newline
+and any UTF-8 text round-trip), plus one bundle sha256 over the documents.
+The record never enters the domain schema, and an idea with no method record carries no extension key at all.
+Appending a method record goes through one journaled store write; `record-method` is the only writer.
+A confirmed removal deletes the store's method metadata only, never the workspace documents under
+`docs/ideas/<idea-id>/`. Import carries each linked frozen file with its link.
+The decoder checks the filename identity, both hashes and the per-document and bundle hashes;
+an altered or missing frozen file fails `doctor`.
 
 Detail `transaction_revision` is a nonnegative integer, never a boolean, and
 does not appear in the generated body. A changed detail can carry the newest

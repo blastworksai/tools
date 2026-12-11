@@ -131,11 +131,26 @@ making a current prompt is the recovery action. No silent regeneration.
 
 The prompt exposes `live_detail` as a path only. Its prepublication hash remains
 in immutable packet provenance, rather than implying a current file hash.
-The prompt starts `/glitch-plan`, names the confirmed workspace, live detail and
+A Full Plan Up Front idea with no staged item keeps today's prompt: it starts
+`/glitch-plan`, names the confirmed workspace, live detail and
 immutable packet/revision paths, idea ID/revision, accepted outcome/scope/method,
 next slice, assumptions/alternatives and actual optional design paths. It tells
 the member to paste into a NEW window or pane and retain the exact Idea trace.
-Copying or manually confirming copy never starts planning, archives, or accepts.
+A method idea's prompt starts its method skill on its first line (`/idea-bmad`,
+`/idea-fixed-budget` or `/idea-experiment`; `$`-form in Codex),
+then in order holds a short paste paragraph with the Codex form, `## Idea trace`,
+the `## Method` contract block, a numbered `## Method stages` list (the overall
+method first, then each sketched item with its own method, in sketch order),
+the unchanged `## Planning source`, and last the `## Record and plan` section. That final
+section carries the ready `record-method` command line for the install that rendered
+the prompt and says to run the glitch-plan skill (`/glitch-plan`, or `$glitch-plan`
+in Codex) with the text `record-method` returns as its input. A method idea's prompt
+is never rendered without its stages: when the response would be too large it raises
+the existing capacity error instead of dropping them, while a no-stage idea keeps
+today's fallback that drops only the `## Method` block at the size limit. The command-line
+`handoff` verb stays trace-only and never renders a method-led prompt: the Generate
+and Copy route in the browser is the only road that renders one. Copying or manually
+confirming copy never starts planning, archives, or accepts.
 
 ## Plan registration
 
