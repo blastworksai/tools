@@ -22,7 +22,8 @@ Everything in them is demo content.
 
 ![Priorities](docs/screenshots/02-priorities.png)
 
-**3. Methods.** The page shows what your Glitch remembers, and you pick one of four equal development methods and may say why.
+**3. Methods.** The page shows what your Glitch remembers, and you pick one of four development methods and may say why.
+BMAD (Roles and Stories) fits big builds; smaller work usually goes faster with Full Plan Up Front.
 
 ![Methods](docs/screenshots/03-methods.png)
 
@@ -321,7 +322,8 @@ You can stop with an incomplete record and resume by its permanent ID.
 
 The [skill instructions](idea/SKILL.md), [command reference](idea/references/commands.md) and [method comparison](idea/references/methods.md) cover shaping, assessments, ordering, plans and recovery.
 The four scope classes are small change, capability, project and epic.
-The four development choices are bounded plans, adaptive slices, appetite-led shaping and experiment-led discovery.
+The four development choices are Full Plan Up Front, BMAD (Roles and Stories), Fixed Budget, Build what Fits and Experiment First.
+BMAD (Roles and Stories) is for big builds (a project or an epic); smaller work usually goes faster with Full Plan Up Front.
 No scope class automatically determines a method or score.
 
 ## Getting the planning prompt
