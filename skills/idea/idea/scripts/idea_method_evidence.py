@@ -7,6 +7,7 @@ required document of every stage byte for byte, with one bundle hash.
 import copy
 import hashlib
 import json
+import os
 import re
 
 from idea_domain import MAX_INPUT, METHOD_STAGES, IdeaError, check_id, integer, require, text
@@ -20,10 +21,18 @@ DOCUMENT_KEYS = frozenset(('stage', 'scope', 'position', 'method', 'path', 'sha2
 _HEADING = re.compile(r'^ {0,3}(#{1,6})[ \t]+(.*)$')
 _STORY = re.compile(r'Story[ \t]+([0-9]+)[ \t]*:[ \t]*(\S.*)')
 _BINDINGS = {
-    'bmad': ('stories.md', 'The stories in {path} are the checkpoints of this scope, one story per checkpoint.'),
-    'appetite-led': ('budget.md', 'The cap and cut list in {path} bound this scope.'),
-    'experiment-led': ('experiment.md', 'The stop rule in {path} ends this scope.'),
+    'bmad': ('stories.md',
+             'The stories in {path} are the checkpoints of this scope, one story per checkpoint.',
+             'The stories in {path} are the checkpoints of item {n} only, one story per checkpoint.'),
+    'appetite-led': ('budget.md',
+                     'The cap and cut list in {path} bound this scope.',
+                     'The cap and cut list in {path} bound item {n} only.'),
+    'experiment-led': ('experiment.md',
+                       'The stop rule in {path} ends this scope.',
+                       'The stop rule in {path} ends item {n} only.'),
 }
+_ITEM_SCOPE_NOTE = ("An item's documents bind that item's own checkpoints only; "
+                    "they never gate or reorder the rest of the idea.")
 
 
 def _canonical(value):
@@ -288,19 +297,28 @@ def _scope_text(stage):
     return 'item '+str(stage['position'])+': '+shown
 
 
-def handoff_text(record, trace, packet_path):
+def handoff_text(record, trace, packet_path, docs_root):
     """The /glitch-plan and $glitch-plan inputs naming every frozen document and its binding rule."""
     checked = validate_record(record)
     require(type(trace) is str and bool(trace.strip()), 'Method trace must be nonempty text')
     require(type(packet_path) is str and bool(packet_path.strip()), 'Method packet path must be nonempty text')
-    base = 'docs/ideas/'+checked['idea_id']
+    require(type(docs_root) is str and bool(docs_root.strip()), 'Method documents folder must be nonempty text')
+    require(os.path.isabs(docs_root), 'Method documents folder must be absolute')
     lines, bindings = [], []
+    has_item = False
     for number, stage in enumerate(checked['stages'], 1):
-        prefix = base+'/'+(stage['subdir']+'/' if stage['subdir'] else '')
+        folder = os.path.join(docs_root, stage['subdir']) if stage['subdir'] else docs_root
         lines.append('Stage '+str(number)+' ('+_scope_text(stage)+'): '
-                     + ', '.join(prefix+name for name, _ in METHOD_STAGES[stage['method']]['docs']))
-        doc, sentence = _BINDINGS[stage['method']]
-        bindings.append(sentence.format(path=prefix+doc))
+                     + ', '.join(os.path.join(folder, name) for name, _ in METHOD_STAGES[stage['method']]['docs']))
+        doc, idea_sentence, item_sentence = _BINDINGS[stage['method']]
+        doc_path = os.path.join(folder, doc)
+        if stage['scope'] == 'idea':
+            bindings.append(idea_sentence.format(path=doc_path))
+        else:
+            has_item = True
+            bindings.append(item_sentence.format(path=doc_path, n=stage['position']))
+    if has_item:
+        bindings.append(_ITEM_SCOPE_NOTE)
     body = ('\n\n'+trace+'\n\nPlanning source: '+packet_path+'\n\nMethod documents:\n'
             + '\n'.join(lines)+'\n\n'+'\n'.join(bindings)+'\n')
     return dict(claude='/glitch-plan'+body, codex='$glitch-plan'+body)

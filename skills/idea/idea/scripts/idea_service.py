@@ -1092,14 +1092,16 @@ def _record_method(store, idea_id, folder, expected_revision, actor):
                     for entry_ in record['documents']) == wanted:
                 link = entry['evidence']
                 return dict(method=_method_summary(record, link),
-                            next=handoff_text(record, trace, packet_path), repeated=True)
+                            next=handoff_text(record, trace, packet_path,
+                                              _method_root(workspace_path, idea_id)), repeated=True)
         entries = [dict(stage_index=index, relative=name, raw=raws[(index, name)])
                    for index, stage in enumerate(stages) for name, _ in METHOD_STAGES[stage['method']]['docs']]
         record = build_record(idea_id, idea['revision'], stages, entries, actor=actor, timestamp=now())
         raw = encode_record(record)
     link = store.publish_method_record(idea_id, expected_revision, raw, actor)
     return dict(method=_method_summary(record, link),
-                next=handoff_text(record, _method_trace(idea_id, record['revision']), packet_path))
+                next=handoff_text(record, _method_trace(idea_id, record['revision']), packet_path,
+                                  _method_root(workspace_path, idea_id)))
 
 
 def _method_advisories(store, state):

@@ -100,6 +100,13 @@ class MethodSkillsAgree(unittest.TestCase):
         self.assertTrue(prompt.startswith('/glitch-plan\n'))
         self.assertNotIn('## Method stages', prompt)
 
+    def test_item_stage_empty_exploration_fields_are_asked(self):
+        phrase = "ask the operator for it in the stage's structured question instead"
+        for skill in ('idea-experiment', 'idea-fixed-budget'):
+            with self.subTest(skill=skill):
+                text = (METHODS / skill / 'SKILL.md').read_text(encoding='utf-8')
+                self.assertIn(phrase, text, skill + ' never states the empty-field rule')
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -1,6 +1,7 @@
 """Method stage table and method record codec: exact bytes, parser rules and hand-off text."""
 import copy
 import hashlib
+import os
 from pathlib import Path
 import sys
 import unittest
@@ -239,29 +240,46 @@ class HandoffTextTests(unittest.TestCase):
         record = record_for(stages, documents_for(stages))
         trace = 'idea_id: ' + IDEA + '\nidea_revision: 3'
         packet = 'history/' + IDEA + '/metadata/' + 'b' * 64 + '.md'
-        texts = codec.handoff_text(record, trace, packet)
+        docs_root = os.path.join('/workspace', 'docs', 'ideas', IDEA)
+        texts = codec.handoff_text(record, trace, packet, docs_root)
         self.assertEqual(set(texts), {'claude', 'codex'})
         self.assertTrue(texts['claude'].startswith('/glitch-plan\n'))
         self.assertTrue(texts['codex'].startswith('$glitch-plan\n'))
         for text in texts.values():
             self.assertIn(trace, text)
             self.assertIn(packet, text)
-            self.assertIn('Stage 1 (the whole idea): docs/ideas/' + IDEA + '/brief.md'
-                          + ', docs/ideas/' + IDEA + '/prd.md'
-                          + ', docs/ideas/' + IDEA + '/architecture.md'
-                          + ', docs/ideas/' + IDEA + '/stories.md', text)
-            self.assertIn('Stage 2 (item 2: Item 1): docs/ideas/' + IDEA + '/item-2/experiment.md', text)
-            self.assertIn('The stories in docs/ideas/' + IDEA + '/stories.md'
-                          ' are the checkpoints of this scope, one story per checkpoint.', text)
-            self.assertIn('The stop rule in docs/ideas/' + IDEA + '/item-2/experiment.md'
-                          ' ends this scope.', text)
+            self.assertNotRegex(text, r'(?<!/)docs/ideas/')
+            self.assertIn('Stage 1 (the whole idea): ' + os.path.join(docs_root, 'brief.md')
+                          + ', ' + os.path.join(docs_root, 'prd.md')
+                          + ', ' + os.path.join(docs_root, 'architecture.md')
+                          + ', ' + os.path.join(docs_root, 'stories.md'), text)
+            self.assertIn('Stage 2 (item 2: Item 1): '
+                          + os.path.join(docs_root, 'item-2', 'experiment.md'), text)
+            self.assertIn('The stories in ' + os.path.join(docs_root, 'stories.md')
+                          + ' are the checkpoints of this scope, one story per checkpoint.', text)
+            self.assertIn('The stop rule in '
+                          + os.path.join(docs_root, 'item-2', 'experiment.md')
+                          + ' ends item 2 only.', text)
+            self.assertIn("An item's documents bind that item's own checkpoints only; "
+                          'they never gate or reorder the rest of the idea.', text)
 
     def test_fixed_budget_binding_sentence(self):
         stages = stages_for('appetite-led')
         record = record_for(stages, documents_for(stages))
-        texts = codec.handoff_text(record, 'idea_id: ' + IDEA + '\nidea_revision: 1', 'packet.md')
+        docs_root = os.path.join('/workspace', 'docs', 'ideas', IDEA)
+        texts = codec.handoff_text(record, 'idea_id: ' + IDEA + '\nidea_revision: 1', 'packet.md', docs_root)
         for text in texts.values():
-            self.assertIn('The cap and cut list in docs/ideas/' + IDEA + '/budget.md bound this scope.', text)
+            self.assertIn('The cap and cut list in ' + os.path.join(docs_root, 'budget.md')
+                          + ' bound this scope.', text)
+            self.assertNotIn("An item's documents bind that item's own checkpoints only", text)
+            self.assertNotRegex(text, r'(?<!/)docs/ideas/')
+
+    def test_docs_root_must_be_absolute(self):
+        stages = stages_for('appetite-led')
+        record = record_for(stages, documents_for(stages))
+        with self.assertRaises(IdeaError):
+            codec.handoff_text(record, 'idea_id: ' + IDEA + '\nidea_revision: 1', 'packet.md',
+                               os.path.join('docs', 'ideas', IDEA))
 
 
 if __name__ == '__main__':

@@ -20,6 +20,8 @@ Write one document, `budget.md`, with three non-empty sections:
 - `## Cut list`: what is in scope, then what is cut first as the cap nears, ordered.
 - `## Stop rule`: when work stops or reshapes, and who decides.
 
+When an Exploration field named above is empty (always the case for an item stage), ask the operator for it in the stage's structured question instead.
+
 ## Stage rules
 
 Before each document, ask its open questions in ONE structured question (Claude Code: `AskUserQuestion`; Codex: its native question tool, else a numbered `DECISION:` block). If the document is listed in `method-dir`'s `existing`, show it and ask whether to replace or keep it in one structured question. Write only to the paths `method-dir` returned. Never call `record-method` or glitch-plan inside a stage. Never write code. Write headings outside code fences: the checker ignores fenced headings.
