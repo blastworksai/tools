@@ -6,6 +6,8 @@ each refusal prove that a refused verb writes nothing.
 """
 import copy
 import json
+import os
+import re
 import shutil
 import subprocess
 import sys
@@ -249,11 +251,18 @@ class RecordMethodTests(unittest.TestCase):
             self.assertEqual(entry['sha256'], digest((Path(folder)/entry['path'].rsplit('/', 1)[-1]).read_bytes()))
         self.assertTrue(result['next']['claude'].startswith('/glitch-plan'))
         self.assertTrue(result['next']['codex'].startswith('$glitch-plan'))
-        for line in ('docs/ideas/'+key+'/brief.md', 'docs/ideas/'+key+'/item-1/experiment.md',
+        for line in (shown['dir']+'/brief.md', shown['dir']+'/item-1/experiment.md',
                      '## Idea trace\nidea_id: '+key+'\nidea_revision: '+str(revision),
-                     'The stories in docs/ideas/'+key+'/stories.md are the checkpoints of this scope',
-                     'The stop rule in docs/ideas/'+key+'/item-1/experiment.md ends this scope'):
+                     'The stories in '+shown['dir']+'/stories.md are the checkpoints of this scope',
+                     'The stop rule in '+shown['dir']+'/item-1/experiment.md ends item 1 only',
+                     "An item's documents bind that item's own checkpoints only; "
+                     'they never gate or reorder the rest of the idea'):
             self.assertIn(line, result['next']['claude'])
+        self.assertNotRegex(result['next']['claude'], r'(?<!/)docs/ideas/'+key)
+        named = set(re.findall(re.escape(shown['dir'])+r'[^\s,]*?\.md', result['next']['claude']))
+        self.assertTrue(named)
+        for path in named:
+            self.assertTrue(os.path.isfile(path), path)
         with self.store.transaction() as state:
             records = self.store.method_records(state, key, with_links=True)
         self.assertEqual(len(records), 1)
