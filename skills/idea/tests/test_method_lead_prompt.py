@@ -8,8 +8,7 @@ method, and Full Plan Up Front overall with one inner item method.
 
 No-stage compatibility: the LITERAL_* strings are the no-stage public
 responses of the base commit e558c75. They were computed once in a read-only
-worktree of that commit: compute_literals.py (in
-/var/tmp/skills490-build/muse-scratch/cp2-part-a/) builds the default
+worktree of that commit: a one-off script built the default
 test_handoff_evidence.fixture there and prints repr() of render_prompt, of the
 canonical projection and receipt-replay responses, and of the near-limit
 projection prompt (MAX_INPUT pinned to the without-Method size, where the old
