@@ -150,6 +150,38 @@ class MethodPublishTests(MethodsBase):
         self.assertEqual(calls, ["idea-bmad", "idea-fixed-budget"])
         self.assertEqual((self.skills / "idea" / "SKILL.md").read_bytes(), old)
 
+    def test_failed_idea_publish_removes_fresh_siblings_and_names_them(self):
+        module = load_installer("installer_methods_idea_fails")
+        with mock.patch.object(module, "_publish",
+                               side_effect=module.InstallError("simulated idea publish failure")):
+            with self.assertRaises(module.InstallError) as caught:
+                module.install(self.source, self.skills)
+        message = str(caught.exception)
+        self.assertIn("simulated idea publish failure", message)
+        for name in METHODS:
+            self.assertIn(name, message)
+            self.assertFalse((self.skills / name).exists(), name)
+        self.assertFalse((self.skills / "idea").exists())
+
+    def test_failed_idea_publish_keeps_an_upgraded_sibling_and_says_so(self):
+        self.run_install()
+        (self.methods / "idea-bmad" / "agents" / "openai.yaml").write_text(
+            "interface:\n  display_name: Changed\n")
+        module = load_installer("installer_methods_idea_fails_upgraded")
+        with mock.patch.object(module, "_publish",
+                               side_effect=module.InstallError("simulated idea publish failure")):
+            with self.assertRaises(module.InstallError) as caught:
+                module.install(self.source, self.skills)
+        message = str(caught.exception)
+        self.assertIn("simulated idea publish failure", message)
+        self.assertIn("idea-bmad", message)
+        self.assertIn("kept", message)
+        self.assertTrue((self.skills / "idea-bmad" / "SKILL.md").is_file())
+        self.assertEqual((self.skills / "idea-bmad" / "agents" / "openai.yaml").read_text(),
+                         "interface:\n  display_name: Changed\n")
+        self.assertTrue((self.skills / "idea-fixed-budget" / "SKILL.md").is_file())
+        self.assertTrue((self.skills / "idea-experiment" / "SKILL.md").is_file())
+
     @unittest.skipUnless(os.name == "posix", "shared modes are POSIX")
     def test_shared_mode_covers_the_siblings(self):
         registry = self.root / "ports.json"

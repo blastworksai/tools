@@ -384,6 +384,7 @@ def install(source, skills_root, store=None, dry_run=False, runtime_python=None,
         # still fails its probe afterwards refuses with nothing published.
         _create_venv(venv)
         created_venv = True
+    idea_publish_reached = False
     try:
         if "runtime_python" in config:
             if dry_run and not Path(config["runtime_python"]).exists():
@@ -399,14 +400,46 @@ def install(source, skills_root, store=None, dry_run=False, runtime_python=None,
                                             entry["payload"], entry["action"], entry["recognized"],
                                             shared, dry_run, gid)
                      for entry in siblings]
+        idea_publish_reached = True
         result = _publish(source, skills_root, destination, config, payload, action, recognized,
                           venv, dry_run, shared, migrate_from)
     except (InstallError, OSError) as exc:
-        if not created_venv:
-            raise
-        note = f" (the virtual environment {venv} was created and kept)"
+        note = ""
+        if idea_publish_reached and not dry_run:
+            removed, stuck = [], []
+            for entry in siblings:
+                if entry.get("action") != "installed":
+                    continue
+                target = entry["destination"]
+                try:
+                    info = os.lstat(target)
+                except OSError:
+                    continue
+                if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+                    continue
+                try:
+                    shutil.rmtree(target)
+                except OSError:
+                    stuck.append(entry["name"])
+                    continue
+                removed.append(entry["name"])
+            kept = [entry["name"] for entry in siblings
+                    if entry.get("action") in ("upgraded", "repaired") and entry["destination"].exists()
+                    and not entry["destination"].is_symlink()]
+            if removed:
+                note += f" (the freshly installed siblings {', '.join(removed)} were removed)"
+            if stuck:
+                note += f" (the freshly installed siblings {', '.join(stuck)} could not be removed and are still in place)"
+            if kept:
+                note += (f" (the upgraded sibling(s) {', '.join(kept)} were kept "
+                         f"with their newly published content; their previous content was already replaced)")
+        if created_venv:
+            note += f" (the virtual environment {venv} was created and kept)"
         if isinstance(exc, InstallError):
-            exc.args = (str(exc) + note,)
+            if note:
+                exc.args = (str(exc) + note,)
+            raise
+        if not note:
             raise
         raise InstallError(str(exc) + note) from exc
     if created_venv:
