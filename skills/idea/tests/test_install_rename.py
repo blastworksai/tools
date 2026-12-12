@@ -14,6 +14,7 @@ import unittest.mock
 INSTALLER = Path(__file__).resolve().parents[1] / "install.py"
 OLD = "glitch-idea"
 NEW = "idea"
+METHODS = ("idea-bmad", "idea-fixed-budget", "idea-experiment")
 
 
 def tree(root):
@@ -33,6 +34,13 @@ class RenameBase(unittest.TestCase):
         (self.source / "scripts").mkdir(parents=True)
         (self.source / "SKILL.md").write_text("---\nname: idea\ndescription: Shape new ideas.\n---\nCapture first.\n")
         (self.source / "scripts" / "idea.py").write_text("print('fixture')\n")
+        self.methods = self.root / "local" / "methods"
+        for name in METHODS:
+            skill = self.methods / name
+            (skill / "agents").mkdir(parents=True)
+            (skill / "SKILL.md").write_text(
+                f"---\nname: {name}\ndescription: Fixture method skill.\n---\nBody.\n")
+            (skill / "agents" / "openai.yaml").write_text("interface:\n  display_name: Fixture\n")
         self.store = self.root / "durable"
         self.store.mkdir()
         (self.store / "state.json").write_text('{"record":"untouched"}\n')
@@ -53,7 +61,18 @@ class RenameBase(unittest.TestCase):
         """What the old installer left behind: the same files, manifest and config, in a folder named glitch-idea."""
         self.run_install(*args)
         (self.skills / NEW).rename(self.skills / OLD)
+        # The old installer predates the sibling skills: only the old folder remains.
+        for name in METHODS:
+            shutil.rmtree(self.skills / name, ignore_errors=True)
         self.assertTrue((self.skills / OLD / ".glitch-idea-install.json").is_file())
+
+    def assertSiblingsPublished(self):
+        for name in METHODS:
+            self.assertTrue((self.skills / name / "SKILL.md").is_file(), name)
+
+    def assertNoSiblings(self):
+        for name in METHODS:
+            self.assertFalse((self.skills / name).exists(), name)
 
 
 class RenameInstallTests(RenameBase):
@@ -63,6 +82,7 @@ class RenameInstallTests(RenameBase):
         self.assertEqual(result["destination"], str(self.skills / NEW))
         self.assertTrue((self.skills / NEW / "SKILL.md").is_file())
         self.assertFalse((self.skills / OLD).exists())
+        self.assertSiblingsPublished()
 
     def test_b_an_old_install_is_carried_across_and_removed(self):
         self.make_old_install("--runtime-root", self.runtime_root)
@@ -74,6 +94,7 @@ class RenameInstallTests(RenameBase):
         self.assertEqual(json.loads(old_config)["runtime_root"], str(self.runtime_root))
         self.assertFalse((self.skills / OLD).exists())
         self.assertTrue((self.skills / NEW / ".glitch-idea-install.json").is_file())
+        self.assertSiblingsPublished()
         self.assertEqual((self.store / "state.json").read_text(), '{"record":"untouched"}\n')
         again = self.run_install()
         self.assertEqual(again["action"], "unchanged")
@@ -84,6 +105,8 @@ class RenameInstallTests(RenameBase):
         result = self.run_install("--dry-run")
         self.assertEqual(result["action"], "migrated")
         self.assertEqual(tree(self.skills), before)
+        self.assertFalse((self.skills / NEW).exists())
+        self.assertNoSiblings()
 
     def test_c_both_folders_present_is_refused_and_nothing_changes(self):
         self.make_old_install()
@@ -101,6 +124,8 @@ class RenameInstallTests(RenameBase):
         result = self.run_install()
         self.assertEqual(result["action"], "installed")
         self.assertEqual(tree(self.skills / OLD), before)
+        self.assertTrue((self.skills / NEW / "SKILL.md").is_file())
+        self.assertSiblingsPublished()
 
     def test_e_the_idea_folder_holding_the_old_manifest_is_recognised(self):
         self.make_old_install()
@@ -109,6 +134,7 @@ class RenameInstallTests(RenameBase):
         result = self.run_install()
         self.assertIn(result["action"], ("unchanged", "upgraded"))
         self.assertTrue((self.skills / NEW / "config.json").is_file())
+        self.assertSiblingsPublished()
 
     def test_a_config_that_will_not_carry_leaves_the_old_folder_untouched(self):
         self.make_old_install()
@@ -116,6 +142,8 @@ class RenameInstallTests(RenameBase):
         before = tree(self.skills)
         self.run_install(success=False)
         self.assertEqual(tree(self.skills), before)
+        self.assertFalse((self.skills / NEW).exists())
+        self.assertNoSiblings()
 
     def test_f_a_successful_migration_keeps_the_old_folder_whole_under_the_backups(self):
         self.make_old_install("--runtime-root", self.runtime_root)
@@ -128,6 +156,7 @@ class RenameInstallTests(RenameBase):
         self.assertEqual(kept.parent, self.skills / ".glitch-idea-backups")
         self.assertTrue(kept.name.endswith("-from-glitch-idea"))
         self.assertEqual(tree(kept), old_tree)
+        self.assertSiblingsPublished()
 
     def test_f_a_personal_old_install_migrated_with_shared_is_refused(self):
         self.make_old_install()
@@ -137,11 +166,13 @@ class RenameInstallTests(RenameBase):
         self.assertIn("without --shared", refused["error"]["message"])
         self.assertEqual(tree(self.skills), before)
         self.assertFalse((self.skills / NEW).exists())
+        self.assertNoSiblings()
 
     def test_f_a_failed_retire_removes_the_new_folder_and_keeps_the_old_one(self):
         import importlib.util
         self.make_old_install()
         old_tree = tree(self.skills / OLD)
+        before = tree(self.skills)
         spec = importlib.util.spec_from_file_location("install_under_test", INSTALLER)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
@@ -159,6 +190,17 @@ class RenameInstallTests(RenameBase):
         self.assertIn("left in place", str(caught.exception))
         self.assertFalse((self.skills / NEW).exists())
         self.assertEqual(tree(old_folder), old_tree)
+        after = tree(self.skills)
+        extra = {key for key in after if key not in before}
+        self.assertTrue(all(key == ".glitch-idea-backups" or key.startswith(".glitch-idea-backups/") for key in extra),
+                        "a failed retire leaves nothing behind except the .glitch-idea-backups folder, which the base installer at e558c75 already creates before moving the old folder aside (install.py _install_files creates the backups home before the retire rename), so only that one top-level key is excluded")
+        self.assertEqual({key: value for key, value in after.items()
+                          if key != ".glitch-idea-backups" and not key.startswith(".glitch-idea-backups/")}, before,
+                         "a failed retire leaves nothing behind except the .glitch-idea-backups folder, which the base installer at e558c75 already creates before moving the old folder aside (install.py _install_files creates the backups home before the retire rename), so only that one top-level key is excluded")
+        self.assertNoSiblings()
+        for name in METHODS:
+            self.assertIn(name, str(caught.exception),
+                          "a failed retire names each removed fresh sibling in the error, but the empty .glitch-idea-backups folder from the base installer at e558c75 is still excluded above")
 
 
 @unittest.skipUnless(os.name == "posix", "shared modes are POSIX")
@@ -180,6 +222,7 @@ class RenameSharedTests(RenameBase):
         self.assertEqual(json.loads((self.skills / NEW / "config.json").read_text()), old_config)
         self.assertTrue(json.loads((self.skills / NEW / ".glitch-idea-install.json").read_text())["shared"])
         self.assertEqual((self.skills / NEW).stat().st_mode & 0o7777, 0o2750)
+        self.assertSiblingsPublished()
 
     def test_d_the_shared_store_gate_still_applies_and_keeps_the_old_folder(self):
         self.make_old_install("--shared", "--account-ports-file", self.registry, "--runtime-python", sys.executable)
@@ -188,12 +231,14 @@ class RenameSharedTests(RenameBase):
         self.run_install("--shared", "--account-ports-file", self.registry, "--runtime-python", sys.executable, success=False)
         self.assertEqual(tree(self.skills), before)
         self.assertFalse((self.skills / NEW).exists())
+        self.assertNoSiblings()
 
     def test_d_a_shared_migration_takes_its_registry_from_the_old_config(self):
         self.make_old_install("--shared", "--account-ports-file", self.registry, "--runtime-python", sys.executable)
         result = self.run_install("--shared", "--runtime-python", sys.executable)
         self.assertEqual(result["action"], "migrated")
         self.assertEqual(result["shared"]["account_ports_file"], str(self.registry))
+        self.assertSiblingsPublished()
 
     def test_f_a_shared_old_install_migrated_without_shared_is_refused(self):
         self.make_old_install("--shared", "--account-ports-file", self.registry, "--runtime-python", sys.executable)
@@ -202,6 +247,7 @@ class RenameSharedTests(RenameBase):
         self.assertIn("is shared; rerun with --shared", refused["error"]["message"])
         self.assertEqual(tree(self.skills), before)
         self.assertFalse((self.skills / NEW).exists())
+        self.assertNoSiblings()
 
 
 OLD_INSTALLER_REF = "c18e08f:skills/glitch-idea/install.py"
@@ -254,6 +300,7 @@ class RealOldInstallerTests(RenameBase):
         manifest = json.loads((self.skills / NEW / ".glitch-idea-install.json").read_text())
         self.assertEqual((manifest["product"], manifest["format_version"]), ("glitch-idea-personal", 1))
         self.assertEqual((self.store / "state.json").read_text(), '{"record":"untouched"}\n')
+        self.assertSiblingsPublished()
         self.assertEqual(self.run_install("--runtime-root", self.runtime_root)["action"], "unchanged")
 
     @unittest.skipUnless(os.name == "posix", "shared modes are POSIX")
@@ -271,6 +318,7 @@ class RealOldInstallerTests(RenameBase):
         self.assertFalse((self.skills / OLD).exists())
         self.assertTrue(json.loads((self.skills / NEW / ".glitch-idea-install.json").read_text())["shared"])
         self.assertEqual((self.skills / NEW).stat().st_mode & 0o7777, 0o2750)
+        self.assertSiblingsPublished()
         self.assertEqual(self.run_install(*flags)["action"], "unchanged")
 
 
