@@ -22,10 +22,11 @@ from .process_supervisor import run_bounded_async
 from .protocol import ServiceError, decode, encode
 
 BUNDLE = ("provider_metadata.py", "metadata_providers.py",
-          "usage_service/__init__.py", "usage_service/process_supervisor.py", "usage_service/readers.py")
+          "usage_service/__init__.py", "usage_service/process_supervisor.py", "usage_service/devin_screen.py",
+          "usage_service/readers.py")
 # SPAWN provider -> the provider CLI whose login USAGE reads.
 KINDS = {"claude": "claude", "openai": "codex", "kimi": "kimi", "muse": "muse",
-         "antigravity": "agy", "grok": "grok", "opencode": "opencode"}
+         "antigravity": "agy", "grok": "grok", "opencode": "opencode", "devin": "devin"}
 # Helper error codes that pass through; anything else is reported generically.
 ERRORS = frozenset({"local_login_unavailable", "web_login_expired", "unparsed", "vendor_usage_unavailable",
                     "source_timeout", "source_usage_unavailable", "source_profile_invalid",

@@ -526,6 +526,15 @@ def collect(provider, home, env, io, command=None):
     elif provider == "opencode":
         # OpenCode's own sign-in answers; there is no account identity to link.
         return None, collect_usage(provider, home, env, io)
+    elif provider == "devin":
+        # Identity and plan from `devin auth status`; bars from the CLI's /usage screen.
+        quota = collect_usage(provider, home, env, io)
+        try:
+            account = metadata(provider, home, env, io)
+        except (ValueError, helper.SafeError):
+            # Logged out, or no address in the status: the quota (or its reason) still stands.
+            account = None
+        return account, quota
     else:
         raise Unavailable("source_profile_invalid")
     return account, {"provider": provider, "windows": windows, "observed_at_ms": observed,

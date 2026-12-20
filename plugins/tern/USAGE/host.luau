@@ -59,6 +59,7 @@ local unloaded = false
 
 local WINDOW_LABELS: { [string]: string } = {
 	five_hour = "5 hours",
+	daily = "Daily",
 	seven_day = "7 days",
 	window = "Window",
 	subscription = "Subscription",
@@ -184,7 +185,7 @@ end
 
 local PROVIDER_LABELS: { [string]: string } = {
 	claude = "Claude", openai = "OpenAI", kimi = "Kimi", muse = "Muse",
-	antigravity = "Antigravity", grok = "Grok", opencode = "OpenCode",
+	antigravity = "Antigravity", grok = "Grok", opencode = "OpenCode", devin = "Devin",
 }
 local POOL_LABELS: { [string]: string } = {
 	claude_gpt = "GPT / Claude", gemini = "Gemini", codex = "Codex", grok = "Grok",

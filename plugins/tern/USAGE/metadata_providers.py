@@ -161,13 +161,78 @@ def _muse(home, env, io):
     return result
 
 
+DEVIN_UNKNOWN = "Devin usage unavailable for this source context"
+_DEVIN_FIELD = re.compile(r"\s+([A-Za-z][A-Za-z ]{0,31}):\s+(\S.*?)\s*")
+
+
+# The plan names Devin sells, as fixed labels. Any other text is dropped, never copied.
+_DEVIN_PLANS = {"free": "Free", "pro": "Pro", "max": "Max", "team": "Teams", "teams": "Teams",
+                "enterprise": "Enterprise"}
+
+
+def _devin_plan(value):
+    """A fixed label for a recognised plan or tier name ("Pro", "Devin Pro"), else None."""
+    if not isinstance(value, str):
+        return None
+    words = value.strip().lower().split()
+    if len(words) == 2 and words[0] == "devin":
+        words = words[1:]
+    return _DEVIN_PLANS.get(words[0]) if len(words) == 1 else None
+
+
+# Devin's own first lines, matched whole; any other answer is "unavailable".
+_DEVIN_SIGNED_IN = re.compile(r"Logged in \(via [A-Za-z0-9][A-Za-z0-9 .-]{0,39}\)\.")
+
+
+def _devin_status(io, env):
+    """Parse `devin auth status` (text).
+
+    Returns the field map when signed in (first line exactly "Logged in (via <method>)."), None when signed
+    out (first line exactly "Not logged in.", Devin's own text, printed with exit 0), and
+    raises for anything else (a crash, a non-zero exit, text that is neither). Only an
+    unrecognised answer is "unavailable"; it is never read as signed out.
+
+    Only the User and Account blocks are read, and only by field name; the
+    credentials-file line, team and server lines are never picked up.
+    """
+    text = io.run_text(["devin", "auth", "status"], env)
+    # Only LF and CRLF end a line; str.splitlines would also split on VT, FF and others.
+    lines = [line.removesuffix("\r") for line in text.split("\n")]
+    first = lines[0]
+    if first == "Not logged in.":
+        return None
+    if not _DEVIN_SIGNED_IN.fullmatch(first):
+        _unknown()
+    section, fields = None, {}
+    for line in lines[1:]:
+        if line and not line[0].isspace() and line.endswith(":"):
+            section = line[:-1]
+            continue
+        found = _DEVIN_FIELD.fullmatch(line)
+        if found and section:
+            fields.setdefault((section, found.group(1)), found.group(2))
+    return fields
+
+
+def _devin(home, env, io):
+    fields = _devin_status(io, env)
+    if fields is None:
+        _unknown()
+    principal = _email(fields.get(("User", "Email")))
+    result = {"principal": principal, "principal_kind": "email", "label": principal}
+    plan = _devin_plan(fields.get(("Account", "Plan"))) or _devin_plan(fields.get(("Account", "Tier")))
+    if plan is not None:
+        result["plan"] = plan
+    return result
+
+
 def collect(provider: str, home: Path, env: dict[str, str], io) -> dict:
     """Return only allowlisted fields, or a fixed safe unknown error.
 
     IO provides bounded read_json, run_json and pinned read-only request_json.
     """
     try:
-        expected_kind = {"claude": "claude", "antigravity": "agy", "muse": "muse"}.get(provider)
+        expected_kind = {"claude": "claude", "antigravity": "agy", "muse": "muse", "devin": "devin"}.get(provider)
         if expected_kind is None or env.get("USAGE_SOURCE_KIND") != expected_kind:
             _unknown()
         if env.get("HOME") and Path(env["HOME"]) != home:
@@ -176,6 +241,8 @@ def collect(provider: str, home: Path, env: dict[str, str], io) -> dict:
             return _claude(home, env, io)
         if provider == "antigravity":
             return _antigravity(home, env, io)
+        if provider == "devin":
+            return _devin(home, env, io)
         return _muse(home, env, io)
     except Exception:
         # IO and decoders can include token-bearing data in their exception
@@ -253,6 +320,55 @@ def _opencode_usage(home: Path, env: dict[str, str], io) -> dict:
         raise ValueError(OPENCODE_UNKNOWN) from None
 
 
+# Daily and weekly allowance windows of the Devin CLI's `/usage` screen.
+DEVIN_WINDOWS = (("daily", "daily", 1440), ("weekly", "seven_day", 10080))
+# Why a screen read gave no bars. Anything not listed is "unparsed" (the screen
+# was not the one this reader knows) rather than an invented number.
+DEVIN_REASONS = {
+    "unsupported_os": "not_reported", "no_tmux": "not_reported", "untrusted_folder": "not_reported",
+    "trust_unreadable": "not_reported", "no_program": "not_reported", "bad_start_folder": "not_reported",
+    "command_failed": "not_reported", "output_too_large": "unparsed", "timeout": "source_timeout",
+    "unexpected_screen": "unparsed", "parse_failed": "unparsed",
+}
+
+
+def _devin_usage(home: Path, env: dict[str, str], io) -> dict:
+    """Devin's allowance from its own `/usage` screen (Linux and macOS, with tmux).
+
+    Identity and plan come from `devin auth status` on every OS. Where the
+    screen cannot be read (Windows, no tmux, a folder Devin does not trust) the
+    account stays and the quota says `not_reported`; nothing fails the account.
+    """
+    try:
+        if env.get("USAGE_SOURCE_KIND") != "devin":
+            _unknown()
+        if env.get("HOME") and Path(env["HOME"]) != home:
+            _unknown()
+        from usage_service import devin_screen
+        # One absolute deadline for the whole read, the auth call included.
+        deadline = devin_screen.new_deadline()
+        result = {"provider": "devin", "windows": [], "observed_at_ms": int(time.time() * 1000)}
+        if _devin_status(io, env) is None:
+            result["unavailable_reason"] = "local_login_unavailable"
+            return result
+        outcome, data = devin_screen.read(io.resolve_program("devin"), home, env, deadline=deadline)
+        observed = int(time.time() * 1000)
+        result["observed_at_ms"] = observed
+        if outcome == "ok":
+            by_key = {window["key"]: window for window in data["windows"]}
+            for source, key, minutes in DEVIN_WINDOWS:
+                used = by_key[source]["used_percent"]
+                entry = {"key": key, "pool": "default", "used": used, "remaining": 100 - used,
+                         "observed_at_ms": observed, "window_duration_mins": minutes,
+                         "resets_at_ms": _usage_timestamp(by_key[source]["resets_at_ms"])}
+                result["windows"].append(entry)
+        else:
+            result["unavailable_reason"] = DEVIN_REASONS.get(outcome, "unparsed")
+        return result
+    except Exception:
+        raise ValueError(DEVIN_UNKNOWN) from None
+
+
 def collect_usage(provider: str, home: Path, env: dict[str, str], io) -> dict:
     """Project Muse's schemaVersion=1 CLI report, not internal serde fields.
 
@@ -262,6 +378,8 @@ def collect_usage(provider: str, home: Path, env: dict[str, str], io) -> dict:
     """
     if provider == "opencode":
         return _opencode_usage(home, env, io)
+    if provider == "devin":
+        return _devin_usage(home, env, io)
     try:
         if provider != "muse" or env.get("USAGE_SOURCE_KIND") != "muse":
             _unknown()

@@ -37,8 +37,13 @@ COMMANDS = frozenset({
     ("muse", "usage", "--json"),
     ("opencode", "api", "experimental.usage.limits"),
 })
-KINDS = frozenset({"kimi", "claude", "codex", "agy", "muse", "grok", "opencode"})
-PROVIDERS = frozenset({"kimi", "claude", "codex", "openai", "antigravity", "muse", "grok", "opencode"})
+# Commands whose answer is text, not JSON. Same exact-argv rule as COMMANDS.
+TEXT_COMMANDS = frozenset({
+    ("devin", "auth", "status"),
+})
+MAX_TEXT_BYTES = 64 * 1024
+KINDS = frozenset({"kimi", "claude", "codex", "agy", "muse", "grok", "opencode", "devin"})
+PROVIDERS = frozenset({"kimi", "claude", "codex", "openai", "antigravity", "muse", "grok", "opencode", "devin"})
 FIELDS = frozenset({"principal", "principal_kind", "label", "plan", "organization",
                     "organization_id", "workspace", "workspace_id", "tenant", "tenant_id"})
 SECRET_KEY = re.compile(r"token|secret|password|api[_-]?key|authorization|credential|^(access|refresh|key)$", re.I)
@@ -51,6 +56,7 @@ PROFILE_SELECTORS = {
     "muse": frozenset({"XDG_CONFIG_HOME", "TZ"}),
     "grok": frozenset({"TZ"}),
     "opencode": frozenset({"TZ"}),
+    "devin": frozenset({"TZ"}),
 }
 
 
@@ -92,6 +98,7 @@ class SourceIO:
         # Identity corroboration and quota projection share one provider reading.
         # This state exists only for this request and never leaves the source.
         self._muse_usage_snapshot = {}
+        self._text_snapshot = {}
 
     def _remember(self, value, sensitive=False):
         if isinstance(value, dict):
@@ -169,6 +176,36 @@ class SourceIO:
             return value
         except Exception:
             raise SafeError("Source account request failed") from None
+
+    def resolve_program(self, name):
+        """The absolute path of this kind's CLI: the exact file SPAWN launches, else PATH."""
+        try:
+            return resolve_executable(self.command or name, self.env, self.home)
+        except (OSError, ValueError):
+            raise SafeError("Source provider CLI is unavailable") from None
+
+    def run_text(self, argv, env=None):
+        """Run one approved text command (exact argv) and return its bounded stdout as text.
+        One run per request: the answer is kept, so identity and quota share it."""
+        if not isinstance(argv, (list, tuple)) or tuple(argv) not in TEXT_COMMANDS:
+            raise SafeError("Source provider command is not approved")
+        if env is not None and env != self.env:
+            raise SafeError("Source provider command context is not approved")
+        key = tuple(argv)
+        if key not in self._text_snapshot:
+            try:
+                raw = bounded_process([self.resolve_program(argv[0]), *argv[1:]], self.env)
+                if len(raw) > MAX_TEXT_BYTES:
+                    raise SafeError("Source provider CLI response is invalid")
+                self._text_snapshot[key] = ("result", raw.decode("utf-8"))
+            except UnicodeDecodeError:
+                self._text_snapshot[key] = ("error", "Source provider CLI response is invalid")
+            except SafeError as exc:
+                self._text_snapshot[key] = ("error", str(exc))
+        kind, value = self._text_snapshot[key]
+        if kind == "error":
+            raise SafeError(value)
+        return value
 
     def run_json(self, argv, env=None):
         if not isinstance(argv, (list, tuple)) or tuple(argv) not in COMMANDS:

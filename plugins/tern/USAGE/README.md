@@ -79,6 +79,7 @@ USAGE reads SPAWN's saved roster from SPAWN's plugin data on the same machine. S
 | Kimi | A private `kimi web --no-open` process on a random loopback port, stopped right after the read. | Kimi's enforced counters when it reports them. |
 | Muse | `muse usage --json`, with Muse's auto-update turned off for the read. | Muse's cached allowance (see [Muse](#muse)). |
 | OpenCode | `opencode api experimental.usage.limits`, with OpenCode's update check turned off for the read. This is OpenCode's own experimental route; it answers from the CLI's sign-in, so no key is read or stored, and it starts no model turn. | 5-hour, weekly and monthly Go windows (percent used and reset time). A CLI that is not signed in shows "login unavailable" and no bars. |
+| Devin | Identity and plan from `devin auth status`. Quota from the CLI's own `/usage` screen, read through a private `tmux` session on Linux and macOS: `/usage` is typed once, the panel is read, Devin is ended. No model turn, no login file, and Devin's trust question is never answered (your home folder must already be on Devin's trusted list). | Daily and weekly windows (percent used and reset time). On Windows, without `tmux` or with an untrusted folder: the account and plan, with the quota "not reported". |
 
 Other SPAWN providers appear as rows with no quota.
 
@@ -290,7 +291,7 @@ A binding ends by itself, and must be confirmed again, when you edit that SPAWN 
 
 ### Privacy and permissions
 
-- **What a read touches.** Claude: on macOS, the selected login's Keychain item through `/usr/bin/security`, with the JSON credential-file fallback; on other platforms, the saved OAuth login file. USAGE never unlocks Keychain, changes its ACL or bypasses its consent. The OAuth usage read then goes to `https://api.anthropic.com/api/oauth/usage`. Codex, Grok, Kimi, Muse, OpenCode, Antigravity: the provider's own CLI, run with an empty working directory, no terminal and a minimal environment. Codex can write a renewed login to its own `auth.json` during a read, exactly as it does when you use it. Antigravity identity uses Google's userinfo endpoint. Kimi's local web server is bound to loopback and stopped after the read.
+- **What a read touches.** Claude: on macOS, the selected login's Keychain item through `/usr/bin/security`, with the JSON credential-file fallback; on other platforms, the saved OAuth login file. USAGE never unlocks Keychain, changes its ACL or bypasses its consent. The OAuth usage read then goes to `https://api.anthropic.com/api/oauth/usage`. Codex, Grok, Kimi, Muse, OpenCode, Antigravity: the provider's own CLI, run with an empty working directory, no terminal and a minimal environment. Codex can write a renewed login to its own `auth.json` during a read, exactly as it does when you use it. Antigravity identity uses Google's userinfo endpoint. Kimi's local web server is bound to loopback and stopped after the read. Devin: `devin auth status` as above, then a private `tmux` session in your home folder that starts Devin's own screen, reads Devin's trusted-folders list (one file, never the login file) and is killed after the read.
 - **What leaves the read.** Only normalized identity and quota fields. Raw responses, tokens and error text are never stored or logged.
 - **Other OS users.** If a SPAWN account names an OS `user`, USAGE reads it as that user with `sudo -n -u USER`, which only works if you already allow that without a password. The Python interpreter must be executable by that user, and the provider CLIs must be on `/usr/local/bin`, `/usr/bin`, `/bin`, or that user's `~/.local/bin` or `~/.bun/bin`. USAGE copies a small helper (code only, no credentials) to a temporary directory for the read and deletes it afterwards.
 - **Seat launchers.** A SPAWN account whose command is `/absolute/path/seat-agent-entry <user>`, with `<user>` the account's own OS `user` and no other arguments, is read as that user's default provider context. USAGE trusts the launcher only when root owns it and every directory above it and none of them is writable by group or others; any other shape is reported as "account context could not be verified".
@@ -313,6 +314,7 @@ A binding ends by itself, and must be confirmed again, when you edit that SPAWN 
 | "signed in with an API key" | That login has no subscription quota to show. |
 | "account context could not be verified" | The SPAWN command passes a flag that can switch accounts or profiles (for example `--profile` or an auth override), or wraps the provider CLI in a launcher USAGE can't see into. USAGE won't guess which account that is. Point the command at the provider CLI itself, or use a root-controlled [seat launcher](#privacy-and-permissions). |
 | "runs on another machine over SSH" | Install USAGE on that machine (and share it, if you like). |
+| Devin quota "not reported" | USAGE reads Devin's `/usage` screen through `tmux` on Linux and macOS. Install `tmux`, open Devin once in your home folder and trust the folder yourself (USAGE never answers that question), then refresh. On Windows the account shows without bars. |
 | Muse "Awaiting usage after a turn" | Use Muse normally once; USAGE will not start a turn for you. |
 | Hub listener problem in Diagnostics | The saved sharing address is not available (for example after a network change). Choose **Share** again with a current address, or **Standalone**. Local use keeps working meanwhile. |
 
@@ -417,7 +419,7 @@ All fixtures are synthetic. Keep runtime data, logs and screenshots out of the p
 - `snapshot.luau`, `aggregate.luau`, `roster.luau`, `accounts.luau`, `identity.luau`, `enrichment.luau`: validating readings, matching them to SPAWN accounts and grouping windows.
 - `source_collect.luau`, `metadata_runner.luau`, `companion.luau`: publishing refresh results and talking to the Python companion.
 - `usage_service.py`, `usage_service/`: the companion (lifecycle, storage, refresh, SPAWN roster and account bindings, provider readers, sharing, capacity export).
-- `provider_metadata.py`, `metadata_providers.py`: the read-only helper that runs as the account's OS user.
+- `provider_metadata.py`, `metadata_providers.py`, `usage_service/devin_screen.py`: the read-only helper that runs as the account's OS user, with the Devin screen reader.
 - `requirements.lock`, `pyproject.toml`: locked Python dependencies.
 - `requires.json`: the minimum Tern version this release needs, checked by **USAGE Update**.
 - `updater/`: the updater modules, vendored by `shared/tern-updater/sync.py`; don't edit them here.

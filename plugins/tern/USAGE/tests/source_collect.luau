@@ -49,7 +49,7 @@ local function result(provider, measured)
 		items = { { scope_id = "host:other", id = "account", revision = "definition", provider = provider,
 			label = "Account", response = response } } }
 end
-for _, provider in { "claude", "openai", "antigravity", "grok", "kimi", "muse", "opencode" } do
+for _, provider in { "claude", "openai", "antigravity", "grok", "kimi", "muse", "opencode", "devin" } do
 	local projected = assert(source.project(result(provider)))
 	local reading = projected.readings[1]
 	check(reading.provider == provider and reading.canonical_id ~= nil and reading.usage_source == "headless",

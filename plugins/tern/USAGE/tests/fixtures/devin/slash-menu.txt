@@ -1,0 +1,45 @@
+ ▲ Devin CLI works best when run in a project directory, not your home directory.
+
+ ✓ Trust ~/?
+
+⠀⣴⣾⣶⡄⠀⠀⠀⠀
+⠀⠛⠿⠟⠻⣶⣾⣶⡄  Devin CLI
+⠀⣤⣶⣦⣴⠿⢿⠿⠃  v3000.14.30821
+⠀⠻⢿⠿⠃⠀⠀⠀⠀
+
+ Pro · 100% remaining (resets in 23h 25m)
+
+ ● ~/
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❭ /usage
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+SWE-2 High                                                              tab next · shift+tab prev · → accept · esc close
+│ /usage             Show session usage of credits / ACUs
+  /example-skill      An example skill; Enter on it would be a model turn
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
