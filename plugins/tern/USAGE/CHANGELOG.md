@@ -1,5 +1,9 @@
 # USAGE changelog
 
+## 2.6.1
+
+- The Devin row reads again with Devin CLI 3000.18. That release marks the selected row of its slash menu with `┃` where earlier releases drew `│`, so USAGE refused the menu and the quota read "could not parse". Both marks are accepted now. The check before Enter still wants one marked row whose command is exactly `/usage`, and that row must now stand below the input line, because 3000.18 draws the same `┃` before a sent command.
+
 ## 2.6.0
 
 - Devin joins the provider list. A SPAWN account named Devin now shows its signed-in address, its plan and two quota bars: Daily (24 hours) and Weekly (7 days), each as percent used with its reset time, like the Claude, Codex and OpenCode rows. The Devin row sorts after OpenCode and uses Tern's neutral gauge icon, because Tern has no Devin icon of its own.

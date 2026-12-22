@@ -53,6 +53,8 @@ TRUST_FILE = ".local/share/devin/cli/trusted_workspaces.json"
 MAX_TRUST_BYTES = 64 * 1024
 MAX_RESET_DAYS = 31
 NO_TURN_LINE = "No usage yet in this session."
+# What the CLI draws before the selected menu row: "│" up to 3000.17, "┃" from 3000.18.
+MENU_MARKS = ("│", "┃")
 SESSION = "r"
 # The five tmux subcommands this module may use, and nothing else.
 SUBCOMMANDS = ("new-session", "send-keys", "capture-pane", "list-panes", "kill-server")
@@ -106,15 +108,18 @@ def is_ready(text):
 
 
 def menu_ok(text):
-    """The input line is exactly `❭ /usage`, exactly one menu row is marked `│`, and that
-    row's command is exactly `/usage` (a skill row below it would be a model turn)."""
+    """The input line is exactly `❭ /usage`, exactly one line carries a mark, it stands
+    below the input (the CLI echoes a sent command above it with the same mark), and its
+    command is exactly `/usage` (a skill row below it would be a model turn)."""
     lines = _lines(text)
     inputs = [line for line in lines if line.startswith("❭")]
-    marked = [line for line in lines if line.lstrip().startswith("│")]
+    marked = [line for line in lines if line.lstrip().startswith(MENU_MARKS)]
     if len(inputs) != 1 or inputs[0] != "❭ /usage" or len(marked) != 1:
         return False
+    if lines.index(marked[0]) < lines.index(inputs[0]):
+        return False
     words = marked[0].split()
-    return len(words) >= 2 and words[0] == "│" and words[1] == "/usage"
+    return len(words) >= 2 and words[0] in MENU_MARKS and words[1] == "/usage"
 
 
 def is_panel(text):

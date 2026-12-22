@@ -60,6 +60,12 @@ def panel_with(daily="0% used · resets in 23h 25m", weekly="0% used · resets i
     return "\n".join(out)
 
 
+def echo_with(mark):
+    """No menu: a sent `/usage` above, drawn with the menu's mark, and `/usage` typed below it."""
+    return PANEL.replace("❭ /usage", f"{mark} /usage").replace(
+        "❭ Ask Devin to build features, fix bugs, or work on your code", "❭ /usage")
+
+
 class FakeTmux:
     """Plays tmux for the driver: records every argv, answers captures from a script."""
 
@@ -120,14 +126,25 @@ class ScreenParserTests(unittest.TestCase):
                         READY + "\n Do you trust the authors of this directory?"):
             self.assertFalse(devin_screen.is_ready(mutated))
 
-    def test_the_check_before_enter_refuses_every_other_shape(self):
-        skill_marked = MENU.replace("│ /usage ", "  /usage ").replace("  /example-skill ", "│ /example-skill ")
-        for mutated in (MENU.replace("│ /usage ", "  /usage "),               # nothing marked
-                        MENU.replace("  /example-skill ", "│ /example-skill "),  # two marked
-                        skill_marked,                                           # the skill row is marked
-                        MENU.replace("❭ /usage", "❭ /usag"), MENU.replace("❭ /usage", "❭ /usage x"),
-                        MENU.replace("│ /usage ", "│ /usage-x "), MENU.replace("│ /usage ", "○ /usage ")):
-            self.assertFalse(devin_screen.menu_ok(mutated))
+    def test_the_check_before_enter_accepts_either_mark_and_refuses_every_other_shape(self):
+        for mark in ("│", "┃"):  # drawn by Devin CLI 3000.17 and 3000.18
+            menu = MENU.replace("│ /usage ", f"{mark} /usage ")
+            self.assertTrue(devin_screen.menu_ok(menu))
+            unmarked = menu.replace(f"{mark} /usage ", "  /usage ")
+            for mutated in (unmarked,                                                  # nothing marked
+                            menu.replace("  /example-skill ", "│ /example-skill "),    # two marked
+                            menu.replace("  /example-skill ", "┃ /example-skill "),
+                            unmarked.replace("  /example-skill ", f"{mark} /example-skill "),  # the skill row is marked
+                            menu.replace("❭ /usage", "❭ /usag"), menu.replace("❭ /usage", "❭ /usage x"),
+                            menu.replace(f"{mark} /usage ", f"{mark} /usage-x "),
+                            menu.replace(f"{mark} /usage ", "○ /usage ")):
+                self.assertFalse(devin_screen.menu_ok(mutated))
+
+    def test_a_sent_command_above_the_input_is_not_a_menu_row(self):
+        for mark in ("│", "┃"):
+            echo = echo_with(mark)
+            self.assertTrue(f"\n{mark} /usage\n" in echo and "\n❭ /usage\n" in echo)
+            self.assertFalse(devin_screen.menu_ok(echo))
 
     def test_the_real_panel_parses_to_the_two_windows(self):
         outcome, data = devin_screen.parse_screen(PANEL, NOW)
@@ -283,10 +300,11 @@ class ScreenDriverTests(unittest.TestCase):
 
     def test_a_wrong_menu_row_gets_no_enter_and_no_quit_key(self):
         wrong = MENU.replace("│ /usage ", "  /usage ").replace("  /example-skill ", "│ /example-skill ")
-        fake = FakeTmux([READY, READY, wrong])
-        self.assertEqual(self.read(fake), ("unexpected_screen", {}))
-        self.assertNotIn(("key", "Enter"), fake.keys())
-        self.assertEqual(fake.subs()[-1], "kill-server")
+        for screen in (wrong, echo_with("┃")):
+            fake = FakeTmux([READY, READY, screen])
+            self.assertEqual(self.read(fake), ("unexpected_screen", {}))
+            self.assertNotIn(("key", "Enter"), fake.keys())
+            self.assertEqual(fake.subs()[-1], "kill-server")
 
     def test_an_unknown_screen_is_unexpected_and_a_blank_one_is_a_timeout(self):
         self.assertEqual(self.read(FakeTmux(["A new version is available.\n  Press y to update now\n"])),
