@@ -33,6 +33,9 @@ Each stage writes one evidence file, so you can see where a build stands and a s
 8. **Prove it.** Done means demonstrated: screenshots at fixed sizes for what you see, a real run for everything else.
 9. **Models inside the product.** Only when the product itself calls a model: a typed grammar, deterministic builders, two reads before a refusal, a call budget, quality scored by code.
 
+For a product with a 3D or game picture there is a menu of 19 visual techniques, from normal mapping to Voronoi fracture: what each one gives, its usual fault, and how to try it before you keep it.
+It is in [`studio/references/visual-techniques.md`](studio/references/visual-techniques.md).
+
 ## How to use it
 
 **An agent that loads skills:** copy the inner [`studio/`](studio/) folder into the folder your agent loads skills from, then say "build this the studio way" and describe the product.
