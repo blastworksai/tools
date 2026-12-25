@@ -50,6 +50,7 @@ Give typing work to lanes.
 Ask the user for the product in one paragraph, who it is for and what "done" looks like.
 Name the hard parts (stage 1 reads them) and the outside platforms or APIs (stage 2 reads them).
 Note whether the product has a visual part and whether it calls a model at runtime.
+If it has a 3D or game picture, read [references/visual-techniques.md](references/visual-techniques.md) and ask the user which techniques they want.
 Read [references/model-tiers.md](references/model-tiers.md).
 Check which models you can reach, and map the four tiers (deep, standard, bulk, light) to them.
 Stages 1 and 5 use this mapping.
@@ -83,6 +84,7 @@ Read [references/specs-and-contracts.md](references/specs-and-contracts.md).
 Split the product into separable parts.
 Write one spec per part, each with a task list where one task is one check and one commit.
 If a part calls a model at runtime, write the five runtime-model rules into its spec as tasks (see [references/runtime-models.md](references/runtime-models.md)).
+If the user chose visual techniques, write each one into the spec of the part that owns it (see [references/visual-techniques.md](references/visual-techniques.md)).
 Write `studio/03-parts-and-specs.md`.
 STOP and show the user the list of parts. Continue on their yes.
 
@@ -187,7 +189,7 @@ These three stages are one hand-off to `/glitch-plan`.
 
 1. Split the product into separable parts.
 2. Pick the shared types and interfaces that more than one part uses. These are the contracts. Write their exact text now.
-3. If a part is visual, find or write the art-direction file now, before you fill the brief. Fix the screenshot sizes in it (see [references/prove-it.md](references/prove-it.md)). Record its path and the sizes in file 03. The brief names both.
+3. If a part is visual, find or write the art-direction file now, before you fill the brief. Fix the screenshot sizes in it (see [references/prove-it.md](references/prove-it.md)). Record its path and the sizes in file 03. The brief names both. For a 3D or game picture, the art-direction file also lists the techniques the user chose from [references/visual-techniques.md](references/visual-techniques.md).
 4. Fill the planning brief from [references/planning-brief.md](references/planning-brief.md). Use this project's parts, contracts, study notes, domain skills and tier mapping.
    The brief carries the exact contract text.
    For each part that calls a model while it runs, the brief asks for the runtime-model rules as tasks. See [references/runtime-models.md](references/runtime-models.md).

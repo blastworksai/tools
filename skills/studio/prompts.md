@@ -32,6 +32,7 @@ Ask me for the product in one paragraph, who it is for and what done looks like.
 Name the hard parts of the product, for stage 1.
 Name every outside platform or API it touches, for stage 2.
 Note whether it has a visual part and whether it calls a model while it runs.
+If it has a 3D or game picture and I gave you the file `visual-techniques.md`, read it and ask me which techniques I want.
 Check the project is in git; if it is not, stop and ask me.
 List the models you can reach in this session, and map the four tiers (deep, standard, bulk, light) to them, each with an effort setting.
 Stages 1 and 5 use this mapping.
@@ -67,7 +68,7 @@ End the file with the three lines.
 
 Split the product into separable parts.
 Each part lives in one folder and meets the others only through shared types.
-Write one spec per part: goal, folder scope, contracts used, domain skills and study notes to read, art direction if visual, and a task list.
+Write one spec per part: goal, folder scope, contracts used, domain skills and study notes to read, art direction if visual (with the visual techniques I chose), and a task list.
 One task is one check and one commit.
 If a part calls a model at runtime, add five tasks to its spec: a typed grammar the model chooses from and code validates; a deterministic builder; two independent reads that must agree before a refusal; a per-request call budget counted in code; quality scored by code.
 Write each spec so a fresh session with no memory can pick it up.
