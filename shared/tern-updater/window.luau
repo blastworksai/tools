@@ -149,6 +149,7 @@ function Updater.register(cfg)
 		preview(cx, function(remote, requirements, err, fresh)
 			local notice, outcome
 			cache, outcome, notice = State.after_check(cache, os.time(), package.installed.version, remote, err, name)
+			job.store.save_check(cache)
 			latest.outcome = outcome
 			if err == nil and notify then
 				if outcome == "update" then say(fresh, "info", name .. " " .. remote .. " is available", "Installed: " .. package.installed.version)
@@ -737,17 +738,21 @@ function Updater.register(cfg)
 	end)
 	registration.registered = true
 	local function initialize(cx)
-		if working then return end
 		if cfg.background_ready ~= nil and not cfg.background_ready(cx) then
 			tern.timer(60000, initialize)
 			return
 		end
-		working = true
 		info(cx, function(job, err, fresh)
 			if job == nil then stop(fresh, err); return end
 			local rows, scan_error, old = scan(job)
 			if scan_error ~= nil then stop(fresh, scan_error); return end
-			if type(old) == "table" and not Journal.legacy_pending(old) then cache = old end
+			local saved = job.store.load_check()
+			if saved ~= nil then cache = saved
+			elseif type(old) == "table" and not Journal.legacy_pending(old) then cache = old end
+			if working then return end
+			working = true
+			local package = Observe.local_files(job.info.plugins_dir, id)
+			if package ~= nil then latest.outcome = State.outcome(cache, package.installed.version) end
 			for _, row in ipairs(rows) do
 				if row.name == job.store.name and State.valid(row.record) and row.record.payload.legacy == nil
 					and row.record.payload.resolving == nil and row.record.payload.original_base64 == nil then
