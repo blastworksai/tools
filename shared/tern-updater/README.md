@@ -2,7 +2,7 @@
 
 Shared code that lets a Tern plugin from this repo update itself from GitHub. The window owns update decisions and its per-incarnation file journal; the host handles legacy host-owned state migration. Each plugin exposes these palette commands:
 
-- **`<PREFIX>Check for updates`** fetches the published `plugins/tern/<DIR>/plugin.toml` from `main` and says whether a newer version exists. A background check also runs at most every 6 hours and only announces a new version once.
+- **`<PREFIX>Check for updates`** fetches the published `plugins/tern/<DIR>/plugin.toml` from `main` and says whether a newer version exists. A background check also runs at most every 6 hours and only announces a new version once. Each window saves its last check in the plugin data folder, so a reload keeps the six-hour interval, the announcement and the **Update** command.
 - **`<PREFIX>Update`** (shown only when an update is known) re-checks, checks the release's `requires.json`, asks in a picker (optionally "here and on `<host>`" for connected remote hosts), then runs `tern plugin install --force --json github.com/blastworksai/tools/plugins/tern/<DIR>` with the running Tern executable.
 - **`<PREFIX>Resolve update outcome`** inspects retained outcomes without replaying an install. A live owner or positively running installer blocks takeover. Missing completion evidence stays unknown; explicit resolution is not an update-success claim.
 

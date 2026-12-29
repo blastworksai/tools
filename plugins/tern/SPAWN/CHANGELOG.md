@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.17
+
+- **A reload no longer repeats the update check.** The updater now saves its last check for each window. After Tern reloads its plugins, it waits for the six-hour mark before it checks again, it does not announce the same version twice, and **Update** stays available when a newer version is known (SKILLS-0448.01).
+
 ## 0.7.16
 
 - **An agent with arguments, a working folder or a model can be approved.** **Review launch settings** used to block approval for any agent with arguments or with a field outside a short list, so an agent added through the provider list and then given `--auto`, a folder or a model stayed greyed on the Spawn page for good. The review page now shows the arguments, working directory, model, underlying AI provider and task argument position, and offers **Confirm approval**. A field the page cannot show (OS user, fresh-launch settings, SSH, mailbox, prompt) still blocks approval.
