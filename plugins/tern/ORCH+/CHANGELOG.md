@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.9
+
+- **A reload no longer repeats the update check.** The updater now saves its last check for each window. After Tern reloads its plugins, it waits for the six-hour mark before it checks again, it does not announce the same version twice, and **Update** stays available when a newer version is known (SKILLS-0448.01).
+
 ## 0.6.8
 
 - **The oldest open question is the one shown.** Ids were compared as text, so a worker with gate-9 and gate-10 open showed gate-10 first in health. The worker's gate and landing lookups now each select the eligible item with the lowest numeric ID suffix (SKILLS-309).

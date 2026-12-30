@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.1
+
+- **A reload no longer repeats the update check.** The updater now saves its last check for each window. After Tern reloads its plugins, it waits for the six-hour mark before it checks again, it does not announce the same version twice, and **Update** stays available when a newer version is known (SKILLS-0448.01).
+
 ## 0.11.0
 
 TODO now watches the pane. Nothing has to run in the agent any more.

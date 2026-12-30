@@ -25,7 +25,7 @@ function Updater.register(cfg)
 	local registration = { registered = false, version = if read_ok then Manifest.read(manifest).version else nil,
 		paused = {} }
 	local latest = { outcome = "none", dev = nil, busy = true }
-	local cache, sequence, working = {}, 0, false
+	local cache, restored, sequence, working = {}, false, 0, false
 	local token_prefix = string.format("%.6f", tern.now())
 	local function token()
 		sequence += 1
@@ -50,6 +50,17 @@ function Updater.register(cfg)
 		latest.busy = err ~= nil or scan_error ~= nil or Journal.legacy_pending(value) or (rows ~= nil and #rows > 0)
 		return rows, err or scan_error, value
 	end
+	-- Every path reads the saved check through its first successful lookup, so an
+	-- interrupted startup cannot hide a known update or repeat a check.
+	local function restore(job)
+		if restored then return end
+		restored = true
+		local saved, old = job.store.load_check(), legacy()
+		if saved ~= nil then cache = saved
+		elseif type(old) == "table" and not Journal.legacy_pending(old) then cache = old end
+		local package = Observe.local_files(job.info.plugins_dir, id)
+		if package ~= nil then latest.outcome = State.outcome(cache, package.installed.version) end
+	end
 	local function info(cx, cb)
 		Cli.executable(function(exe, err, executable_cx)
 			local now = executable_cx or cx
@@ -69,7 +80,9 @@ function Updater.register(cfg)
 					tern.log.info("updater plugin dir", tern.plugin.dir)
 					tern.log.info("updater plugins dir", plugins_dir)
 					latest.dev = dev
-					cb({ info = { exe = exe, owner = owner, plugins_dir = plugins_dir, dev = dev }, store = store }, nil, fresh)
+					local job = { info = { exe = exe, owner = owner, plugins_dir = plugins_dir, dev = dev }, store = store }
+					restore(job)
+					cb(job, nil, fresh)
 				end)
 			end)
 		end)
@@ -150,6 +163,7 @@ function Updater.register(cfg)
 		preview(cx, function(remote, requirements, err, fresh)
 			local notice, outcome
 			cache, outcome, notice = State.after_check(cache, os.time(), package.installed.version, remote, err, name)
+			job.store.save_check(cache)
 			latest.outcome = outcome
 			if err == nil and notify then
 				if outcome == "update" then say(fresh, "info", name .. " " .. remote .. " is available", "Installed: " .. package.installed.version)
@@ -738,17 +752,17 @@ function Updater.register(cfg)
 	end)
 	registration.registered = true
 	local function initialize(cx)
-		if working then return end
 		if cfg.background_ready ~= nil and not cfg.background_ready(cx) then
 			tern.timer(60000, initialize)
 			return
 		end
-		working = true
 		info(cx, function(job, err, fresh)
-			if job == nil then stop(fresh, err); return end
-			local rows, scan_error, old = scan(job)
-			if scan_error ~= nil then stop(fresh, scan_error); return end
-			if type(old) == "table" and not Journal.legacy_pending(old) then cache = old end
+			-- Startup does not hold the guard yet: report a failure, never release it.
+			if job == nil then say(fresh, "error", name .. " updater stopped", err); return end
+			local rows, scan_error = scan(job)
+			if scan_error ~= nil then say(fresh, "error", name .. " updater stopped", scan_error); return end
+			if working then return end
+			working = true
 			for _, row in ipairs(rows) do
 				if row.name == job.store.name and State.valid(row.record) and row.record.payload.legacy == nil
 					and row.record.payload.resolving == nil and row.record.payload.original_base64 == nil then
@@ -773,7 +787,7 @@ function Updater.register(cfg)
 		info(cx, function(job, _, fresh)
 			if job == nil or job.info.dev then working = false; return end
 			scan(job)
-			if latest.busy then working = false; return end
+			if latest.busy or not State.due(cache, os.time()) then working = false; return end
 			check(job, fresh or cx, false, function() working = false end)
 		end)
 	end

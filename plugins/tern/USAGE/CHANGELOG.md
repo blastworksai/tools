@@ -1,5 +1,9 @@
 # USAGE changelog
 
+## 2.6.2
+
+- **A reload no longer repeats the update check.** The updater now saves its last check for each window. After Tern reloads its plugins, it waits for the six-hour mark before it checks again, it does not announce the same version twice, and **Update** stays available when a newer version is known (SKILLS-0448.01).
+
 ## 2.6.1
 
 - The Devin row reads again with Devin CLI 3000.18. That release marks the selected row of its slash menu with `┃` where earlier releases drew `│`, so USAGE refused the menu and the quota read "could not parse". Both marks are accepted now. The check before Enter still wants one marked row whose command is exactly `/usage`, and that row must now stand below the input line, because 3000.18 draws the same `┃` before a sent command.
